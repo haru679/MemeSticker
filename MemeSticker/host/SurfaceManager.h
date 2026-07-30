@@ -12,13 +12,14 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <vector>
+#include "Placement.h"
 
 class Renderer;
 
 struct Surface
 {
     int  id      = 0;
-    RECT rect    = {};        // 透明ウィンドウ(≒スクリーン)座標
+    Placement placement = {};  // 位置の元データ（アンカー＋オフセット＋サイズ）。絶対座標は持たない
     bool visible = true;
 
     // デモ用の塗り色（プラグイン接続後は OnDraw 委譲に置き換え）
@@ -32,8 +33,13 @@ struct Surface
 class SurfaceManager
 {
 public:
+    // 基準モニタ矩形をセット（resolveToAbsolute の reference）。
+    // 起動時と WM_DISPLAYCHANGE で main から渡す。今はプライマリ1枚。
+    void SetMonitorRect(const RECT& r) { m_monitorRect = r; }
+
     // 生成順=描画順(後ろほど手前)。将来はZ変更APIを足す。
-    int  Create(const RECT& rect, float r, float g, float b, float a);
+    // 位置は Placement で受け取る（絶対RECTでは受けない）。
+    int  Create(const Placement& p, float r, float g, float b, float a);
     void Destroy(int id);
 
     // 一次判定(矩形)。ヒットした場合、将来はそのプラグインの
@@ -54,5 +60,6 @@ private:
     std::vector<Surface> m_surfaces;
     int   m_nextId    = 1;
     int   m_dragIndex = -1;      // ドラッグ中のインデックス（m_surfaces基準）
-    POINT m_dragGrab  = {};      // 掴んだ位置とrect左上の差分
+    POINT m_dragGrab  = {};      // 掴んだ位置と(絶対)左上の差分
+    RECT  m_monitorRect = {};    // 座標解決の基準。main からセットされる
 };

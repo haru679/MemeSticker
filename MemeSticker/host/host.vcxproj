@@ -24,6 +24,7 @@
     <ClCompile Include="SurfaceManager.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Placement.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="SurfaceManager.h" />
   </ItemGroup>

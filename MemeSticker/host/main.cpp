@@ -91,9 +91,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	switch (uMsg)
 	{
 
-		//--------------------------------------------------------
-		// マウス入力（TRANSPARENTを外している間＝図形上だけ届く）
-		//--------------------------------------------------------
+
+	//--------------------------------------------------------
+	// マウス入力（TRANSPARENTを外している間＝図形上だけ届く）
+	//--------------------------------------------------------
 	case WM_LBUTTONDOWN:
 	{
 		int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
@@ -142,11 +143,29 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		}
 		return 0;
 
-		//------------------------------------------------------
-		// 通常キー入力（自ウィンドウにフォーカスがある時のみ届く）
-		//   ESC終了は保険。常駐時はフォーカスを持たないため確実ではない。
-		//   確実な終了はグローバルホットキー Ctrl+Alt+Q 側が担う。
-		//--------------------------------------------------------
+	//--------------------------------------------------------
+	// 画面解像度・モニタ構成の変更（WM_DISPLAYCHANGE）
+	//   基準モニタ矩形を取り直して台帳へ渡す。位置の真実は placement 側に
+	//   あるので、基準を更新すれば次の描画で全サーフェスが角基準の
+	//   正しい絶対位置へ収まる（台帳のデータ自体は触らない）。
+	//   ※窓リサイズ／スワップチェーン再構築は別途（解像度対応の本実装で）。
+	//--------------------------------------------------------
+	case WM_DISPLAYCHANGE:
+	{
+		// 解像度変更 → 基準モニタ矩形を更新。台帳の真実は placement なので、
+		// 基準を新しくするだけで次の描画で全サーフェスが正しい絶対位置へ収まる。
+		const int w = GetSystemMetrics(SM_CXSCREEN);
+		const int h = GetSystemMetrics(SM_CYSCREEN);
+		g_surfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+		g_needsRedraw = true;
+		return 0;
+	}
+
+	//------------------------------------------------------
+	// 通常キー入力（自ウィンドウにフォーカスがある時のみ届く）
+	//   ESC終了は保険。常駐時はフォーカスを持たないため確実ではない。
+	//   確実な終了はグローバルホットキー Ctrl+Alt+Q 側が担う。
+	//--------------------------------------------------------
 	case WM_KEYDOWN:
 		if (wParam == VK_ESCAPE) {
 			DestroyWindow(hWnd);
@@ -203,12 +222,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		return -1;
 	}
 
+	g_surfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });   // 今はプライマリ1枚
+
 	//--- 動作確認用サーフェス（基盤検証用）
 	// 将来はプラグインDLLの CreateSurface 呼び出しに置き換わる部分。
-	g_surfaces.Create({ 200, 200,  520, 440 }, 0.20f, 0.85f, 0.45f, 0.95f); // 緑
-	g_surfaces.Create({ 600, 350,  880, 630 }, 0.30f, 0.55f, 1.00f, 0.80f); // 半透明青
-	g_surfaces.Create({ 1000, 150, 1180, 330 }, 1.00f, 0.75f, 0.20f, 0.60f); // さらに薄い橙
-
+	g_surfaces.Create(Placement{ Anchor::TopLeft,     200, 200, 320, 240 }, 0.20f, 0.85f, 0.45f, 0.95f); // 左上から(200,200)・320x240緑
+	g_surfaces.Create(Placement{ Anchor::BottomRight, 80,  80,  280, 180 }, 0.30f, 0.55f, 1.00f, 0.80f); // 右下から(80,80)・280x180半透明青
+	g_surfaces.Create(Placement{ Anchor::TopRight,    60,  40,  180, 180 }, 1.00f, 0.75f, 0.20f, 0.60f); // 右上から(60,40)・180x180薄い橙
+ 
 	// --- グローバルホットキー登録（Ctrl+Alt+Q/S/D）
 	RegisterHotKey(hWnd, kHotkeyQuitId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Q');
 	RegisterHotKey(hWnd, kHotkeyToggleId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');

@@ -3,11 +3,11 @@
 #include <algorithm>
 
 //------------------------------------------------------------
-int SurfaceManager::Create(const RECT& rect, float r, float g, float b, float a)
+int SurfaceManager::Create(const Placement& p, float r, float g, float b, float a)
 {
     Surface s;
     s.id   = m_nextId++;
-    s.rect = rect;
+    s.placement = p;
     s.r = r; s.g = g; s.b = b; s.a = a;
     m_surfaces.push_back(s);
     return s.id;
@@ -30,12 +30,13 @@ int SurfaceManager::FindTopmostAt(int x, int y) const
     for (int i = (int)m_surfaces.size() - 1; i >= 0; --i) {
         const Surface& s = m_surfaces[i];
         if (!s.visible) continue;
+		RECT abs = resolveToAbsolute(s.placement, m_monitorRect);
         POINT pt = { x, y };
-        if (PtInRect(&s.rect, pt)) {
+        if (PtInRect(&abs, pt)) {
             //--------------------------------------------------
             //  二次判定の差し込み位置（SDK設計 2.1 の接続点）
-            //   int lx = x - s.rect.left;
-            //   int ly = y - s.rect.top;
+            //   int lx = x - ads.left;
+            //   int ly = y - ads.top;
             //   if (!s.plugin->OnHitTest(s.pluginSurfaceId, lx, ly))
             //       continue;   // 矩形内でも絵が無ければ下を探し続ける
             //--------------------------------------------------
@@ -60,11 +61,12 @@ bool SurfaceManager::BeginDrag(int x, int y)
     // 掴んだサーフェスを最前面へ（末尾＝最後に描画＝一番手前）
     Surface grabbed = m_surfaces[idx];
     m_surfaces.erase(m_surfaces.begin() + idx);
-    m_surfaces.push_back(grabbed);
+    m_surfaces.push_back(grabbed);              // 掴んだものを最前面へ
     m_dragIndex = (int)m_surfaces.size() - 1;
 
-    m_dragGrab.x = x - grabbed.rect.left;
-    m_dragGrab.y = y - grabbed.rect.top;
+    RECT abs = resolveToAbsolute(grabbed.placement, m_monitorRect);  // ← 掴み位置は絶対で計算
+    m_dragGrab.x = x - abs.left;
+    m_dragGrab.y = y - abs.top;
     return true;
 }
 
@@ -73,12 +75,16 @@ void SurfaceManager::UpdateDrag(int x, int y)
 {
     if (m_dragIndex < 0) return;
     Surface& s = m_surfaces[m_dragIndex];
-    const LONG w = s.rect.right - s.rect.left;
-    const LONG h = s.rect.bottom - s.rect.top;
-    s.rect.left   = x - m_dragGrab.x;
-    s.rect.top    = y - m_dragGrab.y;
-    s.rect.right  = s.rect.left + w;
-    s.rect.bottom = s.rect.top + h;
+
+    // 新しい絶対位置（左上＝カーソル−掴み、大きさは placement 由来）
+    RECT newAbs;
+    newAbs.left = x - m_dragGrab.x;
+    newAbs.top = y - m_dragGrab.y;
+    newAbs.right = newAbs.left + s.placement.w;
+    newAbs.bottom = newAbs.top + s.placement.h;
+
+    // 絶対 → placement へ戻す。アンカーは維持、offset だけ更新
+    s.placement = placementFromAbsolute(newAbs, s.placement.anchor, m_monitorRect);
 }
 
 //------------------------------------------------------------
@@ -97,6 +103,7 @@ void SurfaceManager::Draw(Renderer& renderer) const
         //   ctxにはrect分のオフセット/シザーを仕込み、
         //   プラグインはローカル座標で描くだけにする。
         //--------------------------------------------------
-        renderer.DrawQuad(s.rect, s.r, s.g, s.b, s.a);
+        RECT abs = resolveToAbsolute(s.placement, m_monitorRect);
+        renderer.DrawQuad(abs, s.r, s.g, s.b, s.a);
     }
 }
