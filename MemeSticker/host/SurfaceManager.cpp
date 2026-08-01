@@ -1,5 +1,6 @@
 #include "SurfaceManager.h"
 #include "Renderer.h"
+#include "PlacementResolve.h"
 #include <algorithm>
 
 // FillRect に渡す文脈（impl の中身）。1サーフェスの描画中だけ有効。

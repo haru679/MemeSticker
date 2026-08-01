@@ -32,10 +32,13 @@
     <ClInclude Include="SurfaceManager.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
-    <ClInclude Include="Placement.h">
+    <ClInclude Include="..\sdk\Plugin.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
-    <ClInclude Include="..\sdk\Plugin.h">
+    <ClInclude Include="PlacementResolve.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="..\sdk\Placement.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
   </ItemGroup>
