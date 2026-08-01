@@ -13,53 +13,57 @@
 #include <windows.h>
 #include <vector>
 #include "Placement.h"
+#include "Plugin.h"
 
 class Renderer;
 
 struct Surface
 {
-    int  id      = 0;
-    Placement placement = {};  // 位置の元データ（アンカー＋オフセット＋サイズ）。絶対座標は持たない
-    bool visible = true;
+	int  id = 0;
+	Placement placement = {};  // 位置の元データ（アンカー＋オフセット＋サイズ）。絶対座標は持たない
+	bool visible = true;
 
-    // デモ用の塗り色（プラグイン接続後は OnDraw 委譲に置き換え）
-    float r = 1, g = 1, b = 1, a = 1;
+	// 色版Createで使用。プラグイン版では未使用
+	float r = 1, g = 1, b = 1, a = 1;
 
-    // 将来のSDK接続点：
-    //   const IPlugin* plugin;   … OnDraw / OnHitTest / OnInput の関数テーブル
-    //   int pluginSurfaceId;     … プラグイン側から見たサーフェス番号
+	// SDK接続点
+	const   IPlugin* plugin = nullptr;  // プラグイン版で使用。色版では nullptr
+	int     pluginSurfaceId = 0;        // プラグインから見たサーフェス番号
 };
 
 class SurfaceManager
 {
 public:
-    // 基準モニタ矩形をセット（resolveToAbsolute の reference）。
-    // 起動時と WM_DISPLAYCHANGE で main から渡す。今はプライマリ1枚。
-    void SetMonitorRect(const RECT& r) { m_monitorRect = r; }
+	// 基準モニタ矩形をセット（resolveToAbsolute の reference）。
+	// 起動時と WM_DISPLAYCHANGE で main から渡す。今はプライマリ1枚。
+	void SetMonitorRect(const RECT& r) { m_monitorRect = r; }
 
-    // 生成順=描画順(後ろほど手前)。将来はZ変更APIを足す。
-    // 位置は Placement で受け取る（絶対RECTでは受けない）。
-    int  Create(const Placement& p, float r, float g, float b, float a);
-    void Destroy(int id);
+	// 生成順=描画順(後ろほど手前)。将来はZ変更APIを足す。
+	// 位置は Placement で受け取る（絶対RECTでは受けない）。
+	 // 色版（デバッグ用）
+	int  Create(const Placement& p, float r, float g, float b, float a);
+	// プラグイン版 : 描画・判定をプラグインに委譲するサーフェス
+	int  Create(const Placement& p, const IPlugin* plugin, int pluginSurfaceId);
 
-    // 一次判定(矩形)。ヒットした場合、将来はそのプラグインの
-    // OnHitTest(ローカル座標) を呼ぶ二次判定をここに追加する。
-    bool HitTest(int x, int y) const;
+	void Destroy(int id);
 
-    // ドラッグ（ホストの責務。プラグインは自分が動いたことを知らなくてよい）
-    bool BeginDrag(int x, int y);         // 掴めたらtrue（同時に最前面へ）
-    void UpdateDrag(int x, int y);
-    void EndDrag();
-    bool IsDragging() const { return m_dragIndex >= 0; }
+	// 一次判定(矩形)＋プラグインがあればOnHitTestで二次判定
+	bool HitTest(int x, int y) const;
 
-    void Draw(Renderer& renderer) const;
+	// ドラッグ（ホストの責務。プラグインは自分が動いたことを知らなくてよい）
+	bool BeginDrag(int x, int y);         // 掴めたらtrue（同時に最前面へ）
+	void UpdateDrag(int x, int y);
+	void EndDrag();
+	bool IsDragging() const { return m_dragIndex >= 0; }
+
+	void Draw(Renderer& renderer) const;
 
 private:
-    int FindTopmostAt(int x, int y) const;   // 手前から探す。見つからなければ-1
+	int FindTopmostAt(int x, int y) const;   // 手前から探す。見つからなければ-1
 
-    std::vector<Surface> m_surfaces;
-    int   m_nextId    = 1;
-    int   m_dragIndex = -1;      // ドラッグ中のインデックス（m_surfaces基準）
-    POINT m_dragGrab  = {};      // 掴んだ位置と(絶対)左上の差分
-    RECT  m_monitorRect = {};    // 座標解決の基準。main からセットされる
+	std::vector<Surface> m_surfaces;
+	int   m_nextId = 1;
+	int   m_dragIndex = -1;      // ドラッグ中のインデックス（m_surfaces基準）
+	POINT m_dragGrab = {};      // 掴んだ位置と(絶対)左上の差分
+	RECT  m_monitorRect = {};    // 座標解決の基準。main からセットされる
 };

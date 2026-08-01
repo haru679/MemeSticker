@@ -4,4 +4,5 @@
     <Platform Name="x86" />
   </Configurations>
   <Project Path="host/host.vcxproj" Id="3e1635e8-206f-43f9-8bae-8b0c645c77ca" />
+  <Project Path="plugins/HelloSurface/HelloSurface.vcxproj" Id="4ac38f9b-7a2b-412d-994c-3bca5c4b7adf" />
 </Solution>

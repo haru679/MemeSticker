@@ -13,6 +13,7 @@
 #include <windowsx.h>
 #include "Renderer.h"
 #include "SurfaceManager.h"
+#include "Placement.h"
 
 #pragma comment(lib, "user32.lib")
 
@@ -30,6 +31,8 @@ namespace {
 	HHOOK          g_mouseHook = nullptr; // 低レベルマウスフックのハンドル
 	HWND           g_hWnd = nullptr; // フックからスタイルを操作するために保持
 	bool           g_hookActive = true;    // マウスフックが有効か（鑑賞モードでOFF）
+	HMODULE		   g_pluginDll = nullptr;
+	IPlugin		   g_plugin = {};
 } // namespace
 
 //------------------------------------------------------------
@@ -92,9 +95,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	{
 
 
-	//--------------------------------------------------------
-	// マウス入力（TRANSPARENTを外している間＝図形上だけ届く）
-	//--------------------------------------------------------
+		//--------------------------------------------------------
+		// マウス入力（TRANSPARENTを外している間＝図形上だけ届く）
+		//--------------------------------------------------------
 	case WM_LBUTTONDOWN:
 	{
 		int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
@@ -143,13 +146,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		}
 		return 0;
 
-	//--------------------------------------------------------
-	// 画面解像度・モニタ構成の変更（WM_DISPLAYCHANGE）
-	//   基準モニタ矩形を取り直して台帳へ渡す。位置の真実は placement 側に
-	//   あるので、基準を更新すれば次の描画で全サーフェスが角基準の
-	//   正しい絶対位置へ収まる（台帳のデータ自体は触らない）。
-	//   ※窓リサイズ／スワップチェーン再構築は別途（解像度対応の本実装で）。
-	//--------------------------------------------------------
+		//--------------------------------------------------------
+		// 画面解像度・モニタ構成の変更（WM_DISPLAYCHANGE）
+		//   基準モニタ矩形を取り直して台帳へ渡す。位置の真実は placement 側に
+		//   あるので、基準を更新すれば次の描画で全サーフェスが角基準の
+		//   正しい絶対位置へ収まる（台帳のデータ自体は触らない）。
+		//   ※窓リサイズ／スワップチェーン再構築は別途（解像度対応の本実装で）。
+		//--------------------------------------------------------
 	case WM_DISPLAYCHANGE:
 	{
 		// 解像度変更 → 基準モニタ矩形を更新。台帳の真実は placement なので、
@@ -224,12 +227,26 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	g_surfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });   // 今はプライマリ1枚
 
-	//--- 動作確認用サーフェス（基盤検証用）
-	// 将来はプラグインDLLの CreateSurface 呼び出しに置き換わる部分。
-	g_surfaces.Create(Placement{ Anchor::TopLeft,     200, 200, 320, 240 }, 0.20f, 0.85f, 0.45f, 0.95f); // 左上から(200,200)・320x240緑
-	g_surfaces.Create(Placement{ Anchor::BottomRight, 80,  80,  280, 180 }, 0.30f, 0.55f, 1.00f, 0.80f); // 右下から(80,80)・280x180半透明青
-	g_surfaces.Create(Placement{ Anchor::TopRight,    60,  40,  180, 180 }, 1.00f, 0.75f, 0.20f, 0.60f); // 右上から(60,40)・180x180薄い橙
- 
+	// --- プラグインDLLをロード（前図の①②③）
+	g_pluginDll = LoadLibraryW(L"HelloSurface.dll"); // exeと同じフォルダに出る前提
+	if (g_pluginDll) {
+		auto create = (CreatePluginFn)GetProcAddress(g_pluginDll, MEMESTICKER_ENTRY_NAME);
+		if (create && create(&g_plugin) == 0) {
+			if (g_plugin.OnInit) g_plugin.OnInit(g_plugin.self);
+			// このプラグインに紐づくサーフェスを1枚作る
+			g_surfaces.Create(Placement{ Anchor::TopLeft, 300, 300, 240, 200 }, &g_plugin, 0);
+		}
+		else {
+			OutputDebugStringW(L"[MemeSticker] CreatePlugin failed\n");
+		}
+	}
+	else {
+		OutputDebugStringW(L"[MemeSticker] LoadLibrary(HelloSurface.dll) failed\n");
+	}
+
+	// --- 切り分け用に色版も1枚残す（動かなかった時の基盤生存確認）
+	g_surfaces.Create(Placement{ Anchor::BottomRight, 80, 80, 200, 150 }, 0.30f, 0.55f, 1.00f, 0.80f);
+
 	// --- グローバルホットキー登録（Ctrl+Alt+Q/S/D）
 	RegisterHotKey(hWnd, kHotkeyQuitId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Q');
 	RegisterHotKey(hWnd, kHotkeyToggleId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
@@ -272,6 +289,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	UnregisterHotKey(hWnd, kHotkeyQuitId);
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
+	if (g_plugin.OnShutdown) g_plugin.OnShutdown(g_plugin.self);
+	if (g_pluginDll) FreeLibrary(g_pluginDll);
 	g_renderer.Uninit();
 	UnregisterClassW(kClassName, hInstance);
 	return 0;
