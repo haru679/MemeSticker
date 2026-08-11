@@ -5,4 +5,5 @@
   </Configurations>
   <Project Path="host/host.vcxproj" Id="3e1635e8-206f-43f9-8bae-8b0c645c77ca" />
   <Project Path="plugins/HelloSurface/HelloSurface.vcxproj" Id="4ac38f9b-7a2b-412d-994c-3bca5c4b7adf" />
+  <Project Path="plugins/HelloSurface2/HelloSurface2.vcxproj" Id="05b1b921-ad54-4dea-83b5-2498295c4415" />
 </Solution>
