@@ -11,8 +11,10 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <windowsx.h>
+#include <string>
 #include "Renderer.h"
 #include "SurfaceManager.h"
+#include "PluginManager.h"
 #include "Placement.h"
 
 #pragma comment(lib, "user32.lib")
@@ -26,13 +28,12 @@ namespace {
 
 	Renderer       g_renderer;
 	SurfaceManager g_surfaces;
+	PluginManager  g_pluginManager;
 	bool           g_needsRedraw = true;    // ダーティフラグ（変化があった時だけ描画）
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 	HHOOK          g_mouseHook = nullptr; // 低レベルマウスフックのハンドル
 	HWND           g_hWnd = nullptr; // フックからスタイルを操作するために保持
 	bool           g_hookActive = true;    // マウスフックが有効か（鑑賞モードでOFF）
-	HMODULE		   g_pluginDll = nullptr;
-	IPlugin		   g_plugin = {};
 } // namespace
 
 //------------------------------------------------------------
@@ -227,25 +228,26 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	g_surfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });   // 今はプライマリ1枚
 
-	// --- プラグインDLLをロード（前図の①②③）
-	g_pluginDll = LoadLibraryW(L"HelloSurface.dll"); // exeと同じフォルダに出る前提
-	if (g_pluginDll) {
-		auto create = (CreatePluginFn)GetProcAddress(g_pluginDll, MEMESTICKER_ENTRY_NAME);
-		if (create && create(&g_plugin) == 0) {
-			if (g_plugin.OnInit) g_plugin.OnInit(g_plugin.self);
-			// このプラグインに紐づくサーフェスを1枚作る
-			g_surfaces.Create(Placement{ Anchor::TopLeft, 300, 300, 240, 200 }, &g_plugin, 0);
-		}
-		else {
-			OutputDebugStringW(L"[MemeSticker] CreatePlugin failed\n");
-		}
-	}
-	else {
-		OutputDebugStringW(L"[MemeSticker] LoadLibrary(HelloSurface.dll) failed\n");
-	}
+	// exe のあるフォルダを基準に plugins\ を走査（カレントではなく exe 基準）
+	wchar_t exePath[MAX_PATH];
+	GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+	std::wstring dir = exePath;
+	dir = dir.substr(0, dir.find_last_of(L"\\/"));   // exe のあるフォルダ
+	std::wstring pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
+	g_pluginManager.LoadAll(pluginDir, g_surfaces);
 
-	// --- 切り分け用に色版も1枚残す（動かなかった時の基盤生存確認）
-	g_surfaces.Create(Placement{ Anchor::BottomRight, 80, 80, 200, 150 }, 0.30f, 0.55f, 1.00f, 0.80f);
+	// 出力ウィンドウにサーフェス枚数を表示（デバッグ用）
+	wchar_t buf[64];
+	swprintf_s(buf, L"[MemeSticker] surfaces after load = %d\n", g_surfaces.Count());
+	OutputDebugStringW(buf);
+
+	// プラグイン由来のサーフェスが0枚＝基盤だけ生きている状態。
+	// 「基盤は動くがプラグインが来ていない」と切り分けるためのフォールバック表示。
+	if (g_surfaces.Count() == 0) {
+		g_surfaces.Create(Placement{ Anchor::BottomRight, 80, 80, 200, 150 },
+			0.30f, 0.55f, 1.00f, 0.80f);
+		OutputDebugStringW(L"[MemeSticker] no plugin surfaces; showing fallback\n");
+	}
 
 	// --- グローバルホットキー登録（Ctrl+Alt+Q/S/D）
 	RegisterHotKey(hWnd, kHotkeyQuitId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Q');
@@ -289,8 +291,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	UnregisterHotKey(hWnd, kHotkeyQuitId);
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
-	if (g_plugin.OnShutdown) g_plugin.OnShutdown(g_plugin.self);
-	if (g_pluginDll) FreeLibrary(g_pluginDll);
+	g_pluginManager.UnloadAll();
 	g_renderer.Uninit();
 	UnregisterClassW(kClassName, hInstance);
 	return 0;

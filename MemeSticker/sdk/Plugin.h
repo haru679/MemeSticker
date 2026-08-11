@@ -1,35 +1,58 @@
 //============================================================
 // Plugin.h — ホストとプラグインDLLが共有する「契約」ヘッダ
-//   両者ともこの1枚だけをincludeする。境界はC関数テーブルのみ。
+//   境界はC関数テーブルのみ。両者ともこの1枚を include する。
 //============================================================
 #pragma once
-#include <windows.h>   // RECT
+#include <windows.h>     // RECT
+#include "Placement.h"   // Anchor / Placement（型だけ。変換はホスト内部）
 
 extern "C" {
 
-    // 描画リモコン：OnDrawの中でこれ越しに描く。座標はローカル(左上0,0〜)。
+    // 前方宣言：IPlugin.OnInit が HostApi* を使うため先に名前だけ出す。
+    struct HostApi;
+
+    // 描画リモコン：OnDraw の中でこれ越しに描く。座標はローカル(左上0,0〜)。
     struct DrawContext {
-        void* impl;              // ホスト側の描画状態。プラグインは中身を見ない
-        int   width, height;     // このサーフェスのローカルサイズ（自分のキャンバスの大きさ）
+        void* impl;
+        int   width, height;
         void (*FillRect)(void* impl, RECT localRect, float r, float g, float b, float a);
     };
 
-    // 関数テーブル（住所録）：プラグインが自分の関数の住所を埋めて返す。
-    struct IPlugin {
-        void* self;    // プラグイン自身のインスタンス。各関数の第1引数で渡る
+    //------------------------------------------------------------
+    // HostApi：プラグイン→ホストへの窓口（「頼む」方向）。
+    //   OnInit で渡され、プラグインは self に保存して実行中いつでも使う。
+    //   起動時の初期サーフェスも、実行中の動的増減も、すべてこれ経由。
+    //   ※これは「お願い」だけ。強制的な移動/削除/表示切替はホストの専権で、
+    //     ここには含めない（管理権限はホスト側に閉じる）。
+    //------------------------------------------------------------
+    struct HostApi {
+        void* host;   // ホスト実体＋呼び出し元プラグインを束ねた不透明トークン
 
-        // 必須（全プラグインが埋める）
-        void (*OnInit)(void* self);
+        // 位置・サイズを指定してサーフェスを1枚もらう。戻り値=サーフェスID(0は無効)。
+        // 作られたサーフェスは、呼び出したプラグインの所有として登録される。
+        int  (*CreateSurface)(void* host, Placement placement);
+
+        // 自分が持つサーフェスを1枚消す（弾が消えた等の動的削除に使う）。
+        void (*DestroySurface)(void* host, int surfaceId);
+    };
+
+    //------------------------------------------------------------
+    // IPlugin：ホスト→プラグインへの窓口（「呼ぶ」方向）。住所録。
+    //------------------------------------------------------------
+    struct IPlugin {
+        void* self;
+
+        // OnInit で HostApi を受け取り、self に保存すること。
+        void (*OnInit)(void* self, const HostApi* host);
         void (*OnShutdown)(void* self);
         void (*OnDraw)(void* self, int surfaceId, const DrawContext* dc);
         int  (*OnHitTest)(void* self, int surfaceId, int lx, int ly);   // 1=不透明/0=透明
 
-        // 拡張スロット（任意・空でよい）。将来 featureName で追加機能を差す入口。
-        // 今は誰も使わず、HelloSurface では nullptr のまま。
+        // 拡張スロット（任意・空でよい）。将来の追加機能を名前で差す入口。
         void* (*QueryInterface)(void* self, const char* featureName);
     };
 
-    // 入口関数の「型」と「名前」。実体はプラグイン側の.cppが dllexport で定義する。
+    // 入口関数の型と名前。実体はプラグイン側の .cpp が dllexport で定義する。
     typedef int (*CreatePluginFn)(IPlugin* out);
 #define MEMESTICKER_ENTRY_NAME "MemeStickerCreatePlugin"
 

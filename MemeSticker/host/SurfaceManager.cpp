@@ -35,15 +35,28 @@ int SurfaceManager::Create(const Placement& p, float r, float g, float b, float 
 	return s.id;
 }
 
-int SurfaceManager::Create(const Placement& p, const IPlugin* plugin, int pluginSurfaceId)
+//------------------------------------------------------------
+int SurfaceManager::CreateOwned(const Placement& p, const IPlugin* plugin,
+	int pluginSurfaceId, const void* owner)
 {
 	Surface s;
 	s.id = m_nextId++;
 	s.placement = p;
 	s.plugin = plugin;
 	s.pluginSurfaceId = pluginSurfaceId;
+	s.owner = owner;
 	m_surfaces.push_back(s);
 	return s.id;
+}
+
+//------------------------------------------------------------
+void SurfaceManager::DestroyByOwner(const void* owner)
+{
+	if (IsDragging()) EndDrag();
+	m_surfaces.erase(
+		std::remove_if(m_surfaces.begin(), m_surfaces.end(),
+			[owner](const Surface& s) { return s.owner == owner; }),
+		m_surfaces.end());
 }
 
 //------------------------------------------------------------

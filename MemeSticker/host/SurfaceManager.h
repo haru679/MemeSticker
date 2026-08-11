@@ -27,8 +27,9 @@ struct Surface
 	float r = 1, g = 1, b = 1, a = 1;
 
 	// SDK接続点
-	const   IPlugin* plugin = nullptr;  // プラグイン版で使用。色版では nullptr
-	int     pluginSurfaceId = 0;        // プラグインから見たサーフェス番号
+	const   IPlugin* plugin = nullptr;
+	int     pluginSurfaceId = 0;	// プラグインから見たサーフェス番号
+	const void* owner = nullptr;	// 所有プラグインの識別（アンロード一括破棄用）
 };
 
 class SurfaceManager
@@ -42,10 +43,18 @@ public:
 	// 位置は Placement で受け取る（絶対RECTでは受けない）。
 	 // 色版（デバッグ用）
 	int  Create(const Placement& p, float r, float g, float b, float a);
-	// プラグイン版 : 描画・判定をプラグインに委譲するサーフェス
-	int  Create(const Placement& p, const IPlugin* plugin, int pluginSurfaceId);
-
+	
+	// オーナー指定でサーフェスを作る（プラグイン版の実体はこれを使う）
+	int  CreateOwned(const Placement& p, const IPlugin* plugin, int pluginSurfaceId, const void* owner);
+	
+	// 指定オーナーのサーフェスを全削除（プラグインのアンロード時に使う）
+	void DestroyByOwner(const void* owner);
+	
+	// 単一サーフェスをIDで削除
 	void Destroy(int id);
+
+	// 現在のサーフェス枚数（プラグイン0枚時のフォールバック判定などに使う）
+	int Count() const { return (int)m_surfaces.size(); }
 
 	// 一次判定(矩形)＋プラグインがあればOnHitTestで二次判定
 	bool HitTest(int x, int y) const;

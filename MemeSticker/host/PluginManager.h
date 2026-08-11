@@ -1,0 +1,37 @@
+#pragma once
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <vector>
+#include <string>
+#include "Plugin.h"
+
+class SurfaceManager;
+
+class PluginManager
+{
+public:
+    // plugins フォルダを走査し、見つかった全 DLL をロードして OnInit まで行う。
+    // surfaces は CreateSurface 要求の実体が使う（サーフェス台帳への橋渡し）。
+    void LoadAll(const std::wstring& pluginDir, SurfaceManager& surfaces);
+
+    // 全プラグインをロードの逆順でアンロード（所有サーフェス破棄→OnShutdown→FreeLibrary）。
+    void UnloadAll();
+
+private:
+    // ロード済み1件。self を安定アドレスにするため vector<unique_ptr> ではなく
+    // 要素アドレスを固定したいので、下の m_plugins は再確保しない運用にする。
+    struct Loaded {
+        HMODULE     dll = nullptr;
+        IPlugin     plugin = {};
+        HostApi     api = {};          // このプラグイン専用の窓口
+        SurfaceManager* surfaces = nullptr; // CreateSurface 実体が使う
+    };
+
+    // CreateSurface / DestroySurface の実体（C関数）。host トークンから Loaded を復元する。
+    static int  ApiCreateSurface(void* host, Placement placement);
+    static void ApiDestroySurface(void* host, int surfaceId);
+
+    void LoadOne(const std::wstring& path, SurfaceManager& surfaces);
+
+    std::vector<Loaded*> m_plugins;   // ポインタ保持＝アドレス安定（トークンに使うため）
+};
