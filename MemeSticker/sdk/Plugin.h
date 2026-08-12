@@ -28,9 +28,9 @@ extern "C" {
     struct HostApi {
         void* host;   // ホスト実体＋呼び出し元プラグインを束ねた不透明トークン
 
-        // 位置・サイズを指定してサーフェスを1枚もらう。戻り値=サーフェスID(0は無効)。
-        // 作られたサーフェスは、呼び出したプラグインの所有として登録される。
-        int  (*CreateSurface)(void* host, Placement placement);
+        // pluginSurfaceId：プラグインが自分で決める番号（OnDraw/OnHitTestで返る）。
+        // 位置・サイズを指定してサーフェスを1枚もらう。戻り値=ホスト内部のサーフェスID。
+        int  (*CreateSurface)(void* host, int pluginSurfaceId, Placement placement);
 
         // 自分が持つサーフェスを1枚消す（弾が消えた等の動的削除に使う）。
         void (*DestroySurface)(void* host, int surfaceId);

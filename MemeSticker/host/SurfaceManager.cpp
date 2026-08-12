@@ -72,7 +72,7 @@ void SurfaceManager::Destroy(int id)
 //------------------------------------------------------------
 int SurfaceManager::FindTopmostAt(int x, int y) const
 {
-	// 描画順の逆＝手前から調べる
+	// 手前から線形探索。サーフェスは少数想定のため十分（カーソル移動時のみ呼ばれる）。
 	for (int i = (int)m_surfaces.size() - 1; i >= 0; --i) {
 		const Surface& s = m_surfaces[i];
 		if (!s.visible) continue;
@@ -141,6 +141,7 @@ void SurfaceManager::EndDrag()
 //------------------------------------------------------------
 void SurfaceManager::Draw(Renderer& renderer) const
 {
+	// 少数前提の全再描画。
 	for (const Surface& s : m_surfaces) {
 		if (!s.visible) continue;
 		RECT abs = resolveToAbsolute(s.placement, m_monitorRect);

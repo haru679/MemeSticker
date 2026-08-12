@@ -28,7 +28,7 @@ private:
     };
 
     // CreateSurface / DestroySurface の実体（C関数）。host トークンから Loaded を復元する。
-    static int  ApiCreateSurface(void* host, Placement placement);
+    static int  ApiCreateSurface(void* host, int pluginSurfaceId, Placement placement);
     static void ApiDestroySurface(void* host, int surfaceId);
 
     void LoadOne(const std::wstring& path, SurfaceManager& surfaces);

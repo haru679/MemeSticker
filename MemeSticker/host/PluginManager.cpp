@@ -3,13 +3,12 @@
 
 // host トークン = Loaded* 。CreateSurface 実体はここから Loaded を復元し、
 // 「どのプラグインが呼んだか」を owner として台帳に記録する。
-int PluginManager::ApiCreateSurface(void* host, Placement placement)
+int PluginManager::ApiCreateSurface(void* host, int pluginSurfaceId, Placement placement)
 {
     Loaded* ld = (Loaded*)host;
-    // owner はこの Loaded のアドレス。plugin テーブルと surfaceId(=0 固定運用)も渡す。
-    // ※ pluginSurfaceId は「プラグインから見た番号」。今は 1 プラグイン=少数なので
-    //   生成順の連番等にしてもよいが、最小では 0 でも動く（OnDraw/OnHitTest で未使用のため）。
-    return ld->surfaces->CreateOwned(placement, &ld->plugin, 0, ld);
+    // 採番方式はプラグイン任せ（vector連番/オブジェクトプール等どれでも受ける）。
+    // 将来 owner 単位のサーフェス数上限をここで課せる（プラグインの暴走対策）。
+    return ld->surfaces->CreateOwned(placement, &ld->plugin, pluginSurfaceId, ld);
 }
 
 void PluginManager::ApiDestroySurface(void* host, int surfaceId)
