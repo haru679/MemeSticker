@@ -79,11 +79,16 @@ int SurfaceManager::FindTopmostAt(int x, int y) const
 		RECT abs = resolveToAbsolute(s.placement, m_monitorRect);
 		POINT pt = { x, y };
 		if (PtInRect(&abs, pt)) {
+			// 二次判定：プラグインがあれば OnHitTest でピクセル単位の透明判定。
+			// 透明(0)なら「このサーフェスではない」として、下のサーフェスを探し続ける。
 			if (s.plugin && s.plugin->OnHitTest) {
-				int lx = x - abs.left;
-				int ly = y - abs.top;
-				if (!s.plugin->OnHitTest(s.plugin->self, s.pluginSurfaceId, lx, ly))
-					continue;   // 矩形内でも透明部分なら下を探し続ける
+				HitTestContext hc;
+				hc.width = abs.right - abs.left;
+				hc.height = abs.bottom - abs.top;
+				hc.lx = x - abs.left;
+				hc.ly = y - abs.top;
+				if (!s.plugin->OnHitTest(s.plugin->self, s.pluginSurfaceId, &hc))
+					continue;   // 透明部分 → 次（下）のサーフェスへ
 			}
 			return i;
 		}

@@ -18,6 +18,12 @@ extern "C" {
         void (*FillRect)(void* impl, RECT localRect, float r, float g, float b, float a);
     };
 
+    // 座標・サイズをここでまとめて渡す。将来ボタン種別や修飾キーを足せる。
+    struct HitTestContext {
+        int width, height;   // サーフェスのローカルサイズ
+        int lx, ly;          // ローカル座標（判定したい点）
+    };
+
     //------------------------------------------------------------
     // HostApi：プラグイン→ホストへの窓口（「頼む」方向）。
     //   OnInit で渡され、プラグインは self に保存して実行中いつでも使う。
@@ -46,7 +52,7 @@ extern "C" {
         void (*OnInit)(void* self, const HostApi* host);
         void (*OnShutdown)(void* self);
         void (*OnDraw)(void* self, int surfaceId, const DrawContext* dc);
-        int  (*OnHitTest)(void* self, int surfaceId, int lx, int ly);   // 1=不透明/0=透明
+        int  (*OnHitTest)(void* self, int surfaceId, const HitTestContext* hc);  // 1=不透明/0=透明
 
         // 拡張スロット（任意・空でよい）。将来の追加機能を名前で差す入口。
         void* (*QueryInterface)(void* self, const char* featureName);
