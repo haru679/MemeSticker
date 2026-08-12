@@ -31,6 +31,10 @@ private:
     static int  ApiCreateSurface(void* host, int pluginSurfaceId, Placement placement);
     static void ApiDestroySurface(void* host, int surfaceId);
 
+    // plugins\ 以下を再帰的に潜り、見つかった *.dll をすべてロードする
+    void LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces);
+
+    // 1個ロード
     void LoadOne(const std::wstring& path, SurfaceManager& surfaces);
 
     std::vector<Loaded*> m_plugins;   // ポインタ保持＝アドレス安定（トークンに使うため）

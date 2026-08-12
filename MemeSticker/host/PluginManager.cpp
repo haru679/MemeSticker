@@ -44,20 +44,40 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces)
     m_plugins.push_back(ld);
 }
 
-void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfaces)
+// 1フォルダを走査：中の *.dll をロードし、サブフォルダがあれば潜る（何階層でも）。
+// plugins\ 内で好きにフォルダを小分けしても全部拾う。
+void PluginManager::LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces)
 {
-    std::wstring pattern = pluginDir + L"\\*.dll";
+    std::wstring pattern = dir + L"\\*";
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) {
-        OutputDebugStringW(L"[MemeSticker] no plugins found\n");
-        return;
-    }
+    if (h == INVALID_HANDLE_VALUE) return;
+
     do {
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        LoadOne(pluginDir + L"\\" + fd.cFileName, surfaces);
+        // "." ".." は自分自身と親なので飛ばす（潜ると無限ループになる）
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+
+        std::wstring full = dir + L"\\" + fd.cFileName;
+
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            // フォルダ → その中へ潜る（再帰）
+            LoadFolderRecursive(full, surfaces);
+        }
+        else {
+            // ファイル → 拡張子が .dll のものだけロード（大文字小文字問わず）
+            const wchar_t* dot = wcsrchr(fd.cFileName, L'.');
+            if (dot && _wcsicmp(dot, L".dll") == 0)
+                LoadOne(full, surfaces);
+        }
     } while (FindNextFileW(h, &fd));
+
     FindClose(h);
+}
+
+void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfaces)
+{
+    // plugins\ 以下を丸ごと再帰探索。深さ無制限。
+    LoadFolderRecursive(pluginDir, surfaces);
 }
 
 void PluginManager::UnloadAll()
