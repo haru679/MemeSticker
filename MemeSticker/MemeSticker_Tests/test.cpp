@@ -1,0 +1,135 @@
+//============================================================
+// MemeSticker ホスト基盤のユニットテスト（Google Test）
+//
+// プラグイン(DLL)は第三者の作成も視野に入れるため、異常な入力がホストに来る可能性がある。
+// 異常入力でもホストが落ちず・状態を壊さないことを確認するのが主目的。
+//============================================================
+#include "gtest/gtest.h"
+#include "PlacementResolve.h"
+#include "SurfaceManager.h"
+
+// ============================================================
+// Placement 変換テスト
+//   台帳は絶対座標を持たず「アンカー＋オフセット＋サイズ」で位置を保持し、
+//   ドラッグのたびに絶対座標との変換が往復で走る。ここがズレると位置が
+//   狂うため、変換の正確性を検証。
+// ============================================================
+namespace {
+    const RECT kRef = RECT{ 0, 0, 1920, 1080 };  // 基準モニタ矩形（プライマリ想定）
+
+    // 正変換→逆変換で元に戻るか（anchorは入力として固定）
+    void ExpectRoundTrip(Anchor a, int offX, int offY, int w, int h) {
+        Placement src{ a, offX, offY, w, h };
+        RECT abs = resolveToAbsolute(src, kRef);
+        Placement back = placementFromAbsolute(abs, a, kRef);
+
+        EXPECT_EQ(back.offX, src.offX);
+        EXPECT_EQ(back.offY, src.offY);
+        EXPECT_EQ(back.w, src.w);
+        EXPECT_EQ(back.h, src.h);
+    }
+}
+
+// 4隅すべてで往復して元に戻るか（角ごとに計算式が違うため全隅を確認）
+TEST(PlacementRoundTrip, TopLeft) {
+    ExpectRoundTrip(Anchor::TopLeft, 40, 60, 200, 150);
+}
+TEST(PlacementRoundTrip, TopRight) {
+    ExpectRoundTrip(Anchor::TopRight, 80, 80, 280, 180);
+}
+TEST(PlacementRoundTrip, BottomLeft) {
+    ExpectRoundTrip(Anchor::BottomLeft, 10, 10, 100, 100);
+}
+TEST(PlacementRoundTrip, BottomRight) {
+    ExpectRoundTrip(Anchor::BottomRight, 80, 80, 280, 180);
+}
+
+// 具体値の確認: 右下アンカー(offX=80)を1920幅で解決 → 右端は1840
+TEST(PlacementResolve, BottomRightRightEdge) {
+    RECT r = resolveToAbsolute(Placement{ Anchor::BottomRight, 80, 80, 280, 180 }, kRef);
+    EXPECT_EQ(r.right, 1840);
+}
+
+// ============================================================
+// SurfaceManager 境界テスト
+//   異常な入力（無効ID・空状態・範囲外座標・不正な操作順）でも
+//   台帳が落ちず・状態を壊さないことを確認する。
+// ============================================================
+namespace {
+    // 基準モニタ矩形をセットした台帳を用意（未設定だと当たり判定が全て外れるため）
+    SurfaceManager MakeManager() {
+        SurfaceManager m;
+        m.SetMonitorRect(RECT{ 0, 0, 1920, 1080 });
+        return m;
+    }
+}
+
+// 存在しないIDでDestroy → 何も消えない
+TEST(SurfaceBoundary, DestroyNonexistentId_DoesNothing) {
+    SurfaceManager m = MakeManager();
+    m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);
+    EXPECT_EQ(m.Count(), 1);
+    m.Destroy(99999);
+    EXPECT_EQ(m.Count(), 1);
+}
+
+// 空の台帳でDestroy → 落ちない
+TEST(SurfaceBoundary, DestroyOnEmpty_DoesNotCrash) {
+    SurfaceManager m = MakeManager();
+    EXPECT_EQ(m.Count(), 0);
+    m.Destroy(1);
+    EXPECT_EQ(m.Count(), 0);
+}
+
+// 正常なIDでDestroy → 消える（正常系の担保）
+TEST(SurfaceBoundary, DestroyValidId_Removes) {
+    SurfaceManager m = MakeManager();
+    int id = m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);
+    EXPECT_EQ(m.Count(), 1);
+    m.Destroy(id);
+    EXPECT_EQ(m.Count(), 0);
+}
+
+// 空の台帳でHitTest → 該当なし
+TEST(SurfaceBoundary, HitTestOnEmpty_ReturnsFalse) {
+    SurfaceManager m = MakeManager();
+    EXPECT_FALSE(m.HitTest(100, 100));
+}
+
+// サーフェスの外をHitTest → 該当なし（透明部分は素通し）
+TEST(SurfaceBoundary, HitTestOutsideSurface_ReturnsFalse) {
+    SurfaceManager m = MakeManager();
+    m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);
+    EXPECT_FALSE(m.HitTest(500, 500));
+}
+
+// 極端な座標でHitTest → 落ちず該当なし
+TEST(SurfaceBoundary, HitTestExtremeCoords_DoesNotCrash) {
+    SurfaceManager m = MakeManager();
+    m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);
+    EXPECT_FALSE(m.HitTest(-999999, -999999));
+    EXPECT_FALSE(m.HitTest(999999, 999999));
+}
+
+// Begin前にUpdateDrag → 何も起きない
+TEST(SurfaceBoundary, UpdateDragWithoutBegin_DoesNothing) {
+    SurfaceManager m = MakeManager();
+    m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);
+    EXPECT_FALSE(m.IsDragging());
+    m.UpdateDrag(50, 50);
+    EXPECT_FALSE(m.IsDragging());
+}
+
+// 空の台帳でBeginDrag → 掴めず false
+TEST(SurfaceBoundary, BeginDragOnEmpty_ReturnsFalse) {
+    SurfaceManager m = MakeManager();
+    EXPECT_FALSE(m.BeginDrag(100, 100));
+    EXPECT_FALSE(m.IsDragging());
+}
+
+// Begin前にEndDrag → 落ちない
+TEST(SurfaceBoundary, EndDragWithoutBegin_DoesNotCrash) {
+    SurfaceManager m = MakeManager();
+    m.EndDrag();
+    EXPECT_FALSE(m.IsDragging());
+}

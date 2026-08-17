@@ -1,28 +1,6 @@
 #include "SurfaceManager.h"
-#include "Renderer.h"
 #include "PlacementResolve.h"
 #include <algorithm>
-
-// FillRect に渡す文脈（impl の中身）。1サーフェスの描画中だけ有効。
-struct DrawBridge {
-	Renderer* renderer;
-	RECT      absOrigin;   // このサーフェスの絶対原点（左上）
-};
-
-//------------------------------------------------------------
-// DrawContext.FillRect の実体。プラグインからローカル座標で呼ばれる。
-static void HostFillRect(void* impl, RECT localRect, float r, float g, float b, float a)
-{
-	DrawBridge* br = (DrawBridge*)impl;
-	// ローカル → 絶対：サーフェスの原点を足す
-	RECT abs = {
-		br->absOrigin.left + localRect.left,
-		br->absOrigin.top + localRect.top,
-		br->absOrigin.left + localRect.right,
-		br->absOrigin.top + localRect.bottom
-	};
-	br->renderer->DrawQuad(abs, r, g, b, a);
-}
 
 //------------------------------------------------------------
 int SurfaceManager::Create(const Placement& p, float r, float g, float b, float a)
@@ -142,28 +120,4 @@ void SurfaceManager::EndDrag()
 {
 	m_dragIndex = -1;
 }
-
-//------------------------------------------------------------
-void SurfaceManager::Draw(Renderer& renderer) const
-{
-	// 少数前提の全再描画。
-	for (const Surface& s : m_surfaces) {
-		if (!s.visible) continue;
-		RECT abs = resolveToAbsolute(s.placement, m_monitorRect);
-
-		if (s.plugin && s.plugin->OnDraw) {
-			// プラグインに委譲。ローカル→絶対の橋渡しを impl に載せる
-			DrawBridge bridge{ &renderer, abs };
-			DrawContext dc{};
-			dc.impl = &bridge;
-			dc.width = abs.right - abs.left;
-			dc.height = abs.bottom - abs.top;
-			dc.FillRect = HostFillRect;
-			s.plugin->OnDraw(s.plugin->self, s.pluginSurfaceId, &dc);
-		}
-		else {
-			// 色版（デバッグ用）
-			renderer.DrawQuad(abs, s.r, s.g, s.b, s.a);
-		}
-	}
-}
+// ※Draw は RenderManager.cpp へ移設した。

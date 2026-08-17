@@ -14,6 +14,7 @@
 #include <string>
 #include "Renderer.h"
 #include "SurfaceManager.h"
+#include "RenderManager.h"
 #include "PluginManager.h"
 #include "Placement.h"
 
@@ -28,6 +29,7 @@ namespace {
 
 	Renderer       g_renderer;
 	SurfaceManager g_surfaces;
+	RenderManager  g_renderManager;   // 描画の実体（台帳から分離）
 	PluginManager  g_pluginManager;
 	bool           g_needsRedraw = true;    // ダーティフラグ（変化があった時だけ描画）
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
@@ -282,7 +284,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		if (g_needsRedraw) {
 			g_needsRedraw = false;
 			g_renderer.BeginFrame();
-			g_surfaces.Draw(g_renderer);   // 将来: 各プラグインの OnDraw 委譲に置き換え
+			g_renderManager.Draw(g_surfaces, g_renderer);   // 台帳の状態を読み取り描画
 			g_renderer.EndFrame();         // Present(1,0) … vsync同期
 		}
 		// アニメーションするサーフェスが出来たら、ここで

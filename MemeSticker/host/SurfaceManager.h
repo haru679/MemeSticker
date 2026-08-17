@@ -15,8 +15,6 @@
 #include "Placement.h"
 #include "Plugin.h"
 
-class Renderer;
-
 struct Surface
 {
 	int  id = 0;
@@ -65,7 +63,11 @@ public:
 	void EndDrag();
 	bool IsDragging() const { return m_dragIndex >= 0; }
 
-	void Draw(Renderer& renderer) const;
+	// --- 描画側（RenderManager）へ状態を読み取り専用で渡す窓口 ---
+	// 台帳は描画の実体を持たない。RenderManager がこれらを使って描く。
+	// const で返すので描画側から台帳を書き換えることはできない。
+	const std::vector<Surface>& Surfaces()   const { return m_surfaces; }
+	const RECT&                 MonitorRect() const { return m_monitorRect; }
 
 private:
 	int FindTopmostAt(int x, int y) const;   // 手前から探す。見つからなければ-1
