@@ -27,9 +27,9 @@ public:
 	// 台帳の中身は const 参照で受け取り、描画側からは書き換えない。
 	void Draw(const SurfaceManager& surfaces, Renderer& renderer) const;
 
-	// ★接続点（後続コミットで実装）:
-	//   void DrawImage(Renderer&, int imageHandle, RECT dst);   // 画像描画
-	//   void DrawText (Renderer&, int fontHandle, const char* utf8, int x, int y);
-	//   これらは AssetManager が発行したハンドルを受け取って描く。
-	//   AssetManager への参照は、AssetManager 追加時にこのクラスへ繋ぐ。
+	//	接続点（後続コミットで実装）:
+	//  void DrawImage(Renderer&, int imageHandle, RECT dst);   // 画像描画
+	//  void DrawText (Renderer&, int fontHandle, const char* utf8, int x, int y);
+	//  これらは AssetManager が発行したハンドルを受け取って描く。
+	//  AssetManager への参照は、AssetManager 追加時にこのクラスへ繋ぐ。
 };

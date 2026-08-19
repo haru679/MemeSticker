@@ -37,6 +37,7 @@
     <ClInclude Include="PluginManager.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="RenderManager.h" />
+    <ClInclude Include="SpriteSheet.h" />
     <ClInclude Include="stb_image.h" />
     <ClInclude Include="SurfaceManager.h" />
   </ItemGroup>

@@ -116,6 +116,7 @@
     <ClCompile Include="..\host\stb_image.cpp" />
     <ClCompile Include="..\host\SurfaceManager.cpp" />
     <ClCompile Include="asset_tests.cpp" />
+    <ClCompile Include="sprite_tests.cpp" />
     <ClCompile Include="test.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Create</PrecompiledHeader>
