@@ -1,35 +1,23 @@
-MemeSticker/.v# ===== Visual Studio ビルド生成物 =====
-[Bb]in/
-[Oo]bj/
+# ビルド生成物
 [Dd]ebug/
 [Rr]elease/
 x64/
 x86/
-[Ww]in32/
-
-# 中間・出力ファイル
 *.obj
 *.pch
-*.ipch
 *.log
-*.tlog
 *.ilk
 *.pdb
-*.idb
 *.exe
 *.dll
 *.lib
 *.exp
-*.res
-*.iobj
-*.ipdb
+*.idb
+*.tlog
 
-# ===== Visual Studio ユーザー固有・キャッシュ =====
+# Visual Studio のユーザー固有・キャッシュ
 .vs/
 *.user
-*.suo
-*.VC.db
-*.VC.opendb
 
-# ===== NuGet =====
-packages/s/
+# NuGet で復元される依存（packages.config 運用なら packages フォルダも）
+packages/

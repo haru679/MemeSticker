@@ -19,19 +19,25 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="AssetManager.cpp" />
+    <ClCompile Include="ImageDecoder.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="PluginManager.cpp" />
     <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="RenderManager.cpp" />
+    <ClCompile Include="stb_image.cpp" />
     <ClCompile Include="SurfaceManager.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\sdk\Placement.h" />
     <ClInclude Include="..\sdk\Plugin.h" />
+    <ClInclude Include="AssetManager.h" />
+    <ClInclude Include="ImageDecoder.h" />
     <ClInclude Include="PlacementResolve.h" />
     <ClInclude Include="PluginManager.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="RenderManager.h" />
+    <ClInclude Include="stb_image.h" />
     <ClInclude Include="SurfaceManager.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">

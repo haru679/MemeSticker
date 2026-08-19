@@ -27,7 +27,8 @@ static void HostFillRect(void* impl, RECT localRect, float r, float g, float b, 
 
 //------------------------------------------------------------
 // 台帳の状態を読み取り、Renderer に描く。
-// （旧 SurfaceManager::Draw の中身をそのまま移植。ロジックは不変）
+// 少数サーフェス前提の全再描画。プラグインがあれば OnDraw に委譲し、
+// なければ色版(DrawQuad)でデバッグ描画する。
 void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer) const
 {
 	const RECT& monitorRect = surfaces.MonitorRect();
