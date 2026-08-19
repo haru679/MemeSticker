@@ -16,6 +16,7 @@
 #include <dcomp.h>
 #include <wrl/client.h>
 #include <vector>
+#include <cstdint>
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -32,11 +33,19 @@ public:
 	void DrawQuad(const RECT& px, float r, float g, float b, float a); // ピクセル座標で矩形描画
 	void EndFrame();                                    // まとめて描画→Present
 
+	// --- テクスチャ描画 ---
+	// ピクセル(RGBA8)からGPUテクスチャを作り、内部配列に保持してインデックスを返す。
+	// 失敗時は -1。実体(SRV)はRendererが持ち、外へは番号だけ渡す（生ポインタを晒さない）。
+	int  CreateTextureFromPixels(const uint8_t* rgba, int width, int height);
+	// texIndexのテクスチャをdstにピクセル座標で描く（1枚ずつ即Draw）。
+	void DrawTexturedQuad(const RECT& dst, int texIndex);
+
 	int  Width()  const { return m_width; }
 	int  Height() const { return m_height; }
 
 private:
 	HRESULT CreatePipeline();   // シェーダー・入力レイアウト・ブレンド等
+	HRESULT CreateTexturePipeline();   // テクスチャ描画用のシェーダー等
 
 	template <typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
 
@@ -54,7 +63,7 @@ private:
 	ComPtr<IDCompositionTarget> m_dcompTarget;
 	ComPtr<IDCompositionVisual> m_dcompVisual;
 
-	// 描画パイプライン
+	// 描画パイプライン（色）
 	ComPtr<ID3D11VertexShader> m_vs;
 	ComPtr<ID3D11PixelShader>  m_ps;
 	ComPtr<ID3D11InputLayout>  m_inputLayout;
@@ -62,6 +71,15 @@ private:
 	ComPtr<ID3D11BlendState>   m_blendPremul;    // 事前乗算アルファ用ブレンド
 
 	struct Vertex { float x, y; float r, g, b, a; };
-	std::vector<Vertex> m_frameVerts;             // BeginFrame〜EndFrame間の蓄積
-	static const UINT kMaxQuads = 1024;
+
+	// 描画パイプライン（テクスチャ）
+	ComPtr<ID3D11VertexShader> m_texVs;
+	ComPtr<ID3D11PixelShader>  m_texPs;
+	ComPtr<ID3D11InputLayout>  m_texInputLayout;
+	ComPtr<ID3D11Buffer>       m_texVertexBuffer;   // 1クワッド(6頂点)ぶん
+	ComPtr<ID3D11SamplerState> m_sampler;
+
+	struct TexVertex { float x, y; float u, v; };
+	// テクスチャ実体（インデックスで貸す）。入力はプリマルチ済みで格納する。
+	std::vector<ComPtr<ID3D11ShaderResourceView>> m_textures;
 };

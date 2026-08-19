@@ -15,6 +15,7 @@
 #include "Renderer.h"
 #include "SurfaceManager.h"
 #include "RenderManager.h"
+#include "AssetManager.h"
 #include "PluginManager.h"
 #include "Placement.h"
 
@@ -256,6 +257,25 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	RegisterHotKey(hWnd, kHotkeyToggleId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
 	RegisterHotKey(hWnd, kHotkeyInteractId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D');
 
+	// === 画像をサーフェスとして台帳に登録 ===
+	// exe 隣の assets\test.png をロード→GPUテクスチャ化→サーフェスとして登録。
+	// 以後はDLL矩形と同じくRenderManagerが描き、ドラッグも既存の仕組みで効く。
+	{
+		AssetManager assets([&](const DecodedImage& img) -> int {
+			return g_renderer.CreateTextureFromPixels(img.pixels.data(), img.width, img.height);
+		});
+		std::wstring pngPath = dir + L"\\assets\\test.png";
+		int h = assets.LoadFromFileW(pngPath);
+		if (h != kInvalidAsset) {
+			int texIndex = assets.GpuIdOf(h);   // Rendererのテクスチャ番号
+			// 左上に 256x256 の画像サーフェスとして登録
+			g_surfaces.CreateImage(Placement{ Anchor::TopLeft, 50, 50, 256, 256 }, texIndex);
+			OutputDebugStringW(L"[MemeSticker] test.png registered as surface\n");
+		} else {
+			OutputDebugStringW(L"[MemeSticker] test.png NOT found\n");
+		}
+	}
+
 	// マウスフックを起動（対話モードで開始）
 	SetHook(true, hInstance);
 
@@ -284,7 +304,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		if (g_needsRedraw) {
 			g_needsRedraw = false;
 			g_renderer.BeginFrame();
-			g_renderManager.Draw(g_surfaces, g_renderer);   // 台帳の状態を読み取り描画
+			g_renderManager.Draw(g_surfaces, g_renderer);   // 台帳の状態を読み取り描画（画像サーフェス含む）
 			g_renderer.EndFrame();         // Present(1,0) … vsync同期
 		}
 		// アニメーションするサーフェスが出来たら、ここで

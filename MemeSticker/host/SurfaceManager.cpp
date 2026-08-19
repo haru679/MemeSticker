@@ -1,6 +1,8 @@
 #include "SurfaceManager.h"
 #include "PlacementResolve.h"
 #include <algorithm>
+// ※Renderer への依存は撤去。描画(Draw)は RenderManager.cpp へ移設した。
+//   台帳はもう GPU を知らない ＝ GPU無しで丸ごとテストできる。
 
 //------------------------------------------------------------
 int SurfaceManager::Create(const Placement& p, float r, float g, float b, float a)
@@ -9,6 +11,18 @@ int SurfaceManager::Create(const Placement& p, float r, float g, float b, float 
 	s.id = m_nextId++;
 	s.placement = p;
 	s.r = r; s.g = g; s.b = b; s.a = a;
+	m_surfaces.push_back(s);
+	return s.id;
+}
+
+//------------------------------------------------------------
+int SurfaceManager::CreateImage(const Placement& p, int textureIndex)
+{
+	// 所有者なし＝基盤自身のサーフェス（DLLアンロードで消えない）
+	Surface s;
+	s.id = m_nextId++;
+	s.placement = p;
+	s.textureIndex = textureIndex;   // 描画時にDrawTexturedQuadで使う
 	m_surfaces.push_back(s);
 	return s.id;
 }

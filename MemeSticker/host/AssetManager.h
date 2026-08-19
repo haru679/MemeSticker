@@ -4,7 +4,7 @@
 //   二重ロード防止・解放・有効性チェックを行う（台帳パターン）。
 //
 //   GPUテクスチャ生成は自身で行わず、外から関数で注入する。
-//   Rendererが、テストはダミーが提供する＝GPU無しで検証できる。
+//   本番はRendererが、テストはダミーが提供する＝GPU無しで検証できる。
 //   ファイル読み込みも薄いラッパに隔離し、デコード/管理は純粋に保つ。
 //
 //   現状は静止画1枚のみ。GIF・スプライト・フォントは後続。
@@ -32,6 +32,10 @@ public:
 	// パスのファイルを読んでロードする（identityにはpathを使う）。
 	// 読み込み失敗も kInvalidAsset。中身はLoadに委譲。
 	int LoadFromFile(const std::string& path);
+
+	// Windowsのワイドパス版。identityはUTF-8化したpathを使う。
+	// 日本語や特殊文字を含むパスはこちらを使う（string変換で壊さない）。
+	int LoadFromFileW(const std::wstring& path);
 
 	// 無効・未知のハンドルは無視。
 	void Unload(int handle);

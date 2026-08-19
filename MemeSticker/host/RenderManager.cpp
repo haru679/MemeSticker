@@ -38,7 +38,11 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer) con
 		if (!s.visible) continue;
 		RECT abs = resolveToAbsolute(s.placement, monitorRect);
 
-		if (s.plugin && s.plugin->OnDraw) {
+		if (s.textureIndex > 0) {
+			// 画像サーフェス：指定矩形に画像を描く
+			renderer.DrawTexturedQuad(abs, s.textureIndex);
+		}
+		else if (s.plugin && s.plugin->OnDraw) {
 			// プラグインに委譲。ローカル→絶対の橋渡しを impl に載せる
 			DrawBridge bridge{ &renderer, abs };
 			DrawContext dc{};

@@ -1,6 +1,41 @@
 #include "AssetManager.h"
 #include <algorithm>
 #include <fstream>
+#include <windows.h>   // WideCharToMultiByte（identityのUTF-8化用）
+
+// wstring → UTF-8 string（台帳のidentity用。パスを壊さない正しい変換）
+static std::string ToUtf8(const std::wstring& w)
+{
+	if (w.empty()) return std::string();
+	int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+	std::string s(len, '\0');
+	WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], len, nullptr, nullptr);
+	return s;
+}
+
+int AssetManager::LoadFromFileW(const std::wstring& path)
+{
+	// identityはUTF-8化したパス（二重ロード判定の鍵）
+	std::string identity = ToUtf8(path);
+
+	// 既ロードなら読み直さず既存ハンドル
+	for (const Entry& e : m_entries) {
+		if (e.identity == identity) return e.handle;
+	}
+
+	// ワイドパスのままifstreamで開く（string変換で壊さない）
+	std::ifstream f(path, std::ios::binary | std::ios::ate);
+	if (!f) return kInvalidAsset;
+	std::streamsize size = f.tellg();
+	if (size <= 0) return kInvalidAsset;
+	f.seekg(0);
+
+	std::vector<uint8_t> bytes((size_t)size);
+	if (!f.read(reinterpret_cast<char*>(bytes.data()), size)) return kInvalidAsset;
+
+	// 読めたら既存のLoadに委譲（デコード・GPU・登録はそちら）
+	return Load(identity, bytes.data(), bytes.size());
+}
 
 int AssetManager::LoadFromFile(const std::string& path)
 {
@@ -19,7 +54,7 @@ int AssetManager::LoadFromFile(const std::string& path)
 	std::vector<uint8_t> bytes((size_t)size);
 	if (!f.read(reinterpret_cast<char*>(bytes.data()), size)) return kInvalidAsset;
 
-	// 読めたら既存のLoadに委譲（デコード・GPU・登録はそちら）
+	// 読めたら既存のLoadに委譲
 	return Load(path, bytes.data(), bytes.size());
 }
 

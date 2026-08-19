@@ -28,6 +28,9 @@ struct Surface
 	const   IPlugin* plugin = nullptr;
 	int     pluginSurfaceId = 0;	// プラグインから見たサーフェス番号
 	const void* owner = nullptr;	// 所有プラグインの識別（アンロード一括破棄用）
+
+	// 画像版Createで使用。Rendererのテクスチャ番号（1始まり、0=画像なし）
+	int     textureIndex = 0;
 };
 
 class SurfaceManager
@@ -41,7 +44,11 @@ public:
 	// 位置は Placement で受け取る（絶対RECTでは受けない）。
 	 // 色版（デバッグ用）
 	int  Create(const Placement& p, float r, float g, float b, float a);
-	
+
+	// 画像サーフェスを作る（所有者は基盤自身＝owner無し）。
+	// textureIndex は Renderer が発行した番号（1始まり）。
+	int  CreateImage(const Placement& p, int textureIndex);
+
 	// オーナー指定でサーフェスを作る（プラグイン版の実体はこれを使う）
 	int  CreateOwned(const Placement& p, const IPlugin* plugin, int pluginSurfaceId, const void* owner);
 	
