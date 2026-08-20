@@ -33,12 +33,14 @@ public:
 	void DrawQuad(const RECT& px, float r, float g, float b, float a); // ピクセル座標で矩形描画
 	void EndFrame();                                    // まとめて描画→Present
 
-	// --- テクスチャ描画 ---
-	// ピクセル(RGBA8)からGPUテクスチャを作り、内部配列に保持してインデックスを返す。
-	// 失敗時は -1。実体(SRV)はRendererが持ち、外へは番号だけ渡す（生ポインタを晒さない）。
-	int  CreateTextureFromPixels(const uint8_t* rgba, int width, int height);
-	// texIndexのテクスチャをdstにピクセル座標で描く（1枚ずつ即Draw）。
-	void DrawTexturedQuad(const RECT& dst, int texIndex);
+	// --- テクスチャ描画（配列テクスチャで統一：静止画=1コマ, GIF/スプライト=Nコマ）---
+	// 全コマのピクセル(RGBA8連続)からテクスチャ配列を作り、インデックスを返す（1始まり、失敗=-1）。
+	// 実体はRendererが持ち、外へは番号だけ渡す。
+	int  CreateTextureArray(const uint8_t* rgba, int width, int height, int frameCount);
+	// texIndexの配列テクスチャの frameIndex 番目のコマを dst に描く。
+	void DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex);
+	// texIndexの総コマ数（範囲チェックや再生に使う）。無効なら0。
+	int  TextureFrameCount(int texIndex) const;
 
 	int  Width()  const { return m_width; }
 	int  Height() const { return m_height; }
@@ -72,14 +74,21 @@ private:
 
 	struct Vertex { float x, y; float r, g, b, a; };
 
-	// 描画パイプライン（テクスチャ）
+	// 描画パイプライン（テクスチャ配列）
 	ComPtr<ID3D11VertexShader> m_texVs;
 	ComPtr<ID3D11PixelShader>  m_texPs;
 	ComPtr<ID3D11InputLayout>  m_texInputLayout;
 	ComPtr<ID3D11Buffer>       m_texVertexBuffer;   // 1クワッド(6頂点)ぶん
+	ComPtr<ID3D11Buffer>       m_texConstBuffer;    // frameIndexを渡す定数バッファ
 	ComPtr<ID3D11SamplerState> m_sampler;
 
 	struct TexVertex { float x, y; float u, v; };
-	// テクスチャ実体（インデックスで貸す）。入力はプリマルチ済みで格納する。
-	std::vector<ComPtr<ID3D11ShaderResourceView>> m_textures;
+	struct TexConst  { float frameIndex; float pad[3]; };   // 16バイト境界
+
+	// テクスチャ配列の実体（インデックスで貸す）。frameCountも一緒に持つ。
+	struct TexEntry {
+		ComPtr<ID3D11ShaderResourceView> srv;
+		int frameCount = 1;
+	};
+	std::vector<TexEntry> m_textures;
 };

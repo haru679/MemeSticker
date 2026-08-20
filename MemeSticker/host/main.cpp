@@ -259,20 +259,26 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	// === 画像をサーフェスとして台帳に登録 ===
 	// exe 隣の assets\test.png をロード→GPUテクスチャ化→サーフェスとして登録。
-	// 以後はDLL矩形と同じくRenderManagerが描き、ドラッグも既存の仕組みで効く。
+	// GIFなら複数コマ＋遅延を取り出し、アニメサーフェスとして登録する。
 	{
+		int capturedFrameCount = 1;
+		std::vector<int> capturedDelays;
 		AssetManager assets([&](const DecodedImage& img) -> int {
-			return g_renderer.CreateTextureFromPixels(img.pixels.data(), img.width, img.height);
+			// 全コマをテクスチャ配列としてGPUへ（静止画はframeCount=1）
+			capturedFrameCount = img.frameCount;          // アニメ情報を取り出す
+			capturedDelays = img.frameDelaysMs;
+			return g_renderer.CreateTextureArray(img.pixels.data(), img.width, img.height, img.frameCount);
 		});
-		std::wstring pngPath = dir + L"\\assets\\test.png";
+		std::wstring pngPath = dir + L"\\assets\\test.gif";
 		int h = assets.LoadFromFileW(pngPath);
 		if (h != kInvalidAsset) {
 			int texIndex = assets.GpuIdOf(h);   // Rendererのテクスチャ番号
-			// 左上に 256x256 の画像サーフェスとして登録
-			g_surfaces.CreateImage(Placement{ Anchor::TopLeft, 50, 50, 256, 256 }, texIndex);
-			OutputDebugStringW(L"[MemeSticker] test.png registered as surface\n");
+			// 画像サーフェスとして登録（GIFならアニメ情報も渡す）
+			g_surfaces.CreateImage(Placement{ Anchor::TopLeft, 50, 50, 256, 256 },
+				texIndex, capturedFrameCount, capturedDelays, true);
+			OutputDebugStringW(L"[MemeSticker] image registered as surface\n");
 		} else {
-			OutputDebugStringW(L"[MemeSticker] test.png NOT found\n");
+			OutputDebugStringW(L"[MemeSticker] image NOT found\n");
 		}
 	}
 
@@ -286,10 +292,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	//   何も起きていない間は MsgWaitForMultipleObjectsEx で完全に眠る。
 	//   （プロトタイプのPeekMessageスピンループを廃止 → アイドル時CPUほぼ0%）
 	//--------------------------------------------------------
+	// アニメ再生用の時刻計測（時刻取得は1箇所に集約）
+	LARGE_INTEGER perfFreq, prevCounter;
+	QueryPerformanceFrequency(&perfFreq);
+	QueryPerformanceCounter(&prevCounter);
+
 	bool running = true;
 	while (running)
 	{
-		// 再描画待ちがあれば待たずに処理へ、なければ入力が来るまで眠る
+		// アニメ中は待たずに回す（毎フレーム更新）。無ければ入力まで眠る＝低負荷維持
 		const DWORD waitTime = g_needsRedraw ? 0 : INFINITE;
 		MsgWaitForMultipleObjectsEx(0, nullptr, waitTime, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 
@@ -301,14 +312,22 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 		if (!running) break;
 
+		// 前フレームからの経過時間(ms)を計算（時刻取得はここ1箇所に集約）
+		LARGE_INTEGER now;
+		QueryPerformanceCounter(&now);
+		double deltaMs = (double)(now.QuadPart - prevCounter.QuadPart) * 1000.0 / (double)perfFreq.QuadPart;
+		prevCounter = now;
+
+		// アニメを進める。1つでもアニメがあれば次フレームも描画を回す
+		bool animating = g_surfaces.AdvanceAnimations(deltaMs);
+		if (animating) g_needsRedraw = true;
+
 		if (g_needsRedraw) {
 			g_needsRedraw = false;
 			g_renderer.BeginFrame();
 			g_renderManager.Draw(g_surfaces, g_renderer);   // 台帳の状態を読み取り描画（画像サーフェス含む）
 			g_renderer.EndFrame();         // Present(1,0) … vsync同期
 		}
-		// アニメーションするサーフェスが出来たら、ここで
-		// 「動いているものがある間は g_needsRedraw=true を維持」する設計に拡張する
 	}
 
 	UnregisterHotKey(hWnd, kHotkeyQuitId);

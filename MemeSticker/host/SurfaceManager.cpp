@@ -16,15 +16,32 @@ int SurfaceManager::Create(const Placement& p, float r, float g, float b, float 
 }
 
 //------------------------------------------------------------
-int SurfaceManager::CreateImage(const Placement& p, int textureIndex)
+int SurfaceManager::CreateImage(const Placement& p, int textureIndex,
+                                int frameCount, const std::vector<int>& delays, bool loop)
 {
 	// 所有者なし＝基盤自身のサーフェス（DLLアンロードで消えない）
 	Surface s;
 	s.id = m_nextId++;
 	s.placement = p;
 	s.textureIndex = textureIndex;   // 描画時にDrawTexturedQuadで使う
+	s.frameCount = frameCount;
+	s.frameDelaysMs = delays;
+	s.loop = loop;
 	m_surfaces.push_back(s);
 	return s.id;
+}
+
+//------------------------------------------------------------
+bool SurfaceManager::AdvanceAnimations(double deltaMs)
+{
+	bool anyAnimating = false;
+	for (Surface& s : m_surfaces) {
+		if (s.frameCount > 1) {           // アニメサーフェスだけ進める
+			s.elapsedMs += deltaMs;
+			anyAnimating = true;
+		}
+	}
+	return anyAnimating;   // 1つでもアニメがあれば再描画を回し続ける
 }
 
 //------------------------------------------------------------

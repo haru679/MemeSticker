@@ -115,6 +115,7 @@
     <ClCompile Include="..\host\ImageDecoder.cpp" />
     <ClCompile Include="..\host\stb_image.cpp" />
     <ClCompile Include="..\host\SurfaceManager.cpp" />
+    <ClCompile Include="anim_tests.cpp" />
     <ClCompile Include="asset_tests.cpp" />
     <ClCompile Include="sprite_tests.cpp" />
     <ClCompile Include="test.cpp" />

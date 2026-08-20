@@ -26,14 +26,19 @@ float4 PSMain(PSIn i) : SV_TARGET
 )";
 
 //============================================================
-// 埋め込みシェーダー（テクスチャ）
-//   頂点: 位置＋UVを素通し
-//   PS  : テクスチャをサンプリング。プリマルチ済みで格納する前提のため
-//         そのまま出力する（rgbは既にaを掛けた値）
+// 埋め込みシェーダー（テクスチャ配列）
+//   静止画・GIF・スプライトを「複数コマのテクスチャ配列」で統一。
+//   frameIndex(定数バッファ)で何コマ目を描くか指定する（静止画は0）。
 //============================================================
 static const char kTexShaderSrc[] = R"(
-Texture2D    tex : register(t0);
-SamplerState smp : register(s0);
+Texture2DArray tex : register(t0);
+SamplerState   smp : register(s0);
+
+cbuffer CB : register(b0)
+{
+    float frameIndex;   // 何コマ目か
+    float3 pad;
+};
 
 struct VSIn  { float2 pos : POSITION; float2 uv : TEXCOORD; };
 struct PSIn  { float4 pos : SV_POSITION; float2 uv : TEXCOORD; };
@@ -48,7 +53,8 @@ PSIn VSMain(VSIn i)
 
 float4 PSMain(PSIn i) : SV_TARGET
 {
-    return tex.Sample(smp, i.uv);   // 格納時にプリマルチ済み
+    // 配列テクスチャの frameIndex 層をサンプリング（格納時にプリマルチ済み）
+    return tex.Sample(smp, float3(i.uv, frameIndex));
 }
 )";
 
@@ -208,6 +214,15 @@ HRESULT Renderer::CreateTexturePipeline()
 	hr = m_device->CreateBuffer(&bd, nullptr, &m_texVertexBuffer);
 	if (FAILED(hr)) return hr;
 
+	// frameIndexを渡す定数バッファ
+	D3D11_BUFFER_DESC cbd = {};
+	cbd.ByteWidth = sizeof(TexConst);
+	cbd.Usage = D3D11_USAGE_DYNAMIC;
+	cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+	cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	hr = m_device->CreateBuffer(&cbd, nullptr, &m_texConstBuffer);
+	if (FAILED(hr)) return hr;
+
 	// サンプラー（線形補間・端はクランプ）
 	D3D11_SAMPLER_DESC sm = {};
 	sm.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -223,13 +238,13 @@ HRESULT Renderer::CreateTexturePipeline()
 }
 
 //------------------------------------------------------------
-int Renderer::CreateTextureFromPixels(const uint8_t* rgba, int width, int height)
+int Renderer::CreateTextureArray(const uint8_t* rgba, int width, int height, int frameCount)
 {
-	if (!rgba || width <= 0 || height <= 0) return -1;
+	if (!rgba || width <= 0 || height <= 0 || frameCount <= 0) return -1;
 
-	// 入力はRGBA8。プリマルチ済みに変換してGPUへ載せる
-	// （DWM合成・ブレンドがプリマルチ前提のため）
-	std::vector<uint8_t> premul((size_t)width * height * 4);
+	// 全コマをプリマルチ済みに変換（DWM合成・ブレンドがプリマルチ前提）
+	const size_t frameBytes = (size_t)width * height * 4;
+	std::vector<uint8_t> premul(frameBytes * frameCount);
 	for (size_t i = 0; i < premul.size(); i += 4) {
 		float a = rgba[i + 3] / 255.0f;
 		premul[i + 0] = (uint8_t)(rgba[i + 0] * a);
@@ -238,38 +253,59 @@ int Renderer::CreateTextureFromPixels(const uint8_t* rgba, int width, int height
 		premul[i + 3] = rgba[i + 3];
 	}
 
+	// ArraySize=frameCount のテクスチャ配列（静止画はframeCount=1）
 	D3D11_TEXTURE2D_DESC td = {};
 	td.Width = width;
 	td.Height = height;
 	td.MipLevels = 1;
-	td.ArraySize = 1;
+	td.ArraySize = frameCount;
 	td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	td.SampleDesc.Count = 1;
 	td.Usage = D3D11_USAGE_IMMUTABLE;
 	td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 
-	D3D11_SUBRESOURCE_DATA init = {};
-	init.pSysMem = premul.data();
-	init.SysMemPitch = width * 4;
+	// 各コマを別サブリソースとして渡す
+	std::vector<D3D11_SUBRESOURCE_DATA> subs(frameCount);
+	for (int f = 0; f < frameCount; ++f) {
+		subs[f].pSysMem = premul.data() + frameBytes * f;
+		subs[f].SysMemPitch = width * 4;
+	}
 
 	ComPtr<ID3D11Texture2D> tex;
-	if (FAILED(m_device->CreateTexture2D(&td, &init, &tex))) return -1;
+	if (FAILED(m_device->CreateTexture2D(&td, subs.data(), &tex))) return -1;
+
+	// 配列テクスチャとして見るSRV
+	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+	srvDesc.Format = td.Format;
+	srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+	srvDesc.Texture2DArray.MipLevels = 1;
+	srvDesc.Texture2DArray.ArraySize = frameCount;
 
 	ComPtr<ID3D11ShaderResourceView> srv;
-	if (FAILED(m_device->CreateShaderResourceView(tex.Get(), nullptr, &srv))) return -1;
+	if (FAILED(m_device->CreateShaderResourceView(tex.Get(), &srvDesc, &srv))) return -1;
 
-	m_textures.push_back(srv);
-	// インデックスは1始まりで返す（0は「無効/失敗」と衝突させないため）。
-	// 取り出す側は (返り値-1) で m_textures を引く。
-	return (int)m_textures.size();   // 1,2,3,...
+	m_textures.push_back(TexEntry{ srv, frameCount });
+	return (int)m_textures.size();   // 1始まり。取り出す側は -1 で引く
+}
+
+int Renderer::TextureFrameCount(int texIndex) const
+{
+	const int i = texIndex - 1;
+	if (i < 0 || i >= (int)m_textures.size()) return 0;
+	return m_textures[i].frameCount;
 }
 
 //------------------------------------------------------------
-void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex)
+void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex)
 {
 	// texIndexは1始まり。実配列は0始まりなので -1 して引く。
 	const int i = texIndex - 1;
 	if (i < 0 || i >= (int)m_textures.size()) return;
+
+	// frameIndexを範囲内にクランプ（不正なコマ番号でも落ちない）
+	int fc = m_textures[i].frameCount;
+	if (frameIndex < 0) frameIndex = 0;
+	if (frameIndex >= fc) frameIndex = fc - 1;
 
 	// ピクセル座標 → NDC
 	const float x0 = (float)dst.left / m_width * 2.0f - 1.0f;
@@ -277,7 +313,6 @@ void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex)
 	const float y0 = 1.0f - (float)dst.top / m_height * 2.0f;
 	const float y1 = 1.0f - (float)dst.bottom / m_height * 2.0f;
 
-	// UVは全体(0,0)-(1,1)。位置とUVで6頂点
 	const TexVertex verts[6] = {
 		{ x0, y0, 0.0f, 0.0f }, { x1, y0, 1.0f, 0.0f }, { x0, y1, 0.0f, 1.0f },
 		{ x0, y1, 0.0f, 1.0f }, { x1, y0, 1.0f, 0.0f }, { x1, y1, 1.0f, 1.0f },
@@ -287,6 +322,13 @@ void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex)
 	if (FAILED(m_context->Map(m_texVertexBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
 	memcpy(mapped.pData, verts, sizeof(verts));
 	m_context->Unmap(m_texVertexBuffer.Get(), 0);
+
+	// frameIndexを定数バッファへ
+	TexConst cb{ (float)frameIndex, {0,0,0} };
+	if (SUCCEEDED(m_context->Map(m_texConstBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+		memcpy(mapped.pData, &cb, sizeof(cb));
+		m_context->Unmap(m_texConstBuffer.Get(), 0);
+	}
 
 	// テクスチャパイプラインに切り替えて即Draw
 	m_context->IASetInputLayout(m_texInputLayout.Get());
@@ -299,7 +341,10 @@ void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex)
 	ID3D11Buffer* vb = m_texVertexBuffer.Get();
 	m_context->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
 
-	ID3D11ShaderResourceView* srv = m_textures[i].Get();
+	ID3D11Buffer* cbuf = m_texConstBuffer.Get();
+	m_context->PSSetConstantBuffers(0, 1, &cbuf);
+
+	ID3D11ShaderResourceView* srv = m_textures[i].srv.Get();
 	m_context->PSSetShaderResources(0, 1, &srv);
 	ID3D11SamplerState* smp = m_sampler.Get();
 	m_context->PSSetSamplers(0, 1, &smp);

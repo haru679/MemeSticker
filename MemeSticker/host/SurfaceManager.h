@@ -31,6 +31,14 @@ struct Surface
 
 	// 画像版Createで使用。Rendererのテクスチャ番号（1始まり、0=画像なし）
 	int     textureIndex = 0;
+
+	// アニメ再生（GIF等）。frameCount>1でアニメとして扱う。
+	// 経過時間はホストが配るデルタで進める。速度可変の土台としてspeedを持つ。
+	int     frameCount = 1;              // 総コマ数（1=静止画）
+	std::vector<int> frameDelaysMs;      // 各コマの遅延(ms)。GIF由来
+	double  elapsedMs = 0.0;             // 再生位置（経過時間）
+	double  speed = 1.0;                 // 再生速度倍率（今は常に1.0）
+	bool    loop = true;                 // ループ再生するか
 };
 
 class SurfaceManager
@@ -47,7 +55,13 @@ public:
 
 	// 画像サーフェスを作る（所有者は基盤自身＝owner無し）。
 	// textureIndex は Renderer が発行した番号（1始まり）。
-	int  CreateImage(const Placement& p, int textureIndex);
+	// frameCount>1 なら GIF アニメ。delays は各コマ遅延(ms)。
+	int  CreateImage(const Placement& p, int textureIndex,
+	                 int frameCount = 1, const std::vector<int>& delays = {}, bool loop = true);
+
+	// アニメ再生を進める（ホストがデルタタイムを配る）。
+	// アニメサーフェス（frameCount>1）が1つでもあれば true（再描画が必要）。
+	bool AdvanceAnimations(double deltaMs);
 
 	// オーナー指定でサーフェスを作る（プラグイン版の実体はこれを使う）
 	int  CreateOwned(const Placement& p, const IPlugin* plugin, int pluginSurfaceId, const void* owner);
