@@ -11,11 +11,16 @@ extern "C" {
     // 前方宣言：IPlugin.OnInit が HostApi* を使うため先に名前だけ出す。
     struct HostApi;
 
-    // 描画リモコン：OnDraw の中でこれ越しに描く。座標はローカル(左上0,0〜)。
+    // 描画リモコン：OnDraw の中でこれ越しに描く。
+    //   FillRect はローカル座標(左上0,0〜)の矩形。
+    //   DrawImage はサーフェス内 Placement（Anchor基準）で画像を配置する。
+    //     サーフェスサイズが変わっても Anchor で追従する。
+    //     texIndex はホストが発行した画像番号、frame はコマ番号（静止画は0）。
     struct DrawContext {
         void* impl;
         int   width, height;
         void (*FillRect)(void* impl, RECT localRect, float r, float g, float b, float a);
+        void (*DrawImage)(void* impl, Placement local, int texIndex, int frame);
     };
 
     // 座標・サイズをここでまとめて渡す。将来ボタン種別や修飾キーを足せる。
@@ -40,6 +45,11 @@ extern "C" {
 
         // 自分が持つサーフェスを1枚消す（弾が消えた等の動的削除に使う）。
         void (*DestroySurface)(void* host, int surfaceId);
+
+        // 画像をロードして描画用の番号(texIndex)をもらう。utf8Path はUTF-8。
+        // 戻り値=texIndex（0=失敗）。OnDrawの dc->DrawImage に渡して使う。
+        // 同じパスは二重ロードされない（ホストが番号を使い回す）。
+        int  (*LoadImage)(void* host, const char* utf8Path);
     };
 
     //------------------------------------------------------------

@@ -1,7 +1,7 @@
 //============================================================
 // MemeSticker ホスト基盤のユニットテスト（Google Test）
 //
-// プラグイン(DLL)は第三者の作成も視野に入れるため、異常な入力がホストに来る可能性がある。
+// プラグイン(DLL)は第三者が作るため、異常な入力がホストに来うる。
 // 異常入力でもホストが落ちず・状態を壊さないことを確認するのが主目的。
 //============================================================
 #include "gtest/gtest.h"
@@ -12,7 +12,7 @@
 // Placement 変換テスト
 //   台帳は絶対座標を持たず「アンカー＋オフセット＋サイズ」で位置を保持し、
 //   ドラッグのたびに絶対座標との変換が往復で走る。ここがズレると位置が
-//   狂うため、変換の正確性を検証。
+//   狂うため、変換の正しさを検証する。
 // ============================================================
 namespace {
     const RECT kRef = RECT{ 0, 0, 1920, 1080 };  // 基準モニタ矩形（プライマリ想定）
@@ -132,4 +132,31 @@ TEST(SurfaceBoundary, EndDragWithoutBegin_DoesNotCrash) {
     SurfaceManager m = MakeManager();
     m.EndDrag();
     EXPECT_FALSE(m.IsDragging());
+}
+
+// サーフェス内配置：resolveToAbsolute を reference=サーフェス矩形 で使うと
+// サーフェス内ローカルAnchor解決になる（モニタ配置と同じ関数の再利用）。
+TEST(SubSurfacePlacement, LocalAnchorResolvesWithinSurface) {
+    RECT surf = { 100, 100, 400, 300 };   // 画面上の300x200サーフェス
+
+    // 左上から(10,10)に50x50
+    RECT r1 = resolveToAbsolute(Placement{ Anchor::TopLeft, 10, 10, 50, 50 }, surf);
+    EXPECT_EQ(r1.left, 110); EXPECT_EQ(r1.top, 110);
+    EXPECT_EQ(r1.right, 160); EXPECT_EQ(r1.bottom, 160);
+
+    // 右下から(20,20)に40x40
+    RECT r2 = resolveToAbsolute(Placement{ Anchor::BottomRight, 20, 20, 40, 40 }, surf);
+    EXPECT_EQ(r2.left, 340); EXPECT_EQ(r2.top, 240);
+}
+
+// サーフェスサイズが変わっても、右下Anchorは右下に追従する
+TEST(SubSurfacePlacement, BottomRightFollowsResize) {
+    RECT surfSmall = { 100, 100, 400, 300 };
+    RECT surfBig   = { 100, 100, 500, 400 };
+    Placement p{ Anchor::BottomRight, 20, 20, 40, 40 };
+
+    RECT rs = resolveToAbsolute(p, surfSmall);
+    RECT rb = resolveToAbsolute(p, surfBig);
+    EXPECT_EQ(rs.left, 340); EXPECT_EQ(rs.top, 240);   // 小さい時
+    EXPECT_EQ(rb.left, 440); EXPECT_EQ(rb.top, 340);   // 大きくなっても右下に貼り付く
 }

@@ -2,9 +2,18 @@
 #include <windows.h>
 #include "Placement.h"   // sdk のデータ型を使う
 
-// 純関数：Placement と「基準モニタ矩形」から絶対RECTを作る。
-// reference は呼ぶ側が渡す（今はプライマリ、将来はそのモニタ）。
-// 中で GetSystemMetrics 等を呼ばない ＝ マルチモニタ後付けの肝。
+//============================================================
+// Placement ⇔ 絶対RECT の変換（純関数）。
+//   reference（基準矩形）を差し替えることで、同じ計算を
+//   ・画面配置    reference=モニタ矩形
+//   ・サーフェス内 reference=サーフェスの絶対矩形
+//   の両方に使い回す。変換はホスト専用（DLLは型だけ渡す）。
+//============================================================
+
+// 純関数：Placement と「基準矩形」から絶対RECTを作る。
+// reference は任意の基準矩形。モニタ矩形を渡せば画面配置、サーフェス矩形を
+// 渡せばサーフェス内配置になる（同じ計算を基準違いで使い回す）。
+// 中で GetSystemMetrics 等を呼ばない ＝ 基準を差し替え可能にする肝。
 constexpr RECT resolveToAbsolute(const Placement& p, const RECT& reference) {
 	const LONG L = reference.left, T = reference.top;
 	const LONG R = reference.right, B = reference.bottom;
@@ -38,7 +47,7 @@ constexpr Placement placementFromAbsolute(const RECT& abs, Anchor anchor, const 
 	return p;
 }
 
-// [コンパイル時チェック] 右下アンカー(80,80)・幅280を1920x1080に解決すると
-// 右端が1840になるはず。違えばビルドを止める（角の計算ミス検出）。
+// [コンパイル時チェック] 右下アンカー(80,80)・幅280を、基準矩形1920x1080に
+// 解決すると右端が1840になるはず。違えばビルドを止める（角の計算ミス検出）。
 static_assert(resolveToAbsolute(Placement{ Anchor::BottomRight, 80, 80, 280, 180 },
 	RECT{ 0, 0, 1920, 1080 }).right == 1840);

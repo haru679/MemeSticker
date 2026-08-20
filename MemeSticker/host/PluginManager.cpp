@@ -1,5 +1,6 @@
 #include "PluginManager.h"
 #include "SurfaceManager.h"
+#include "AssetManager.h"
 
 // host トークン = Loaded* 。CreateSurface 実体はここから Loaded を復元し、
 // 「どのプラグインが呼んだか」を owner として台帳に記録する。
@@ -17,7 +18,35 @@ void PluginManager::ApiDestroySurface(void* host, int surfaceId)
     ld->surfaces->Destroy(surfaceId);
 }
 
-void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces)
+// 画像ロード窓口の実体。UTF-8パスを受け、AssetManagerでロード→texIndexを返す。
+// 相対パスは exe のフォルダ基準で解決する（カレントディレクトリに依存しない）。
+int PluginManager::ApiLoadImage(void* host, const char* utf8Path)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!utf8Path || !ld->assets) return 0;
+
+    // UTF-8 → wstring
+    int len = MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, nullptr, 0);
+    if (len <= 0) return 0;
+    std::wstring wpath(len - 1, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, &wpath[0], len);
+
+    // 相対パスなら exe フォルダを前置して絶対化する。
+    // （ドライブレター ":" が無ければ相対とみなす）
+    if (wpath.find(L':') == std::wstring::npos) {
+        wchar_t exePath[MAX_PATH];
+        GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+        std::wstring dir(exePath);
+        size_t slash = dir.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) dir.resize(slash);   // exeのフォルダ
+        wpath = dir + L"\\" + wpath;
+    }
+
+    int tex = ld->assets->LoadTexture(wpath);   // 二重ロード防止も効く
+    return tex;
+}
+
+void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, AssetManager& assets)
 {
     HMODULE dll = LoadLibraryW(path.c_str());
     if (!dll) { OutputDebugStringW((L"[MemeSticker] LoadLibrary failed: " + path + L"\n").c_str()); return; }
@@ -28,6 +57,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces)
     Loaded* ld = new Loaded();          // アドレス固定のため new（vector 再確保に影響されない）
     ld->dll = dll;
     ld->surfaces = &surfaces;
+    ld->assets = &assets;
     if (create(&ld->plugin) != 0) {     // 住所録を埋めてもらう
         OutputDebugStringW(L"[MemeSticker] CreatePlugin failed\n");
         FreeLibrary(dll); delete ld; return;
@@ -37,6 +67,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces)
     ld->api.host = ld;
     ld->api.CreateSurface = &PluginManager::ApiCreateSurface;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
+    ld->api.LoadImage = &PluginManager::ApiLoadImage;
 
     // OnInit で窓口を渡す。プラグインはこの中で CreateSurface を呼ぶ。
     if (ld->plugin.OnInit) ld->plugin.OnInit(ld->plugin.self, &ld->api);
@@ -46,7 +77,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces)
 
 // 1フォルダを走査：中の *.dll をロードし、サブフォルダがあれば潜る（何階層でも）。
 // plugins\ 内で好きにフォルダを小分けしても全部拾う。
-void PluginManager::LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces)
+void PluginManager::LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets)
 {
     std::wstring pattern = dir + L"\\*";
     WIN32_FIND_DATAW fd;
@@ -61,23 +92,23 @@ void PluginManager::LoadFolderRecursive(const std::wstring& dir, SurfaceManager&
 
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             // フォルダ → その中へ潜る（再帰）
-            LoadFolderRecursive(full, surfaces);
+            LoadFolderRecursive(full, surfaces, assets);
         }
         else {
             // ファイル → 拡張子が .dll のものだけロード（大文字小文字問わず）
             const wchar_t* dot = wcsrchr(fd.cFileName, L'.');
             if (dot && _wcsicmp(dot, L".dll") == 0)
-                LoadOne(full, surfaces);
+                LoadOne(full, surfaces, assets);
         }
     } while (FindNextFileW(h, &fd));
 
     FindClose(h);
 }
 
-void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfaces)
+void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfaces, AssetManager& assets)
 {
     // plugins\ 以下を丸ごと再帰探索。深さ無制限。
-    LoadFolderRecursive(pluginDir, surfaces);
+    LoadFolderRecursive(pluginDir, surfaces, assets);
 }
 
 void PluginManager::UnloadAll()

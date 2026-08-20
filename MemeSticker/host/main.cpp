@@ -32,6 +32,11 @@ namespace {
 	SurfaceManager g_surfaces;
 	RenderManager  g_renderManager;   // 描画の実体（台帳から分離）
 	PluginManager  g_pluginManager;
+	// 画像台帳（常駐）。GPUアップロードは g_renderer に注入。
+	// DLLもホストもこの1つを共有する（同じ画像は二重ロードされない）。
+	AssetManager   g_assets([](const DecodedImage& img) -> int {
+		return g_renderer.CreateTextureArray(img.pixels.data(), img.width, img.height, img.frameCount);
+	});
 	bool           g_needsRedraw = true;    // ダーティフラグ（変化があった時だけ描画）
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 	HHOOK          g_mouseHook = nullptr; // 低レベルマウスフックのハンドル
@@ -237,7 +242,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	std::wstring dir = exePath;
 	dir = dir.substr(0, dir.find_last_of(L"\\/"));   // exe のあるフォルダ
 	std::wstring pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
-	g_pluginManager.LoadAll(pluginDir, g_surfaces);
+	g_pluginManager.LoadAll(pluginDir, g_surfaces, g_assets);
 
 	// 出力ウィンドウにサーフェス枚数を表示（デバッグ用）
 	wchar_t buf[64];
@@ -257,28 +262,25 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	RegisterHotKey(hWnd, kHotkeyToggleId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
 	RegisterHotKey(hWnd, kHotkeyInteractId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D');
 
-	// === 画像をサーフェスとして台帳に登録 ===
+	// === 画像をサーフェスとして台帳に登録（基盤のGIF/静止画表示デモ）===
 	// exe 隣の assets\test.png をロード→GPUテクスチャ化→サーフェスとして登録。
 	// GIFなら複数コマ＋遅延を取り出し、アニメサーフェスとして登録する。
 	{
-		int capturedFrameCount = 1;
-		std::vector<int> capturedDelays;
+		int frameCount = 1;
+		std::vector<int> delays;
 		AssetManager assets([&](const DecodedImage& img) -> int {
-			// 全コマをテクスチャ配列としてGPUへ（静止画はframeCount=1）
-			capturedFrameCount = img.frameCount;          // アニメ情報を取り出す
-			capturedDelays = img.frameDelaysMs;
+			frameCount = img.frameCount;
+			delays = img.frameDelaysMs;
 			return g_renderer.CreateTextureArray(img.pixels.data(), img.width, img.height, img.frameCount);
 		});
-		std::wstring pngPath = dir + L"\\assets\\test.gif";
+		std::wstring pngPath = dir + L"\\assets\\test.png";
 		int h = assets.LoadFromFileW(pngPath);
 		if (h != kInvalidAsset) {
-			int texIndex = assets.GpuIdOf(h);   // Rendererのテクスチャ番号
-			// 画像サーフェスとして登録（GIFならアニメ情報も渡す）
+			int texIndex = assets.GpuIdOf(h);
 			g_surfaces.CreateImage(Placement{ Anchor::TopLeft, 50, 50, 256, 256 },
-				texIndex, capturedFrameCount, capturedDelays, true);
-			OutputDebugStringW(L"[MemeSticker] image registered as surface\n");
+				texIndex, frameCount, delays, true);
 		} else {
-			OutputDebugStringW(L"[MemeSticker] image NOT found\n");
+			OutputDebugStringW(L"[MemeSticker] test.png NOT found\n");
 		}
 	}
 

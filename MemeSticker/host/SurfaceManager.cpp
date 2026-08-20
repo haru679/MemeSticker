@@ -32,6 +32,18 @@ int SurfaceManager::CreateImage(const Placement& p, int textureIndex,
 }
 
 //------------------------------------------------------------
+int SurfaceManager::CreateHostDrawn(const Placement& p, std::function<void(const DrawContext*)> onDraw)
+{
+	// ホストが中身を描くサーフェス（所有者は基盤自身）
+	Surface s;
+	s.id = m_nextId++;
+	s.placement = p;
+	s.onDrawHost = std::move(onDraw);
+	m_surfaces.push_back(s);
+	return s.id;
+}
+
+//------------------------------------------------------------
 bool SurfaceManager::AdvanceAnimations(double deltaMs)
 {
 	bool anyAnimating = false;

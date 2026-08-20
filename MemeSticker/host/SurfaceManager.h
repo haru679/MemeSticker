@@ -12,6 +12,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <vector>
+#include <functional>
 #include "Placement.h"
 #include "Plugin.h"
 
@@ -39,6 +40,10 @@ struct Surface
 	double  elapsedMs = 0.0;             // 再生位置（経過時間）
 	double  speed = 1.0;                 // 再生速度倍率（今は常に1.0）
 	bool    loop = true;                 // ループ再生するか
+
+	// ホスト自身のサーフェス内描画（DLLのOnDrawと同じ位置づけのホスト版）。
+	// あればRenderManagerがDrawContextを渡して呼ぶ。ランチャーUI等で使う。
+	std::function<void(const DrawContext*)> onDrawHost;
 };
 
 class SurfaceManager
@@ -58,6 +63,10 @@ public:
 	// frameCount>1 なら GIF アニメ。delays は各コマ遅延(ms)。
 	int  CreateImage(const Placement& p, int textureIndex,
 	                 int frameCount = 1, const std::vector<int>& delays = {}, bool loop = true);
+
+	// ホストが中身を自分で描くサーフェスを作る（ランチャーUI等。DLLのOnDraw相当）。
+	// onDraw は毎フレーム DrawContext を受け取り、サーフェス内をローカルAnchorで描く。
+	int  CreateHostDrawn(const Placement& p, std::function<void(const DrawContext*)> onDraw);
 
 	// アニメ再生を進める（ホストがデルタタイムを配る）。
 	// アニメサーフェス（frameCount>1）が1つでもあれば true（再描画が必要）。

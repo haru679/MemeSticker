@@ -37,6 +37,13 @@ public:
 	// 日本語や特殊文字を含むパスはこちらを使う（string変換で壊さない）。
 	int LoadFromFileW(const std::wstring& path);
 
+	// パスから直接GPU識別子(texIndex)を返す（DLL窓口用の一発ヘルパ）。
+	// 内部はLoadFromFileWに委譲。失敗は0。二重ロード防止も効く。
+	int LoadTexture(const std::wstring& path) {
+		int h = LoadFromFileW(path);
+		return (h != kInvalidAsset) ? GpuIdOf(h) : 0;
+	}
+
 	// 無効・未知のハンドルは無視。
 	void Unload(int handle);
 

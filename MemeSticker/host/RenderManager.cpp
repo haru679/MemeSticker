@@ -4,11 +4,10 @@
 #include "PlacementResolve.h"
 #include "AnimationPlayer.h"
 
-// FillRect に渡す文脈（impl の中身）。1サーフェスの描画中だけ有効。
-// （SurfaceManager から移設。描画の実体はここに集約する）
+// FillRect / DrawImage に渡す文脈（impl の中身）。1サーフェスの描画中だけ有効。
 struct DrawBridge {
 	Renderer* renderer;
-	RECT      absOrigin;   // このサーフェスの絶対原点（左上）
+	RECT      absRect;   // このサーフェスの絶対矩形（ローカルAnchor解決の基準）
 };
 
 //------------------------------------------------------------
@@ -18,12 +17,22 @@ static void HostFillRect(void* impl, RECT localRect, float r, float g, float b, 
 	DrawBridge* br = (DrawBridge*)impl;
 	// ローカル → 絶対：サーフェスの原点を足す
 	RECT abs = {
-		br->absOrigin.left + localRect.left,
-		br->absOrigin.top + localRect.top,
-		br->absOrigin.left + localRect.right,
-		br->absOrigin.top + localRect.bottom
+		br->absRect.left + localRect.left,
+		br->absRect.top + localRect.top,
+		br->absRect.left + localRect.right,
+		br->absRect.top + localRect.bottom
 	};
 	br->renderer->DrawQuad(abs, r, g, b, a);
+}
+
+//------------------------------------------------------------
+// DrawContext.DrawImage の実体。サーフェス内 Placement を、サーフェス矩形を
+// 基準に解決して絶対矩形にし、画像を描く（座標変換はモニタ配置と同じ関数）。
+static void HostDrawImage(void* impl, Placement local, int texIndex, int frame)
+{
+	DrawBridge* br = (DrawBridge*)impl;
+	RECT abs = resolveToAbsolute(local, br->absRect);   // reference=サーフェス矩形
+	br->renderer->DrawTexturedQuad(abs, texIndex, frame);
 }
 
 //------------------------------------------------------------
@@ -47,6 +56,17 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer) con
 			}
 			renderer.DrawTexturedQuad(abs, s.textureIndex, frame);
 		}
+		else if (s.onDrawHost) {
+			// ホスト自身のサーフェス内描画（DLLのOnDrawと同じDrawContextを渡す）
+			DrawBridge bridge{ &renderer, abs };
+			DrawContext dc{};
+			dc.impl = &bridge;
+			dc.width = abs.right - abs.left;
+			dc.height = abs.bottom - abs.top;
+			dc.FillRect = HostFillRect;
+			dc.DrawImage = HostDrawImage;
+			s.onDrawHost(&dc);
+		}
 		else if (s.plugin && s.plugin->OnDraw) {
 			// プラグインに委譲。ローカル→絶対の橋渡しを impl に載せる
 			DrawBridge bridge{ &renderer, abs };
@@ -55,6 +75,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer) con
 			dc.width = abs.right - abs.left;
 			dc.height = abs.bottom - abs.top;
 			dc.FillRect = HostFillRect;
+			dc.DrawImage = HostDrawImage;
 			s.plugin->OnDraw(s.plugin->self, s.pluginSurfaceId, &dc);
 		}
 		else {
