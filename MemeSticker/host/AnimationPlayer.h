@@ -10,6 +10,7 @@
 //============================================================
 #pragma once
 #include <vector>
+#include "Placement.h"   // AnimatedObject のローカル配置に使う
 
 // 経過時間(ms)・各コマ遅延(ms)・速度倍率・ループ有無 → 今のコマ番号。
 //   delays: 各コマの表示時間。空や総和0なら常に0を返す（0除算回避）。
@@ -100,3 +101,59 @@ inline int FrameOfClip(const AnimationClip& c, double elapsedMs, double speed = 
 	int local = FrameAt(elapsedMs, c.delays, speed, c.loop);
 	return c.start + local;
 }
+
+//============================================================
+// AnimationSet
+//   名前 → Clip の対応表（"walk", "attack" ...）。
+//   キャラ種別ごとに1つ持ち、複数のキャラで共有される定義集（不変）。
+//   状態は持たない（再生位置は AnimatedObject 側）。
+//============================================================
+#include <string>
+#include <unordered_map>
+
+struct AnimationSet
+{
+	std::unordered_map<std::string, AnimationClip> clips;
+
+	void Add(const std::string& name, const AnimationClip& clip) { clips[name] = clip; }
+
+	// 名前で引く。無ければ nullptr（呼ぶ側が握りつぶせる）。
+	const AnimationClip* Find(const std::string& name) const {
+		auto it = clips.find(name);
+		return it != clips.end() ? &it->second : nullptr;
+	}
+};
+
+//============================================================
+// AnimatedObject
+//   サーフェス内に置かれる描画対象1個（キャラ）。
+//   「何を・どこに・今どのアニメを・どれだけ再生したか」を持つ。
+//   経過時間はこのオブジェクトが各自持つ（複数キャラが独立して動く肝）。
+//   基盤は dt を配るだけ、累積はここ。計算(FrameOfClip)はホスト提供を使う。
+//
+//   実体はゲーム(DLL)が持つ想定。今はホスト(ランチャー)でも同じ構造で使う。
+//============================================================
+struct AnimatedObject
+{
+	int texIndex = 0;                      // 分割済みスプライトのテクスチャ配列番号
+	Placement place{};                     // サーフェス内のローカル配置（Anchor）
+	const AnimationSet* anims = nullptr;   // 参照するアニメセット（共有・不変）
+	std::string current;                   // 今再生中のアニメ名
+	double elapsedMs = 0.0;                // このオブジェクトの再生位置（各自持つ）
+	double speed = 1.0;                    // 再生速度倍率（演出用）
+
+	// アニメを切り替える。頭から再生し直す（経過時間リセット）。
+	void Play(const std::string& name) {
+		if (name != current) { current = name; elapsedMs = 0.0; }
+	}
+
+	// 基盤から配られた dt を自分の経過時間に足す（進行はここ）。
+	void Update(double deltaMs) { elapsedMs += deltaMs; }
+
+	// 今描くべきテクスチャ配列のコマ番号。アニメ未設定なら0。
+	int CurrentFrame() const {
+		if (!anims) return 0;
+		const AnimationClip* c = anims->Find(current);
+		return c ? FrameOfClip(*c, elapsedMs, speed) : 0;
+	}
+};

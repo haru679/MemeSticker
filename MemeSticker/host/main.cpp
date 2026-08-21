@@ -19,6 +19,7 @@
 #include "PluginManager.h"
 #include "Placement.h"
 #include "SpriteSheet.h"
+#include "AnimationPlayer.h"
 #include <vector>
 
 #pragma comment(lib, "user32.lib")
@@ -41,6 +42,12 @@ namespace {
 	});
 	bool           g_needsRedraw = true;    // ダーティフラグ（変化があった時だけ描画）
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
+
+	// ホスト側のアニメ確認用シーン（ランチャー想定の最小版）。
+	// アニメセットは共有の定義集、objは複数キャラ。各objが独立した経過時間を持つ。
+	// ゲーム本体ではこの構造がDLL側に入る（ここはホストで同じ形を試すだけ）。
+	AnimationSet                 g_animSet;
+	std::vector<AnimatedObject>  g_animObjs;
 	HHOOK          g_mouseHook = nullptr; // 低レベルマウスフックのハンドル
 	HWND           g_hWnd = nullptr; // フックからスタイルを操作するために保持
 	bool           g_hookActive = true;    // マウスフックが有効か（鑑賞モードでOFF）
@@ -286,15 +293,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 	}
 
-	// === スプライトシートのアニメ再生デモ ===
-	// adventurer-Sheet.png（350x407, 7x11格子, 1コマ50x37）を分割して
-	// テクスチャ配列化し、全コマを等間隔で通し再生する。
-	// スプライトもGIFと同じ「テクスチャ配列＋frameIndex」で動く（統一）。
+	// === スプライト：複数キャラの独立再生デモ（台帳化の確認）===
+	// adventurer-Sheet.png を分割してテクスチャ配列化し、アニメセットに
+	// 名前で登録。同じセットを参照する複数の描画対象を、別々のタイミングで
+	// 独立再生する（各objが自分の経過時間を持つ）。
 	{
 		const int kCols = 7, kRows = 11;
 		int spriteFrameCount = 0;
 		AssetManager spriteAssets([&](const DecodedImage& img) -> int {
-			// 1枚のシートを格子分割 → コマ連続バッファ → テクスチャ配列
 			SpriteSheet sheet(img.width, img.height, kCols, kRows);
 			if (!sheet.IsValid()) return 0;
 			std::vector<uint8_t> frames = sheet.ExtractFrames(img.pixels);
@@ -307,12 +313,33 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		int h = spriteAssets.LoadFromFileW(sheetPath);
 		if (h != kInvalidAsset && spriteFrameCount > 0) {
 			int texIndex = spriteAssets.GpuIdOf(h);
-			// clip：コマ0〜6（1行分＝待機モーション）を1秒(1000ms)で1周ループ。
-			// 総時間で尺を指定する（速度倍率はプリセットに含めない）。
-			AnimationClip idle = AnimationClip::Make(0, 6, 1000, true);
-			g_surfaces.CreateImageClip(
-				Placement{ Anchor::TopLeft, 350, 400, 200, 148 },
-				texIndex, spriteFrameCount, idle);
+
+			// アニメセットに名前で登録（共有の定義集）
+			g_animSet.Add("idle", AnimationClip::Make(0, 3, 500, true));   // 待機
+			g_animSet.Add("run",  AnimationClip::Make(8, 13, 700, true));  // 走り（別の行）
+
+			// 3体を別位置・別アニメ・別開始タイミングで置く（独立再生の確認）
+			auto makeObj = [&](int lx, int ly, const std::string& anim, double startOffset) {
+				AnimatedObject o;
+				o.texIndex = texIndex;
+				o.place = Placement{ Anchor::TopLeft, lx, ly, 100, 74 };  // 2倍表示
+				o.anims = &g_animSet;
+				o.Play(anim);
+				o.elapsedMs = startOffset;   // 開始位相をずらす＝独立を目視しやすく
+				g_animObjs.push_back(o);
+			};
+			makeObj(10,  10, "idle", 0);      // 待機、位相0
+			makeObj(130, 10, "idle", 250);    // 待機、位相ずらし（同じidleでもコマがずれる）
+			makeObj(70,  90, "run",  0);      // 走り
+
+			// これらを内包するホスト描画サーフェス（ゲーム画面に見立てた枠）
+			g_surfaces.CreateHostDrawn(
+				Placement{ Anchor::TopLeft, 350, 380, 260, 180 },
+				[](const DrawContext* dc) {
+					for (const AnimatedObject& o : g_animObjs) {
+						dc->DrawImage(dc->impl, o.place, o.texIndex, o.CurrentFrame());
+					}
+				});
 		} else {
 			OutputDebugStringW(L"[MemeSticker] adventurer-Sheet.png NOT found\n");
 		}
@@ -339,7 +366,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 【応急処置】アニメがある間は待たずに毎フレーム回す。
 		// 本来のダーティ制御（隠れたら休止等）は AssetManager 整理後に見直す。
 		// 今はアニメ中の再描画がマウスイベント依存でカクつく問題を潰すのが目的。
-		bool hasAnimation = g_surfaces.HasAnimation();
+		bool hasAnimation = g_surfaces.HasAnimation() || !g_animObjs.empty();
 		const DWORD waitTime = (g_needsRedraw || hasAnimation) ? 0 : INFINITE;
 		MsgWaitForMultipleObjectsEx(0, nullptr, waitTime, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 
@@ -359,6 +386,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 		// アニメを進める。アニメがあれば描画も回す
 		bool animating = g_surfaces.AdvanceAnimations(deltaMs);
+
+		// ホストのアニメ描画対象たちにも dt を配る（各obj が独立して累積）
+		if (!g_animObjs.empty()) {
+			for (AnimatedObject& o : g_animObjs) o.Update(deltaMs);
+			animating = true;
+		}
+
 		if (animating) g_needsRedraw = true;
 
 		if (g_needsRedraw) {

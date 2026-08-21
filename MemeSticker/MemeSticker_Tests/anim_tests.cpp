@@ -97,3 +97,67 @@ TEST(AnimationClip, InvalidRange_Empty) {
 	EXPECT_TRUE(bad.delays.empty());
 	EXPECT_EQ(FrameOfClip(bad, 100), 5);   // FrameAt0 + start(5)
 }
+
+// ============================================================
+// AnimationSet / AnimatedObject（名前管理・独立再生）
+// ============================================================
+
+namespace {
+	AnimationSet MakeSet() {
+		AnimationSet set;
+		set.Add("idle",   AnimationClip::Make(0, 3, 400, true));   // 0~3, 400ms
+		set.Add("attack", AnimationClip::Make(4, 7, 400, false));  // 4~7, 非ループ
+		return set;
+	}
+}
+
+// 名前でClipを引ける。無い名前はnullptr
+TEST(AnimationSet, FindByName) {
+	AnimationSet set = MakeSet();
+	EXPECT_NE(set.Find("idle"), nullptr);
+	EXPECT_EQ(set.Find("nope"), nullptr);
+}
+
+// 2つの描画対象が同じセットを参照しつつ、独立した経過時間で再生される
+TEST(AnimatedObject, IndependentPlayback) {
+	AnimationSet set = MakeSet();
+	AnimatedObject a, b;
+	a.anims = &set; b.anims = &set;
+	a.Play("idle"); b.Play("idle");
+
+	a.Update(100);   // aだけ進める
+	EXPECT_EQ(a.CurrentFrame(), 1);   // 100ms → コマ1
+	EXPECT_EQ(b.CurrentFrame(), 0);   // bは未進行 → コマ0
+
+	b.Update(200);
+	EXPECT_EQ(b.CurrentFrame(), 2);   // 200ms → コマ2（aと独立）
+}
+
+// 名前切り替えで経過時間がリセットされ、範囲も変わる
+TEST(AnimatedObject, PlaySwitchesAndResets) {
+	AnimationSet set = MakeSet();
+	AnimatedObject a;
+	a.anims = &set;
+	a.Play("idle");
+	a.Update(100);
+	a.Play("attack");                 // 切り替え
+	EXPECT_EQ(a.elapsedMs, 0.0);      // リセット
+	EXPECT_EQ(a.CurrentFrame(), 4);   // attackの先頭コマ
+}
+
+// 速度倍率が効く
+TEST(AnimatedObject, SpeedMultiplier) {
+	AnimationSet set = MakeSet();
+	AnimatedObject c;
+	c.anims = &set;
+	c.Play("idle");
+	c.speed = 2.0;
+	c.Update(50);                     // 50*2=100
+	EXPECT_EQ(c.CurrentFrame(), 1);
+}
+
+// アニメ未設定 → コマ0（落ちない）
+TEST(AnimatedObject, NoAnim_ReturnsZero) {
+	AnimatedObject empty;
+	EXPECT_EQ(empty.CurrentFrame(), 0);
+}
