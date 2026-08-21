@@ -307,9 +307,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		int h = spriteAssets.LoadFromFileW(sheetPath);
 		if (h != kInvalidAsset && spriteFrameCount > 0) {
 			int texIndex = spriteAssets.GpuIdOf(h);
-			// clip：コマ0〜3（1行分＝待機モーション）を0.25秒(250ms)で1周ループ。
+			// clip：コマ0〜6（1行分＝待機モーション）を1秒(1000ms)で1周ループ。
 			// 総時間で尺を指定する（速度倍率はプリセットに含めない）。
-			AnimationClip idle = AnimationClip::Make(0, 3, 250, true);
+			AnimationClip idle = AnimationClip::Make(0, 6, 1000, true);
 			g_surfaces.CreateImageClip(
 				Placement{ Anchor::TopLeft, 350, 400, 200, 148 },
 				texIndex, spriteFrameCount, idle);
@@ -336,8 +336,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	bool running = true;
 	while (running)
 	{
-		// アニメ中は待たずに回す（毎フレーム更新）。無ければ入力まで眠る＝低負荷維持
-		const DWORD waitTime = g_needsRedraw ? 0 : INFINITE;
+		// 【応急処置】アニメがある間は待たずに毎フレーム回す。
+		// 本来のダーティ制御（隠れたら休止等）は AssetManager 整理後に見直す。
+		// 今はアニメ中の再描画がマウスイベント依存でカクつく問題を潰すのが目的。
+		bool hasAnimation = g_surfaces.HasAnimation();
+		const DWORD waitTime = (g_needsRedraw || hasAnimation) ? 0 : INFINITE;
 		MsgWaitForMultipleObjectsEx(0, nullptr, waitTime, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 
 		MSG msg;
@@ -354,7 +357,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		double deltaMs = (double)(now.QuadPart - prevCounter.QuadPart) * 1000.0 / (double)perfFreq.QuadPart;
 		prevCounter = now;
 
-		// アニメを進める。1つでもアニメがあれば次フレームも描画を回す
+		// アニメを進める。アニメがあれば描画も回す
 		bool animating = g_surfaces.AdvanceAnimations(deltaMs);
 		if (animating) g_needsRedraw = true;
 

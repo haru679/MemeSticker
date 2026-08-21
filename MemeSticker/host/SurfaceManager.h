@@ -82,6 +82,9 @@ public:
 	// アニメサーフェス（frameCount>1）が1つでもあれば true（再描画が必要）。
 	bool AdvanceAnimations(double deltaMs);
 
+	// アニメサーフェスがあるかだけ判定（進めない）。メインループの待ち判定用。
+	bool HasAnimation() const;
+
 	// オーナー指定でサーフェスを作る（プラグイン版の実体はこれを使う）
 	int  CreateOwned(const Placement& p, const IPlugin* plugin, int pluginSurfaceId, const void* owner);
 	

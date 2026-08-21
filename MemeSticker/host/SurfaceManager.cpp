@@ -70,6 +70,14 @@ bool SurfaceManager::AdvanceAnimations(double deltaMs)
 	return anyAnimating;   // 1つでもアニメがあれば再描画を回し続ける
 }
 
+bool SurfaceManager::HasAnimation() const
+{
+	for (const Surface& s : m_surfaces) {
+		if (s.frameCount > 1) return true;
+	}
+	return false;
+}
+
 //------------------------------------------------------------
 int SurfaceManager::CreateOwned(const Placement& p, const IPlugin* plugin,
 	int pluginSurfaceId, const void* owner)
