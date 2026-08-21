@@ -15,6 +15,7 @@
 #include <functional>
 #include "Placement.h"
 #include "Plugin.h"
+#include "AnimationPlayer.h"
 
 struct Surface
 {
@@ -41,6 +42,11 @@ struct Surface
 	double  speed = 1.0;                 // 再生速度倍率（今は常に1.0）
 	bool    loop = true;                 // ループ再生するか
 
+	// アニメclip（範囲再生）。useClip=trueなら frameCount 全体でなく
+	// clip の範囲(start〜end)を再生する。名前管理は後で（今は単体）。
+	bool    useClip = false;
+	AnimationClip clip;
+
 	// ホスト自身のサーフェス内描画（DLLのOnDrawと同じ位置づけのホスト版）。
 	// あればRenderManagerがDrawContextを渡して呼ぶ。ランチャーUI等で使う。
 	std::function<void(const DrawContext*)> onDrawHost;
@@ -63,6 +69,10 @@ public:
 	// frameCount>1 なら GIF アニメ。delays は各コマ遅延(ms)。
 	int  CreateImage(const Placement& p, int textureIndex,
 	                 int frameCount = 1, const std::vector<int>& delays = {}, bool loop = true);
+
+	// clip（範囲・速度・ループ）で再生する画像サーフェスを作る（範囲再生の単体テスト用）。
+	// frameCount はテクスチャ配列の総コマ数（AdvanceAnimations判定用）。
+	int  CreateImageClip(const Placement& p, int textureIndex, int frameCount, const AnimationClip& clip);
 
 	// ホストが中身を自分で描くサーフェスを作る（ランチャーUI等。DLLのOnDraw相当）。
 	// onDraw は毎フレーム DrawContext を受け取り、サーフェス内をローカルAnchorで描く。

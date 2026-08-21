@@ -49,9 +49,12 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer) con
 		RECT abs = resolveToAbsolute(s.placement, monitorRect);
 
 		if (s.textureIndex > 0) {
-			// 画像サーフェス。アニメ(frameCount>1)なら今のコマを計算して描く
+			// 画像サーフェス。clip再生なら範囲内、そうでなければ全コマで今のコマを計算
 			int frame = 0;
-			if (s.frameCount > 1) {
+			if (s.useClip) {
+				frame = FrameOfClip(s.clip, s.elapsedMs, s.speed);
+			}
+			else if (s.frameCount > 1) {
 				frame = FrameAt(s.elapsedMs, s.frameDelaysMs, s.speed, s.loop);
 			}
 			renderer.DrawTexturedQuad(abs, s.textureIndex, frame);

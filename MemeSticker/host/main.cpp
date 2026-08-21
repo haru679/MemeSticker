@@ -18,6 +18,8 @@
 #include "AssetManager.h"
 #include "PluginManager.h"
 #include "Placement.h"
+#include "SpriteSheet.h"
+#include <vector>
 
 #pragma comment(lib, "user32.lib")
 
@@ -281,6 +283,38 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 				texIndex, frameCount, delays, true);
 		} else {
 			OutputDebugStringW(L"[MemeSticker] test.png NOT found\n");
+		}
+	}
+
+	// === スプライトシートのアニメ再生デモ ===
+	// adventurer-Sheet.png（350x407, 7x11格子, 1コマ50x37）を分割して
+	// テクスチャ配列化し、全コマを等間隔で通し再生する。
+	// スプライトもGIFと同じ「テクスチャ配列＋frameIndex」で動く（統一）。
+	{
+		const int kCols = 7, kRows = 11;
+		int spriteFrameCount = 0;
+		AssetManager spriteAssets([&](const DecodedImage& img) -> int {
+			// 1枚のシートを格子分割 → コマ連続バッファ → テクスチャ配列
+			SpriteSheet sheet(img.width, img.height, kCols, kRows);
+			if (!sheet.IsValid()) return 0;
+			std::vector<uint8_t> frames = sheet.ExtractFrames(img.pixels);
+			if (frames.empty()) return 0;
+			spriteFrameCount = sheet.FrameCount();
+			return g_renderer.CreateTextureArray(
+				frames.data(), sheet.FrameWidth(), sheet.FrameHeight(), spriteFrameCount);
+		});
+		std::wstring sheetPath = dir + L"\\assets\\adventurer-Sheet.png";
+		int h = spriteAssets.LoadFromFileW(sheetPath);
+		if (h != kInvalidAsset && spriteFrameCount > 0) {
+			int texIndex = spriteAssets.GpuIdOf(h);
+			// clip：コマ0〜3（1行分＝待機モーション）を0.25秒(250ms)で1周ループ。
+			// 総時間で尺を指定する（速度倍率はプリセットに含めない）。
+			AnimationClip idle = AnimationClip::Make(0, 3, 250, true);
+			g_surfaces.CreateImageClip(
+				Placement{ Anchor::TopLeft, 350, 400, 200, 148 },
+				texIndex, spriteFrameCount, idle);
+		} else {
+			OutputDebugStringW(L"[MemeSticker] adventurer-Sheet.png NOT found\n");
 		}
 	}
 

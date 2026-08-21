@@ -76,6 +76,43 @@ TEST(SpriteSheet, ZeroDivision_Invalid) {
 	EXPECT_EQ(r.right, 0);
 }
 
+// 2x2格子を切り出すと、各セルが正しいコマ順で連続バッファになる
+TEST(SpriteSheet, ExtractFrames_SplitsCells) {
+	// 4x4画像を2x2格子（各コマ2x2）。セルごとにR値を変える。
+	const int W = 4, H = 4;
+	std::vector<uint8_t> src((size_t)W * H * 4, 0);
+	auto setpx = [&](int x, int y, uint8_t v) {
+		size_t i = ((size_t)y * W + x) * 4;
+		src[i] = v; src[i + 1] = v; src[i + 2] = v; src[i + 3] = 255;
+	};
+	for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) setpx(x, y, 10); // コマ0
+	for (int y = 0; y < 2; y++) for (int x = 2; x < 4; x++) setpx(x, y, 20); // コマ1
+	for (int y = 2; y < 4; y++) for (int x = 0; x < 2; x++) setpx(x, y, 30); // コマ2
+	for (int y = 2; y < 4; y++) for (int x = 2; x < 4; x++) setpx(x, y, 40); // コマ3
+
+	SpriteSheet ss(W, H, 2, 2);
+	std::vector<uint8_t> frames = ss.ExtractFrames(src);
+
+	// 4コマ × 2x2 × 4バイト = 64
+	ASSERT_EQ(frames.size(), 64u);
+	// 各コマの先頭ピクセルのR値が、期待するコマ順で並ぶ
+	EXPECT_EQ(frames[0 * 16], 10);
+	EXPECT_EQ(frames[1 * 16], 20);
+	EXPECT_EQ(frames[2 * 16], 30);
+	EXPECT_EQ(frames[3 * 16], 40);
+}
+
+// サイズ不一致・無効格子 → 空を返す（クラッシュしない）
+TEST(SpriteSheet, ExtractFrames_BadInput_ReturnsEmpty) {
+	SpriteSheet ss(4, 4, 2, 2);
+	std::vector<uint8_t> wrong(10, 0);           // サイズ不一致
+	EXPECT_TRUE(ss.ExtractFrames(wrong).empty());
+
+	SpriteSheet bad(4, 4, 0, 0);                 // 無効格子
+	std::vector<uint8_t> src((size_t)4 * 4 * 4, 0);
+	EXPECT_TRUE(bad.ExtractFrames(src).empty());
+}
+
 // ============================================================
 // GIFデコード（複数コマ）
 // ============================================================

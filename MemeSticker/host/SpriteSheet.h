@@ -6,6 +6,8 @@
 //============================================================
 #pragma once
 #include <windows.h>   // RECT
+#include <vector>
+#include <cstdint>
 
 class SpriteSheet
 {
@@ -39,6 +41,31 @@ public:
 
 	int FrameWidth()  const { return IsValid() ? m_imgW / m_cols : 0; }
 	int FrameHeight() const { return IsValid() ? m_imgH / m_rows : 0; }
+
+	// 元画像のRGBA8ピクセル(m_imgW*m_imgH*4)を、コマ順に連続させたバッファへ切り出す。
+	// 各コマは FrameWidth*FrameHeight*4 バイトで、コマ0,1,2... と並ぶ。
+	// テクスチャ配列(CreateTextureArray)にそのまま渡せる形。
+	// 元データが期待サイズと違う・無効状態なら空を返す。
+	std::vector<uint8_t> ExtractFrames(const std::vector<uint8_t>& srcRGBA) const {
+		if (!IsValid()) return {};
+		if (srcRGBA.size() != (size_t)m_imgW * m_imgH * 4) return {};   // サイズ不一致は空
+
+		const int fw = FrameWidth();
+		const int fh = FrameHeight();
+		const int n = FrameCount();
+		std::vector<uint8_t> out((size_t)fw * fh * 4 * n);
+
+		for (int i = 0; i < n; ++i) {
+			RECT r = FrameRect(i);
+			// コマiの各行を、元画像の該当位置からコピー
+			for (int y = 0; y < fh; ++y) {
+				const uint8_t* src = &srcRGBA[((size_t)(r.top + y) * m_imgW + r.left) * 4];
+				uint8_t* dst = &out[((size_t)i * fh + y) * fw * 4];
+				memcpy(dst, src, (size_t)fw * 4);
+			}
+		}
+		return out;
+	}
 
 private:
 	int m_imgW, m_imgH;   // 元画像のサイズ

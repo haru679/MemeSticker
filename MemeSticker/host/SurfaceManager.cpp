@@ -32,6 +32,20 @@ int SurfaceManager::CreateImage(const Placement& p, int textureIndex,
 }
 
 //------------------------------------------------------------
+int SurfaceManager::CreateImageClip(const Placement& p, int textureIndex, int frameCount, const AnimationClip& clip)
+{
+	Surface s;
+	s.id = m_nextId++;
+	s.placement = p;
+	s.textureIndex = textureIndex;
+	s.frameCount = frameCount;   // AdvanceAnimations が「アニメあり」と判定するため
+	s.useClip = true;
+	s.clip = clip;
+	m_surfaces.push_back(s);
+	return s.id;
+}
+
+//------------------------------------------------------------
 int SurfaceManager::CreateHostDrawn(const Placement& p, std::function<void(const DrawContext*)> onDraw)
 {
 	// ホストが中身を描くサーフェス（所有者は基盤自身）
