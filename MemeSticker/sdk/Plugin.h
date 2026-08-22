@@ -50,6 +50,12 @@ extern "C" {
         // 戻り値=texIndex（0=失敗）。OnDrawの dc->DrawImage に渡して使う。
         // 同じパスは二重ロードされない（ホストが番号を使い回す）。
         int  (*LoadImage)(void* host, const char* utf8Path);
+
+        // スプライトシートを cols×rows で分割してロードし、texIndex をもらう。
+        // 戻り値のテクスチャは frameCount=cols*rows のコマを持つ。
+        // アニメのコマ計算は AnimationPlayer.h（共有ヘッダ）でDLL側が行い、
+        // dc->DrawImage の frame にコマ番号を渡して描く。
+        int  (*LoadSprite)(void* host, const char* utf8Path, int cols, int rows);
     };
 
     //------------------------------------------------------------
@@ -61,6 +67,13 @@ extern "C" {
         // OnInit で HostApi を受け取り、self に保存すること。
         void (*OnInit)(void* self, const HostApi* host);
         void (*OnShutdown)(void* self);
+
+        // 毎フレーム1回、描画の前に呼ばれる（サーフェス数に依存しない）。
+        // deltaMs は前フレームからの経過時間。キャラのアニメ進行やAI・タイマー等、
+        // 描画以外のロジック更新はここで行う（OnDrawは描画専念）。
+        // ポーズ中は呼ばれない（keepUpdating を立てたプラグインは呼ばれ続ける）。
+        void (*OnUpdate)(void* self, double deltaMs);
+
         void (*OnDraw)(void* self, int surfaceId, const DrawContext* dc);
         int  (*OnHitTest)(void* self, int surfaceId, const HitTestContext* hc);  // 1=不透明/0=透明
 

@@ -2,6 +2,27 @@
 #include "SurfaceManager.h"
 #include "AssetManager.h"
 
+// UTF-8パスを wstring 化し、相対パスなら exe フォルダ基準で絶対化する。
+// LoadImage / LoadSprite で共通（カレントディレクトリに依存させない）。
+static std::wstring ResolveAssetPath(const char* utf8Path)
+{
+    int len = MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, nullptr, 0);
+    if (len <= 0) return std::wstring();
+    std::wstring wpath(len - 1, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, &wpath[0], len);
+
+    // ドライブレター ":" が無ければ相対 → exe フォルダを前置
+    if (wpath.find(L':') == std::wstring::npos) {
+        wchar_t exePath[MAX_PATH];
+        GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+        std::wstring dir(exePath);
+        size_t slash = dir.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) dir.resize(slash);
+        wpath = dir + L"\\" + wpath;
+    }
+    return wpath;
+}
+
 // host トークン = Loaded* 。CreateSurface 実体はここから Loaded を復元し、
 // 「どのプラグインが呼んだか」を owner として台帳に記録する。
 int PluginManager::ApiCreateSurface(void* host, int pluginSurfaceId, Placement placement)
@@ -24,26 +45,19 @@ int PluginManager::ApiLoadImage(void* host, const char* utf8Path)
 {
     Loaded* ld = (Loaded*)host;
     if (!utf8Path || !ld->assets) return 0;
+    std::wstring wpath = ResolveAssetPath(utf8Path);
+    if (wpath.empty()) return 0;
+    return ld->assets->LoadTexture(wpath);   // 二重ロード防止も効く
+}
 
-    // UTF-8 → wstring
-    int len = MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, nullptr, 0);
-    if (len <= 0) return 0;
-    std::wstring wpath(len - 1, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, &wpath[0], len);
-
-    // 相対パスなら exe フォルダを前置して絶対化する。
-    // （ドライブレター ":" が無ければ相対とみなす）
-    if (wpath.find(L':') == std::wstring::npos) {
-        wchar_t exePath[MAX_PATH];
-        GetModuleFileNameW(nullptr, exePath, MAX_PATH);
-        std::wstring dir(exePath);
-        size_t slash = dir.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) dir.resize(slash);   // exeのフォルダ
-        wpath = dir + L"\\" + wpath;
-    }
-
-    int tex = ld->assets->LoadTexture(wpath);   // 二重ロード防止も効く
-    return tex;
+// スプライト版。パス解決は共通ヘルパ、分割して読む。
+int PluginManager::ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!utf8Path || !ld->assets) return 0;
+    std::wstring wpath = ResolveAssetPath(utf8Path);
+    if (wpath.empty()) return 0;
+    return ld->assets->LoadSpriteTexture(wpath, cols, rows);
 }
 
 void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, AssetManager& assets)
@@ -68,6 +82,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.CreateSurface = &PluginManager::ApiCreateSurface;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;
+    ld->api.LoadSprite = &PluginManager::ApiLoadSprite;
 
     // OnInit で窓口を渡す。プラグインはこの中で CreateSurface を呼ぶ。
     if (ld->plugin.OnInit) ld->plugin.OnInit(ld->plugin.self, &ld->api);
@@ -109,6 +124,16 @@ void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfa
 {
     // plugins\ 以下を丸ごと再帰探索。深さ無制限。
     LoadFolderRecursive(pluginDir, surfaces, assets);
+}
+
+void PluginManager::UpdateAll(double deltaMs, bool paused)
+{
+    for (Loaded* ld : m_plugins) {
+        if (!ld->plugin.OnUpdate) continue;
+        // ポーズ中は keepUpdating を立てたプラグインだけ更新（内部計算の停止）
+        if (paused && !ld->keepUpdating) continue;
+        ld->plugin.OnUpdate(ld->plugin.self, deltaMs);
+    }
 }
 
 void PluginManager::UnloadAll()

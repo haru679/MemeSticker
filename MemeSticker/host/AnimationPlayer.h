@@ -10,6 +10,8 @@
 //============================================================
 #pragma once
 #include <vector>
+#include <string>
+#include <unordered_map>
 #include "Placement.h"   // AnimatedObject のローカル配置に使う
 
 // 経過時間(ms)・各コマ遅延(ms)・速度倍率・ループ有無 → 今のコマ番号。
@@ -108,9 +110,6 @@ inline int FrameOfClip(const AnimationClip& c, double elapsedMs, double speed = 
 //   キャラ種別ごとに1つ持ち、複数のキャラで共有される定義集（不変）。
 //   状態は持たない（再生位置は AnimatedObject 側）。
 //============================================================
-#include <string>
-#include <unordered_map>
-
 struct AnimationSet
 {
 	std::unordered_map<std::string, AnimationClip> clips;

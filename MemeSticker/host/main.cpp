@@ -350,7 +350,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 【応急処置】アニメがある間は待たずに毎フレーム回す。
 		// 本来のダーティ制御（隠れたら休止等）は AssetManager 整理後に見直す。
 		// 今はアニメ中の再描画がマウスイベント依存でカクつく問題を潰すのが目的。
-		bool hasAnimation = g_surfaces.HasAnimation() || !g_animObjs.empty();
+		bool hasAnimation = g_surfaces.HasAnimation() || !g_animObjs.empty()
+		                    || g_pluginManager.HasPlugins();
 		const DWORD waitTime = (g_needsRedraw || hasAnimation) ? 0 : INFINITE;
 		MsgWaitForMultipleObjectsEx(0, nullptr, waitTime, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 
@@ -376,6 +377,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			for (AnimatedObject& o : g_animObjs) o.Update(deltaMs);
 			animating = true;
 		}
+
+		// 全プラグインのロジック更新（毎フレーム1回、描画前）。
+		// ポーズ中は keepUpdating を立てたプラグインだけ更新される。
+		g_pluginManager.UpdateAll(deltaMs, g_surfaces.IsPaused());
+		// プラグインはアニメする前提で再描画を回す（DLLの動きを反映）
+		if (g_pluginManager.HasPlugins()) animating = true;
 
 		if (animating) g_needsRedraw = true;
 

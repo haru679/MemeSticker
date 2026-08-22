@@ -16,6 +16,13 @@ public:
     // assets は LoadImage 要求の実体が使う（画像ロード／GPU化への橋渡し）。
     void LoadAll(const std::wstring& pluginDir, SurfaceManager& surfaces, AssetManager& assets);
 
+    // 全プラグインの OnUpdate を呼ぶ（毎フレーム1回、描画の前）。
+    // paused=true の時は keepUpdating を立てたプラグインだけ更新する。
+    void UpdateAll(double deltaMs, bool paused);
+
+    // ロード済みプラグインが1つでもあるか（アニメ継続の再描画判定用）。
+    bool HasPlugins() const { return !m_plugins.empty(); }
+
     // 全プラグインをロードの逆順でアンロード（所有サーフェス破棄→OnShutdown→FreeLibrary）。
     void UnloadAll();
 
@@ -28,12 +35,14 @@ private:
         HostApi     api = {};          // このプラグイン専用の窓口
         SurfaceManager* surfaces = nullptr; // CreateSurface 実体が使う
         AssetManager*   assets = nullptr;   // LoadImage 実体が使う
+        bool keepUpdating = false;          // ポーズ中も更新を続けるか（内部計算）
     };
 
     // 窓口の実体（C関数）。host トークンから Loaded を復元する。
     static int  ApiCreateSurface(void* host, int pluginSurfaceId, Placement placement);
     static void ApiDestroySurface(void* host, int surfaceId);
     static int  ApiLoadImage(void* host, const char* utf8Path);
+    static int  ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows);
 
     // plugins\ 以下を再帰的に潜り、見つかった *.dll をすべてロードする
     void LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets);
