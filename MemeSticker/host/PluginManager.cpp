@@ -1,6 +1,7 @@
 #include "PluginManager.h"
 #include "SurfaceManager.h"
 #include "AssetManager.h"
+#include "AudioManager.h"
 
 // UTF-8パスを wstring 化し、相対パスなら baseDir 基準で絶対化する。
 // baseDir はそのDLLのフォルダ（素材はDLLに同梱＝DLLフォルダ基準で解決）。
@@ -56,7 +57,35 @@ int PluginManager::ApiLoadSprite(void* host, const char* utf8Path, int cols, int
     return ld->assets->LoadSpriteTexture(wpath, cols, rows);
 }
 
-void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, AssetManager& assets)
+// 音のロード窓口。パス解決はDLLフォルダ基準（画像と同じ規則）。
+int PluginManager::ApiLoadSound(void* host, const char* utf8Path)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!utf8Path || !ld->audio) return 0;
+    std::wstring wpath = ResolveAssetPath(utf8Path, ld->dllDir);
+    if (wpath.empty()) return 0;
+    return ld->audio->LoadFromFileW(wpath);
+}
+
+void PluginManager::ApiPlayBGM(void* host, int soundHandle)
+{
+    Loaded* ld = (Loaded*)host;
+    if (ld->audio) ld->audio->PlayBGM(soundHandle);
+}
+
+void PluginManager::ApiStopBGM(void* host)
+{
+    Loaded* ld = (Loaded*)host;
+    if (ld->audio) ld->audio->StopBGM();
+}
+
+void PluginManager::ApiPlaySE(void* host, int soundHandle)
+{
+    Loaded* ld = (Loaded*)host;
+    if (ld->audio) ld->audio->PlaySE(soundHandle);
+}
+
+void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio)
 {
     HMODULE dll = LoadLibraryW(path.c_str());
     if (!dll) { OutputDebugStringW((L"[MemeSticker] LoadLibrary failed: " + path + L"\n").c_str()); return; }
@@ -84,6 +113,10 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;
     ld->api.LoadSprite = &PluginManager::ApiLoadSprite;
+    ld->api.LoadSound = &PluginManager::ApiLoadSound;
+    ld->api.PlayBGM = &PluginManager::ApiPlayBGM;
+    ld->api.StopBGM = &PluginManager::ApiStopBGM;
+    ld->api.PlaySE = &PluginManager::ApiPlaySE;
 
     // OnInit で窓口を渡す。プラグインはこの中で CreateSurface を呼ぶ。
     if (ld->plugin.OnInit) ld->plugin.OnInit(ld->plugin.self, &ld->api);
@@ -93,7 +126,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
 
 // 1フォルダを走査：中の *.dll をロードし、サブフォルダがあれば潜る（何階層でも）。
 // plugins\ 内で好きにフォルダを小分けしても全部拾う。
-void PluginManager::LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets)
+void PluginManager::LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio)
 {
     std::wstring pattern = dir + L"\\*";
     WIN32_FIND_DATAW fd;
@@ -108,23 +141,23 @@ void PluginManager::LoadFolderRecursive(const std::wstring& dir, SurfaceManager&
 
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             // フォルダ → その中へ潜る（再帰）
-            LoadFolderRecursive(full, surfaces, assets);
+            LoadFolderRecursive(full, surfaces, assets, audio);
         }
         else {
             // ファイル → 拡張子が .dll のものだけロード（大文字小文字問わず）
             const wchar_t* dot = wcsrchr(fd.cFileName, L'.');
             if (dot && _wcsicmp(dot, L".dll") == 0)
-                LoadOne(full, surfaces, assets);
+                LoadOne(full, surfaces, assets, audio);
         }
     } while (FindNextFileW(h, &fd));
 
     FindClose(h);
 }
 
-void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfaces, AssetManager& assets)
+void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio)
 {
     // plugins\ 以下を丸ごと再帰探索。深さ無制限。
-    LoadFolderRecursive(pluginDir, surfaces, assets);
+    LoadFolderRecursive(pluginDir, surfaces, assets, audio);
 }
 
 void PluginManager::UpdateAll(double deltaMs, bool paused)

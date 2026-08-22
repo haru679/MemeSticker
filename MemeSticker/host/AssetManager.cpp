@@ -1,3 +1,4 @@
+#pragma comment(lib, "xaudio2.lib")
 #include "AssetManager.h"
 #include "SpriteSheet.h"   // LoadSpriteSheetWの分割に使う
 #include <algorithm>

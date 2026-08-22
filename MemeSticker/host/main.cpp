@@ -20,6 +20,7 @@
 #include "Placement.h"
 #include "SpriteSheet.h"
 #include "AnimationPlayer.h"
+#include "AudioManager.h"
 #include <vector>
 
 #pragma comment(lib, "user32.lib")
@@ -40,6 +41,7 @@ namespace {
 	AssetManager   g_assets([](const DecodedImage& img) -> int {
 		return g_renderer.CreateTextureArray(img.pixels.data(), img.width, img.height, img.frameCount);
 	});
+	AudioManager   g_audio;                  // 音の管理・再生（ホストもDLLも使う）
 	bool           g_needsRedraw = true;    // ダーティフラグ（変化があった時だけ描画）
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 
@@ -249,13 +251,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	g_surfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });   // 今はプライマリ1枚
 
+	// 音の初期化（XAudio2）。失敗しても致命ではないので続行（無音になるだけ）。
+	g_audio.Init();
+
 	// exe のあるフォルダを基準に plugins\ を走査（カレントではなく exe 基準）
 	wchar_t exePath[MAX_PATH];
 	GetModuleFileNameW(nullptr, exePath, MAX_PATH);
 	std::wstring dir = exePath;
 	dir = dir.substr(0, dir.find_last_of(L"\\/"));   // exe のあるフォルダ
 	std::wstring pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
-	g_pluginManager.LoadAll(pluginDir, g_surfaces, g_assets);
+	g_pluginManager.LoadAll(pluginDir, g_surfaces, g_assets, g_audio);
 
 	// 出力ウィンドウにサーフェス枚数を表示（デバッグ用）
 	wchar_t buf[64];
@@ -329,6 +334,18 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 	}
 
+	// === 音のテスト（ホストからBGMを鳴らす）===
+	// exe 隣の assets\test.wav をロードしてループ再生。音が出れば基盤OK。
+	// ※ ホストの音は exe 基準（DLLの音はDLLフォルダ基準、画像と同じ規則）。
+	{
+		int bgm = g_audio.LoadFromFileW(dir + L"\\assets\\test.wav");
+		if (bgm != kInvalidSound) {
+			g_audio.PlaySE(bgm);
+		} else {
+			OutputDebugStringW(L"[MemeSticker] test.wav NOT found\n");
+		}
+	}
+
 	// マウスフックを起動（対話モードで開始）
 	SetHook(true, hInstance);
 
@@ -397,6 +414,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	UnregisterHotKey(hWnd, kHotkeyQuitId);
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
 	g_pluginManager.UnloadAll();
+	g_audio.Uninit();
 	g_renderer.Uninit();
 	UnregisterClassW(kClassName, hInstance);
 	return 0;

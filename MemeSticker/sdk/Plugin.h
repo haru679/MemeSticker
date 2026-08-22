@@ -56,6 +56,13 @@ extern "C" {
         // アニメのコマ計算は AnimationPlayer.h（共有ヘッダ）でDLL側が行い、
         // dc->DrawImage の frame にコマ番号を渡して描く。
         int  (*LoadSprite)(void* host, const char* utf8Path, int cols, int rows);
+
+        // 音をロードして再生用のハンドルをもらう（0=失敗）。パスはDLLフォルダ基準。
+        // 得たハンドルを PlayBGM / PlaySE に渡して鳴らす（同じパスは二重ロードしない）。
+        int  (*LoadSound)(void* host, const char* utf8Path);
+        void (*PlayBGM)(void* host, int soundHandle);   // ループ再生（切り替え式）
+        void (*StopBGM)(void* host);
+        void (*PlaySE)(void* host, int soundHandle);     // 多重再生（撃ちっぱなし）
     };
 
     //------------------------------------------------------------
