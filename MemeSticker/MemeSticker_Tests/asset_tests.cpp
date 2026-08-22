@@ -150,3 +150,31 @@ TEST(AssetBoundary, QueryInvalidHandle_SafeDefaults) {
 	EXPECT_FALSE(m.IsValid(kInvalidAsset));
 	EXPECT_EQ(m.GpuIdOf(kInvalidAsset), 0);
 }
+
+// ============================================================
+// アニメ情報の保持（frameCount / delays）
+// ============================================================
+
+// 静止画をロード → frameCount=1, delays空（デフォルト）
+TEST(AssetAnim, StaticImage_DefaultsFrameInfo) {
+	AssetManager m = MakeManagerOK();
+	int h = m.Load("static.png", kPng1x1, sizeof(kPng1x1));
+	ASSERT_NE(h, kInvalidAsset);
+	EXPECT_EQ(m.FrameCountOf(h), 1);
+	EXPECT_TRUE(m.DelaysOf(h).empty());
+}
+
+// 無効ハンドルの問い合わせ → 安全なデフォルト（frameCount=1, 空）
+TEST(AssetAnim, InvalidHandle_SafeDefaults) {
+	AssetManager m = MakeManagerOK();
+	EXPECT_EQ(m.FrameCountOf(99999), 1);
+	EXPECT_TRUE(m.DelaysOf(99999).empty());
+}
+
+// スプライト読み込みの引数検証（無効な分割数は弾く）
+TEST(AssetAnim, SpriteSheet_InvalidCols_ReturnsInvalid) {
+	AssetManager m = MakeManagerOK();
+	// 実ファイルは無くても、cols/rows<=0 は読み込み前に弾かれる
+	EXPECT_EQ(m.LoadSpriteSheetW(L"nonexistent.png", 0, 0), kInvalidAsset);
+	EXPECT_EQ(m.LoadSpriteSheetW(L"nonexistent.png", -1, 5), kInvalidAsset);
+}

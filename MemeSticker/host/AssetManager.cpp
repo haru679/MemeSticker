@@ -1,4 +1,5 @@
 #include "AssetManager.h"
+#include "SpriteSheet.h"   // LoadSpriteSheetWの分割に使う
 #include <algorithm>
 #include <fstream>
 #include <windows.h>   // WideCharToMultiByte（identityのUTF-8化用）
@@ -76,9 +77,64 @@ int AssetManager::Load(const std::string& identity, const uint8_t* data, size_t 
 	int gpuId = m_upload ? m_upload(img) : 0;
 	if (gpuId == 0) return kInvalidAsset;
 
-	// 台帳に登録してハンドル発行
+	// 台帳に登録してハンドル発行。GIFならコマ数・遅延も保持（統一管理）
 	int handle = m_nextHandle++;
-	m_entries.push_back(Entry{ handle, identity, gpuId, img.width, img.height });
+	Entry e{ handle, identity, gpuId, img.width, img.height };
+	e.frameCount = img.frameCount;
+	e.delays = img.frameDelaysMs;
+	m_entries.push_back(std::move(e));
+	return handle;
+}
+
+//------------------------------------------------------------
+// スプライトシート読み込み：1枚をデコード → 格子分割 → テクスチャ配列化。
+// Load とは入口を分けるが、登録する形（Nコマのテクスチャ配列）は同じ。
+int AssetManager::LoadSpriteSheetW(const std::wstring& path, int cols, int rows)
+{
+	std::string identity = ToUtf8(path);
+	if (identity.empty() || cols <= 0 || rows <= 0) return kInvalidAsset;
+
+	// 二重ロード防止（同じパスは既存を返す。分割数違いは今は区別しない）
+	for (const Entry& e : m_entries) {
+		if (e.identity == identity) return e.handle;
+	}
+
+	// ファイル読み
+	std::ifstream f(path, std::ios::binary | std::ios::ate);
+	if (!f) return kInvalidAsset;
+	std::streamsize size = f.tellg();
+	if (size <= 0) return kInvalidAsset;
+	f.seekg(0);
+	std::vector<uint8_t> bytes((size_t)size);
+	if (!f.read(reinterpret_cast<char*>(bytes.data()), size)) return kInvalidAsset;
+
+	// デコード（1枚）
+	DecodedImage img;
+	if (!DecodeImage(bytes.data(), bytes.size(), img)) return kInvalidAsset;
+
+	// 格子分割 → コマ連続バッファ
+	SpriteSheet sheet(img.width, img.height, cols, rows);
+	if (!sheet.IsValid()) return kInvalidAsset;
+	std::vector<uint8_t> frames = sheet.ExtractFrames(img.pixels);
+	if (frames.empty()) return kInvalidAsset;
+
+	// 分割済みを「Nコマのデコード画像」の形にして、既存のGPU化経路へ流す。
+	// これでGIFと同じ「テクスチャ配列」になり、管理も再生も同一に扱える。
+	DecodedImage sprite;
+	sprite.width = sheet.FrameWidth();
+	sprite.height = sheet.FrameHeight();
+	sprite.frameCount = sheet.FrameCount();
+	sprite.pixels = std::move(frames);
+	// スプライトは遅延情報を持たない（尺は再生側のClipが総時間で決める）
+
+	int gpuId = m_upload ? m_upload(sprite) : 0;
+	if (gpuId == 0) return kInvalidAsset;
+
+	int handle = m_nextHandle++;
+	Entry e{ handle, identity, gpuId, sprite.width, sprite.height };
+	e.frameCount = sprite.frameCount;
+	// delays は空（スプライトは総時間指定）
+	m_entries.push_back(std::move(e));
 	return handle;
 }
 
@@ -108,4 +164,16 @@ int AssetManager::GpuIdOf(int handle) const
 {
 	const Entry* e = Find(handle);
 	return e ? e->gpuId : 0;   // 無効なら0
+}
+
+int AssetManager::FrameCountOf(int handle) const
+{
+	const Entry* e = Find(handle);
+	return e ? e->frameCount : 1;   // 無効なら1（静止画相当）
+}
+
+std::vector<int> AssetManager::DelaysOf(int handle) const
+{
+	const Entry* e = Find(handle);
+	return e ? e->delays : std::vector<int>{};   // 無効なら空
 }

@@ -276,22 +276,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	RegisterHotKey(hWnd, kHotkeyInteractId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D');
 
 	// === 画像をサーフェスとして台帳に登録（基盤のGIF/静止画表示デモ）===
-	// exe 隣の assets\test.png をロード→GPUテクスチャ化→サーフェスとして登録。
-	// GIFなら複数コマ＋遅延を取り出し、アニメサーフェスとして登録する。
+	// exe 隣の assets\test.png を常駐 g_assets でロード（DLLと共有・二重ロード防止）。
+	// GIFならコマ数・遅延を g_assets が保持しているので、そこから取り出す。
 	{
-		int frameCount = 1;
-		std::vector<int> delays;
-		AssetManager assets([&](const DecodedImage& img) -> int {
-			frameCount = img.frameCount;
-			delays = img.frameDelaysMs;
-			return g_renderer.CreateTextureArray(img.pixels.data(), img.width, img.height, img.frameCount);
-		});
 		std::wstring pngPath = dir + L"\\assets\\test.png";
-		int h = assets.LoadFromFileW(pngPath);
+		int h = g_assets.LoadFromFileW(pngPath);
 		if (h != kInvalidAsset) {
-			int texIndex = assets.GpuIdOf(h);
+			int texIndex = g_assets.GpuIdOf(h);
 			g_surfaces.CreateImage(Placement{ Anchor::TopLeft, 50, 50, 256, 256 },
-				texIndex, frameCount, delays, true);
+				texIndex, g_assets.FrameCountOf(h), g_assets.DelaysOf(h), true);
 		} else {
 			OutputDebugStringW(L"[MemeSticker] test.png NOT found\n");
 		}
@@ -299,44 +292,31 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	// === スプライト：複数キャラの独立再生デモ（台帳化の確認）===
 	// adventurer-Sheet.png を分割してテクスチャ配列化し、アニメセットに
-	// 名前で登録。同じセットを参照する複数の描画対象を、別々のタイミングで
-	// 独立再生する（各objが自分の経過時間を持つ）。
+	// 名前で登録。同じセットを参照する複数の描画対象を独立再生する。
+	// 分割は AssetManager が担う（LoadSpriteSheetW）。台帳は常駐 g_assets に統一。
 	{
-		const int kCols = 7, kRows = 11;
-		int spriteFrameCount = 0;
-		AssetManager spriteAssets([&](const DecodedImage& img) -> int {
-			SpriteSheet sheet(img.width, img.height, kCols, kRows);
-			if (!sheet.IsValid()) return 0;
-			std::vector<uint8_t> frames = sheet.ExtractFrames(img.pixels);
-			if (frames.empty()) return 0;
-			spriteFrameCount = sheet.FrameCount();
-			return g_renderer.CreateTextureArray(
-				frames.data(), sheet.FrameWidth(), sheet.FrameHeight(), spriteFrameCount);
-		});
 		std::wstring sheetPath = dir + L"\\assets\\adventurer-Sheet.png";
-		int h = spriteAssets.LoadFromFileW(sheetPath);
-		if (h != kInvalidAsset && spriteFrameCount > 0) {
-			int texIndex = spriteAssets.GpuIdOf(h);
+		int h = g_assets.LoadSpriteSheetW(sheetPath, 7, 11);   // 7×11格子
+		if (h != kInvalidAsset) {
+			int texIndex = g_assets.GpuIdOf(h);
 
 			// アニメセットに名前で登録（共有の定義集）
 			g_animSet.Add("idle", AnimationClip::Make(0, 3, 500, true));   // 待機
 			g_animSet.Add("run",  AnimationClip::Make(8, 13, 700, true));  // 走り（別の行）
 
-			// 3体を別位置・別アニメ・別開始タイミングで置く（独立再生の確認）
 			auto makeObj = [&](int lx, int ly, const std::string& anim, double startOffset) {
 				AnimatedObject o;
 				o.texIndex = texIndex;
-				o.place = Placement{ Anchor::TopLeft, lx, ly, 100, 74 };  // 2倍表示
+				o.place = Placement{ Anchor::TopLeft, lx, ly, 100, 74 };
 				o.anims = &g_animSet;
 				o.Play(anim);
-				o.elapsedMs = startOffset;   // 開始位相をずらす＝独立を目視しやすく
+				o.elapsedMs = startOffset;
 				g_animObjs.push_back(o);
 			};
-			makeObj(10,  10, "idle", 0);      // 待機、位相0
-			makeObj(130, 10, "idle", 250);    // 待機、位相ずらし（同じidleでもコマがずれる）
-			makeObj(70,  90, "run",  0);      // 走り
+			makeObj(10,  10, "idle", 0);
+			makeObj(130, 10, "idle", 250);
+			makeObj(70,  90, "run",  0);
 
-			// これらを内包するホスト描画サーフェス（ゲーム画面に見立てた枠）
 			g_surfaces.CreateHostDrawn(
 				Placement{ Anchor::TopLeft, 350, 380, 260, 180 },
 				[](const DrawContext* dc) {
