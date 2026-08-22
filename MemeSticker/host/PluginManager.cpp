@@ -2,23 +2,19 @@
 #include "SurfaceManager.h"
 #include "AssetManager.h"
 
-// UTF-8パスを wstring 化し、相対パスなら exe フォルダ基準で絶対化する。
+// UTF-8パスを wstring 化し、相対パスなら baseDir 基準で絶対化する。
+// baseDir はそのDLLのフォルダ（素材はDLLに同梱＝DLLフォルダ基準で解決）。
 // LoadImage / LoadSprite で共通（カレントディレクトリに依存させない）。
-static std::wstring ResolveAssetPath(const char* utf8Path)
+static std::wstring ResolveAssetPath(const char* utf8Path, const std::wstring& baseDir)
 {
     int len = MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, nullptr, 0);
     if (len <= 0) return std::wstring();
     std::wstring wpath(len - 1, L'\0');
     MultiByteToWideChar(CP_UTF8, 0, utf8Path, -1, &wpath[0], len);
 
-    // ドライブレター ":" が無ければ相対 → exe フォルダを前置
+    // ドライブレター ":" が無ければ相対 → DLLフォルダを前置
     if (wpath.find(L':') == std::wstring::npos) {
-        wchar_t exePath[MAX_PATH];
-        GetModuleFileNameW(nullptr, exePath, MAX_PATH);
-        std::wstring dir(exePath);
-        size_t slash = dir.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) dir.resize(slash);
-        wpath = dir + L"\\" + wpath;
+        wpath = baseDir + L"\\" + wpath;
     }
     return wpath;
 }
@@ -45,17 +41,17 @@ int PluginManager::ApiLoadImage(void* host, const char* utf8Path)
 {
     Loaded* ld = (Loaded*)host;
     if (!utf8Path || !ld->assets) return 0;
-    std::wstring wpath = ResolveAssetPath(utf8Path);
+    std::wstring wpath = ResolveAssetPath(utf8Path, ld->dllDir);
     if (wpath.empty()) return 0;
     return ld->assets->LoadTexture(wpath);   // 二重ロード防止も効く
 }
 
-// スプライト版。パス解決は共通ヘルパ、分割して読む。
+// スプライト版。パス解決は共通ヘルパ（DLLフォルダ基準）、分割して読む。
 int PluginManager::ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows)
 {
     Loaded* ld = (Loaded*)host;
     if (!utf8Path || !ld->assets) return 0;
-    std::wstring wpath = ResolveAssetPath(utf8Path);
+    std::wstring wpath = ResolveAssetPath(utf8Path, ld->dllDir);
     if (wpath.empty()) return 0;
     return ld->assets->LoadSpriteTexture(wpath, cols, rows);
 }
@@ -72,6 +68,11 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->dll = dll;
     ld->surfaces = &surfaces;
     ld->assets = &assets;
+    // DLLのフォルダを記録（素材の相対パスはこのフォルダ基準で解決する）
+    {
+        size_t slash = path.find_last_of(L"\\/");
+        ld->dllDir = (slash != std::wstring::npos) ? path.substr(0, slash) : L".";
+    }
     if (create(&ld->plugin) != 0) {     // 住所録を埋めてもらう
         OutputDebugStringW(L"[MemeSticker] CreatePlugin failed\n");
         FreeLibrary(dll); delete ld; return;

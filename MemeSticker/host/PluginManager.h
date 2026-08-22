@@ -36,6 +36,7 @@ private:
         SurfaceManager* surfaces = nullptr; // CreateSurface 実体が使う
         AssetManager*   assets = nullptr;   // LoadImage 実体が使う
         bool keepUpdating = false;          // ポーズ中も更新を続けるか（内部計算）
+        std::wstring dllDir;                // このDLLがあるフォルダ。素材の相対パス解決の基準
     };
 
     // 窓口の実体（C関数）。host トークンから Loaded を復元する。
