@@ -156,6 +156,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		case kHotkeyToggleId:                                        // Ctrl+Alt+S
 			g_overlayVisible = !g_overlayVisible;                    // 表示状態を反転
 			ShowWindow(hWnd, g_overlayVisible ? SW_SHOW : SW_HIDE);  // 反映
+			// 非表示ポーズ：隠したら描画を止める（keepDrawingのサーフェスは残る）。
+			// 内部計算の停止はプラグイン限定でDLL窓口後。ホスト自身は絶対止めない。
+			g_surfaces.SetHiddenPause(!g_overlayVisible);
+			g_needsRedraw = true;
 			break;
 		case kHotkeyInteractId:                     // Ctrl+Alt+D
 			g_hookActive = !g_hookActive;           // 対話⇄鑑賞をトグル

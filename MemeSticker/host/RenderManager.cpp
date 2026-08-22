@@ -46,6 +46,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer) con
 	// 少数前提の全再描画。
 	for (const Surface& s : surfaces.Surfaces()) {
 		if (!s.visible) continue;
+		if (!surfaces.ShouldDraw(s)) continue;   // ポーズ中はkeepDrawing以外描かない
 		RECT abs = resolveToAbsolute(s.placement, monitorRect);
 
 		if (s.textureIndex > 0) {

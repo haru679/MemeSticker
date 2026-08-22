@@ -17,6 +17,13 @@
 #include "Plugin.h"
 #include "AnimationPlayer.h"
 
+// サーフェスの層（レイヤー）属性。配置の奥行きと役割を表す。
+//   Desktop … デスクトップ壁紙相当（奥）。将来実装
+//   Front   … 常に前面のツール層（今のメイン。ここだけ実処理あり）
+//   Game    … Frontの手前。ゲーム実行画面用（構造はFrontと同じ、今は器のみ）
+//   System  … 最前面の通知層。基盤だけが使える（DLL不可）。今は器のみ
+enum class Layer { Desktop, Front, Game, System };
+
 struct Surface
 {
 	int  id = 0;
@@ -46,6 +53,13 @@ struct Surface
 	// clip の範囲(start〜end)を再生する。名前管理は後で（今は単体）。
 	bool    useClip = false;
 	AnimationClip clip;
+
+	// 層属性。default Front（今のメイン層）。描画順・役割の区別に使う。
+	Layer   layer = Layer::Front;
+
+	// ポーズ時も描画を続けるか。default false ＝非表示ポーズで描画も止まる。
+	// タイマー等「隠れても見せ続けたい」稀なサーフェスだけ true にする。
+	bool    keepDrawing = false;
 
 	// ホスト自身のサーフェス内描画（DLLのOnDrawと同じ位置づけのホスト版）。
 	// あればRenderManagerがDrawContextを渡して呼ぶ。ランチャーUI等で使う。
@@ -85,6 +99,19 @@ public:
 	// アニメサーフェスがあるかだけ判定（進めない）。メインループの待ち判定用。
 	bool HasAnimation() const;
 
+	//--- ポーズ制御 -----------------------------------------------
+	// ポーズ理由は複数ありうる（今は非表示ポーズのみ。明示ポーズは将来DLL窓口で）。
+	// 「どれか1つでもポーズなら止まる」設計。再表示で非表示ポーズだけ解ける。
+
+	// 非表示ポーズの設定（基盤がオーバーレイを隠す/戻す時に呼ぶ）。
+	void SetHiddenPause(bool paused) { m_hiddenPause = paused; }
+	bool IsPaused() const { return m_hiddenPause; }   // 将来: m_hiddenPause || m_explicitPause
+
+	// このサーフェスを今描くべきか。ポーズ中でも keepDrawing なら描く。
+	bool ShouldDraw(const Surface& s) const {
+		return !IsPaused() || s.keepDrawing;
+	}
+
 	// オーナー指定でサーフェスを作る（プラグイン版の実体はこれを使う）
 	int  CreateOwned(const Placement& p, const IPlugin* plugin, int pluginSurfaceId, const void* owner);
 	
@@ -120,4 +147,5 @@ private:
 	int   m_dragIndex = -1;      // ドラッグ中のインデックス（m_surfaces基準）
 	POINT m_dragGrab = {};      // 掴んだ位置と(絶対)左上の差分
 	RECT  m_monitorRect = {};    // 座標解決の基準。main からセットされる
+	bool  m_hiddenPause = false; // 非表示ポーズ中か（将来: 明示ポーズと OR）
 };
