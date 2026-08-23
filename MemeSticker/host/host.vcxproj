@@ -21,6 +21,7 @@
   <ItemGroup>
     <ClCompile Include="AssetManager.cpp" />
     <ClCompile Include="AudioManager.cpp" />
+    <ClCompile Include="FontManager.cpp" />
     <ClCompile Include="ImageDecoder.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="PluginManager.cpp" />
@@ -31,6 +32,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AssetManager.h" />
+    <ClInclude Include="FontManager.h" />
     <ClInclude Include="ImageDecoder.h" />
     <ClInclude Include="PlacementResolve.h" />
     <ClInclude Include="PluginManager.h" />

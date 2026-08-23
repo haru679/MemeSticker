@@ -22,6 +22,7 @@
 #include "AnimationPlayer.h"
 #include "AudioManager.h"
 #include "InputState.h"
+#include "FontManager.h"
 #include <vector>
 
 #pragma comment(lib, "user32.lib")
@@ -43,6 +44,7 @@ namespace {
 		return g_renderer.CreateTextureArray(img.pixels.data(), img.width, img.height, img.frameCount);
 	});
 	AudioManager   g_audio;                  // 音の管理・再生（ホストもDLLも使う）
+	FontManager    g_font;                   // 文字描画（DirectWrite、ホストもDLLも使う）
 	bool           g_needsRedraw = true;    // ダーティフラグ（変化があった時だけ描画）
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 
@@ -313,6 +315,19 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	GetModuleFileNameW(nullptr, exePath, MAX_PATH);
 	std::wstring dir = exePath;
 	dir = dir.substr(0, dir.find_last_of(L"\\/"));   // exe のあるフォルダ
+
+	// フォントの初期化（DirectWrite）。exe隣の Noto Sans JP を読む（可変フォント版）。
+	// グリフのGPUアップロードは Renderer に委譲（画像と同じテクスチャ経路）。
+	{
+		auto fontUpload = [](const uint8_t* rgba, int w, int h, void* user) -> int {
+			Renderer* r = (Renderer*)user;
+			return r->CreateTextureArray(rgba, w, h, 1);   // 1コマのテクスチャ
+		};
+		std::wstring fontPath = dir + L"\\assets\\NotoSansJP-VariableFont_wght.ttf";
+		if (!g_font.Init(fontPath, 28.0f, fontUpload, &g_renderer)) {
+			OutputDebugStringW(L"[MemeSticker] font init 失敗（ttfのパス/名前を確認）\n");
+		}
+	}
 	std::wstring pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
 	g_pluginManager.LoadAll(pluginDir, g_surfaces, g_assets, g_audio);
 
@@ -376,11 +391,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			makeObj(130, 10, "idle", 250);
 			makeObj(70,  90, "run",  0);
 
-			g_surfaces.CreateHostDrawn(
+			g_surfaces.CreateHostDraw(
 				Placement{ Anchor::TopLeft, 350, 380, 260, 180 },
 				[](const DrawContext* dc) {
 					for (const AnimatedObject& o : g_animObjs) {
 						dc->DrawImage(dc->impl, o.place, o.texIndex, o.CurrentFrame());
+					}
+					// フォント表示：日本語＋英数を描く（白）。/utf-8 でUTF-8になる。
+					if (dc->DrawText) {
+						dc->DrawText(dc->impl, "こんにちは Hello 123", 10, 140);
 					}
 				});
 		} else {
@@ -462,7 +481,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		if (g_needsRedraw) {
 			g_needsRedraw = false;
 			g_renderer.BeginFrame();
-			g_renderManager.Draw(g_surfaces, g_renderer);   // 台帳の状態を読み取り描画（画像サーフェス含む）
+			g_renderManager.Draw(g_surfaces, g_renderer, &g_font);   // 台帳の状態を読み取り描画（画像・文字含む）
 			g_renderer.EndFrame();         // Present(1,0) … vsync同期
 		}
 	}
@@ -470,6 +489,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	UnregisterHotKey(hWnd, kHotkeyQuitId);
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
 	g_pluginManager.UnloadAll();
+	g_font.Uninit();
 	g_audio.Uninit();
 	g_renderer.Uninit();
 	UnregisterClassW(kClassName, hInstance);

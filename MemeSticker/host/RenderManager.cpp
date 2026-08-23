@@ -3,11 +3,14 @@
 #include "Renderer.h"
 #include "PlacementResolve.h"
 #include "AnimationPlayer.h"
+#include "FontManager.h"
+#include <string>
 
-// FillRect / DrawImage に渡す文脈（impl の中身）。1サーフェスの描画中だけ有効。
+// FillRect / DrawImage / DrawText に渡す文脈（impl の中身）。1サーフェスの描画中だけ有効。
 struct DrawBridge {
-	Renderer* renderer;
-	RECT      absRect;   // このサーフェスの絶対矩形（ローカルAnchor解決の基準）
+	Renderer*    renderer;
+	RECT         absRect;   // このサーフェスの絶対矩形（ローカルAnchor解決の基準）
+	FontManager* font;      // 文字描画用（無ければ DrawText は何もしない）
 };
 
 //------------------------------------------------------------
@@ -36,10 +39,38 @@ static void HostDrawImage(void* impl, Placement local, int texIndex, int frame)
 }
 
 //------------------------------------------------------------
+// DrawContext.DrawText の実体。UTF-8文字列を1文字ずつグリフ化して並べて描く。
+// x,y はサーフェス内ローカル座標。グリフは FontManager がテクスチャ化・キャッシュ。
+static void HostDrawText(void* impl, const char* utf8, int x, int y)
+{
+	DrawBridge* br = (DrawBridge*)impl;
+	if (!br->font || !utf8) return;
+
+	// UTF-8 → UTF-16（DirectWriteはwchar_t）
+	int wlen = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
+	if (wlen <= 1) return;
+	std::wstring w(wlen - 1, L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, utf8, -1, &w[0], wlen);
+
+	// 1文字ずつ、グリフのテクスチャを advance で横に並べて描く
+	int penX = br->absRect.left + x;
+	int penY = br->absRect.top + y;
+	for (wchar_t ch : w) {
+		const Glyph* g = br->font->GetGlyph(ch);
+		if (!g) continue;
+		if (g->texIndex > 0 && g->width > 0 && g->height > 0) {
+			RECT dst = { penX, penY, penX + g->width, penY + g->height };
+			br->renderer->DrawTexturedQuad(dst, g->texIndex, 0);
+		}
+		penX += g->advance;   // 次の文字位置へ
+	}
+}
+
+//------------------------------------------------------------
 // 台帳の状態を読み取り、Renderer に描く。
 // 少数サーフェス前提の全再描画。プラグインがあれば OnDraw に委譲し、
 // なければ色版(DrawQuad)でデバッグ描画する。
-void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer) const
+void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, FontManager* font) const
 {
 	const RECT& monitorRect = surfaces.MonitorRect();
 
@@ -62,24 +93,26 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer) con
 		}
 		else if (s.onDrawHost) {
 			// ホスト自身のサーフェス内描画（DLLのOnDrawと同じDrawContextを渡す）
-			DrawBridge bridge{ &renderer, abs };
+			DrawBridge bridge{ &renderer, abs, font };
 			DrawContext dc{};
 			dc.impl = &bridge;
 			dc.width = abs.right - abs.left;
 			dc.height = abs.bottom - abs.top;
 			dc.FillRect = HostFillRect;
 			dc.DrawImage = HostDrawImage;
+			dc.DrawText = HostDrawText;
 			s.onDrawHost(&dc);
 		}
 		else if (s.plugin && s.plugin->OnDraw) {
 			// プラグインに委譲。ローカル→絶対の橋渡しを impl に載せる
-			DrawBridge bridge{ &renderer, abs };
+			DrawBridge bridge{ &renderer, abs, font };
 			DrawContext dc{};
 			dc.impl = &bridge;
 			dc.width = abs.right - abs.left;
 			dc.height = abs.bottom - abs.top;
 			dc.FillRect = HostFillRect;
 			dc.DrawImage = HostDrawImage;
+			dc.DrawText = HostDrawText;
 			s.plugin->OnDraw(s.plugin->self, s.pluginSurfaceId, &dc);
 		}
 		else {

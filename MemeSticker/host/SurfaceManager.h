@@ -98,7 +98,7 @@ public:
 
 	// ホストが中身を自分で描くサーフェスを作る（ランチャーUI等。DLLのOnDraw相当）。
 	// onDraw は毎フレーム DrawContext を受け取り、サーフェス内をローカルAnchorで描く。
-	int  CreateHostDrawn(const Placement& p, std::function<void(const DrawContext*)> onDraw);
+	int  CreateHostDraw(const Placement& p, std::function<void(const DrawContext*)> onDraw);
 
 	// アニメ再生を進める（ホストがデルタタイムを配る）。
 	// アニメサーフェス（frameCount>1）が1つでもあれば true（再描画が必要）。

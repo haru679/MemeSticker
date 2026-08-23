@@ -44,7 +44,7 @@ int SurfaceManager::CreateImageClip(const Placement& p, int textureIndex, int fr
 }
 
 //------------------------------------------------------------
-int SurfaceManager::CreateHostDrawn(const Placement& p, std::function<void(const DrawContext*)> onDraw)
+int SurfaceManager::CreateHostDraw(const Placement& p, std::function<void(const DrawContext*)> onDraw)
 {
 	// ホストが中身を描くサーフェス（所有者は基盤自身）
 	Surface s;

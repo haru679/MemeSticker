@@ -5,7 +5,7 @@
 //
 //   役割分担:
 //     SurfaceManager … 状態（位置・ID・Z順・当たり判定）。GPU非依存
-//     RenderManager  … 「どう描くか」を決める中間層。
+//     RenderManager  … 「どう描くか」を決める中間層。ここが今後太る
 //     Renderer       … GPUに実際に描く最下層（DrawQuad等の原始命令）
 //
 //   現状は矩形塗り＋プラグインOnDraw委譲のみ。今後この層に
@@ -25,11 +25,11 @@ class RenderManager
 public:
 	// 台帳の状態を読み取り、Renderer に描く。
 	// 台帳の中身は const 参照で受け取り、描画側からは書き換えない。
-	void Draw(const SurfaceManager& surfaces, Renderer& renderer) const;
+	void Draw(const SurfaceManager& surfaces, Renderer& renderer, class FontManager* font = nullptr) const;
 
-	//	接続点（後続コミットで実装）:
-	//  void DrawImage(Renderer&, int imageHandle, RECT dst);   // 画像描画
-	//  void DrawText (Renderer&, int fontHandle, const char* utf8, int x, int y);
-	//  これらは AssetManager が発行したハンドルを受け取って描く。
-	//  AssetManager への参照は、AssetManager 追加時にこのクラスへ繋ぐ。
+	// ★接続点（後続コミットで実装）:
+	//   void DrawImage(Renderer&, int imageHandle, RECT dst);   // 画像描画
+	//   void DrawText (Renderer&, int fontHandle, const char* utf8, int x, int y);
+	//   これらは AssetManager が発行したハンドルを受け取って描く。
+	//   AssetManager への参照は、AssetManager 追加時にこのクラスへ繋ぐ。
 };
