@@ -27,13 +27,25 @@ int PluginManager::ApiCreateSurface(void* host, int pluginSurfaceId, Placement p
     Loaded* ld = (Loaded*)host;
     // 採番方式はプラグイン任せ（vector連番/オブジェクトプール等どれでも受ける）。
     // 将来 owner 単位のサーフェス数上限をここで課せる（プラグインの暴走対策）。
-    return ld->surfaces->CreateOwned(placement, &ld->plugin, pluginSurfaceId, ld);
+    return ld->surfaces->CreateOwned(placement, &ld->plugin, pluginSurfaceId, ld, ld->pluginId);
 }
 
 void PluginManager::ApiDestroySurface(void* host, int surfaceId)
 {
     Loaded* ld = (Loaded*)host;
     ld->surfaces->Destroy(surfaceId);
+}
+
+void PluginManager::ApiMoveSurface(void* host, int surfaceId, Placement placement)
+{
+    Loaded* ld = (Loaded*)host;
+    ld->surfaces->SetPlacement(surfaceId, placement);
+}
+
+void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
+{
+    Loaded* ld = (Loaded*)host;
+    ld->surfaces->SetDraggable(surfaceId, draggable != 0);
 }
 
 // 画像ロード窓口の実体。UTF-8パスを受け、AssetManagerでロード→texIndexを返す。
@@ -97,6 +109,9 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->dll = dll;
     ld->surfaces = &surfaces;
     ld->assets = &assets;
+    ld->audio = &audio;
+    // 識別IDを読込順で採番（基盤=1 の次、2から連番）。将来JSONで名前と紐づける。
+    ld->pluginId = MEMESTICKER_FIRST_DLL_ID + (int)m_plugins.size();
     // DLLのフォルダを記録（素材の相対パスはこのフォルダ基準で解決する）
     {
         size_t slash = path.find_last_of(L"\\/");
@@ -110,6 +125,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     // このプラグイン専用の HostApi を組む。host トークン = ld 自身。
     ld->api.host = ld;
     ld->api.CreateSurface = &PluginManager::ApiCreateSurface;
+    ld->api.MoveSurface = &PluginManager::ApiMoveSurface;
+    ld->api.SetDraggable = &PluginManager::ApiSetDraggable;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;
     ld->api.LoadSprite = &PluginManager::ApiLoadSprite;
@@ -167,6 +184,17 @@ void PluginManager::UpdateAll(double deltaMs, bool paused)
         // ポーズ中は keepUpdating を立てたプラグインだけ更新（内部計算の停止）
         if (paused && !ld->keepUpdating) continue;
         ld->plugin.OnUpdate(ld->plugin.self, deltaMs);
+    }
+}
+
+// pluginId のDLLにキーを配る。基盤ID/無しは呼ぶ側で処理済みの前提（ここはDLLのみ）。
+void PluginManager::DispatchKey(int pluginId, int vk, bool down)
+{
+    for (Loaded* ld : m_plugins) {
+        if (ld->pluginId == pluginId) {
+            if (ld->plugin.OnKey) ld->plugin.OnKey(ld->plugin.self, vk, down ? 1 : 0);
+            return;
+        }
     }
 }
 

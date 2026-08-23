@@ -57,6 +57,14 @@ struct Surface
 	// 層属性。default Front（今のメイン層）。描画順・役割の区別に使う。
 	Layer   layer = Layer::Front;
 
+	// 基盤のマウスドラッグで動かせるか。default true（掴んで動かせるのが基準）。
+	// 全面透過でDLL内座標を持つゲーム等は false にして、基盤に動かされないようにする
+	// （OnHitTestのクリック判定とは別軸：クリックは拾うが位置は基盤に触らせない、が可能）。
+	bool    draggable = true;
+
+	// 持ち主のプラグインID（フォーカスの識別用）。基盤サーフェスは基盤ID。
+	int     pluginId = MEMESTICKER_HOST_PLUGINID;
+
 	// ポーズ時も描画を続けるか。default false ＝非表示ポーズで描画も止まる。
 	// タイマー等「隠れても見せ続けたい」稀なサーフェスだけ true にする。
 	bool    keepDrawing = false;
@@ -82,7 +90,7 @@ public:
 	// textureIndex は Renderer が発行した番号（1始まり）。
 	// frameCount>1 なら GIF アニメ。delays は各コマ遅延(ms)。
 	int  CreateImage(const Placement& p, int textureIndex,
-	                 int frameCount = 1, const std::vector<int>& delays = {}, bool loop = true);
+		int frameCount = 1, const std::vector<int>& delays = {}, bool loop = true);
 
 	// clip（範囲・速度・ループ）で再生する画像サーフェスを作る（範囲再生の単体テスト用）。
 	// frameCount はテクスチャ配列の総コマ数（AdvanceAnimations判定用）。
@@ -99,6 +107,14 @@ public:
 	// アニメサーフェスがあるかだけ判定（進めない）。メインループの待ち判定用。
 	bool HasAnimation() const;
 
+	//--- フォーカス（キー入力の宛先）---------------------------------
+	// クリック位置に当たるサーフェスの所有プラグインをフォーカスにする。
+	// 普通のウィンドウと同じ「触ったものがアクティブ」。当たらなければ更新しない
+	// （デスクトップを触ってもフォーカスは前のまま、という自然な挙動）。
+	void UpdateFocus(int x, int y);
+	// 今フォーカス中のプラグインID（キー入力の宛先）。0=無し / 1=基盤 / 2〜=DLL。
+	int  FocusedPluginId() const { return m_focusedPluginId; }
+
 	//--- ポーズ制御 -----------------------------------------------
 	// ポーズ理由は複数ありうる（今は非表示ポーズのみ。明示ポーズは将来DLL窓口で）。
 	// 「どれか1つでもポーズなら止まる」設計。再表示で非表示ポーズだけ解ける。
@@ -113,13 +129,20 @@ public:
 	}
 
 	// オーナー指定でサーフェスを作る（プラグイン版の実体はこれを使う）
-	int  CreateOwned(const Placement& p, const IPlugin* plugin, int pluginSurfaceId, const void* owner);
-	
+	int  CreateOwned(const Placement& p, const IPlugin* plugin, int pluginSurfaceId, const void* owner, int pluginId);
+
 	// 指定オーナーのサーフェスを全削除（プラグインのアンロード時に使う）
 	void DestroyByOwner(const void* owner);
-	
+
 	// 単一サーフェスをIDで削除
 	void Destroy(int id);
+
+	// ID指定で位置・大きさを更新する（DLLがプログラムで動かす：AI・キー移動等）。
+	// 描画もクリック判定もこの placement を見るので、掴める範囲がキャラに追従する。
+	void SetPlacement(int id, Placement placement);
+
+	// ID指定で「基盤のマウスで動かせるか」を切り替える（全面透過ゲーム等で false に）。
+	void SetDraggable(int id, bool draggable);
 
 	// 現在のサーフェス枚数（プラグイン0枚時のフォールバック判定などに使う）
 	int Count() const { return (int)m_surfaces.size(); }
@@ -137,7 +160,7 @@ public:
 	// 台帳は描画の実体を持たない。RenderManager がこれらを使って描く。
 	// const で返すので描画側から台帳を書き換えることはできない。
 	const std::vector<Surface>& Surfaces()   const { return m_surfaces; }
-	const RECT&                 MonitorRect() const { return m_monitorRect; }
+	const RECT& MonitorRect() const { return m_monitorRect; }
 
 private:
 	int FindTopmostAt(int x, int y) const;   // 手前から探す。見つからなければ-1
@@ -148,4 +171,5 @@ private:
 	POINT m_dragGrab = {};      // 掴んだ位置と(絶対)左上の差分
 	RECT  m_monitorRect = {};    // 座標解決の基準。main からセットされる
 	bool  m_hiddenPause = false; // 非表示ポーズ中か（将来: 明示ポーズと OR）
+	int   m_focusedPluginId = MEMESTICKER_NO_FOCUS;   // 最後に触られたサーフェスの持ち主ID（0=無し）
 };

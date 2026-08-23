@@ -30,8 +30,6 @@
     <ClCompile Include="SurfaceManager.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\sdk\Placement.h" />
-    <ClInclude Include="..\sdk\Plugin.h" />
     <ClInclude Include="AssetManager.h" />
     <ClInclude Include="ImageDecoder.h" />
     <ClInclude Include="PlacementResolve.h" />

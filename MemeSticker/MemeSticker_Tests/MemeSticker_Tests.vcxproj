@@ -117,6 +117,7 @@
     <ClCompile Include="..\host\SurfaceManager.cpp" />
     <ClCompile Include="anim_tests.cpp" />
     <ClCompile Include="asset_tests.cpp" />
+    <ClCompile Include="input_tests.cpp" />
     <ClCompile Include="sprite_tests.cpp" />
     <ClCompile Include="test.cpp" />
     <ClCompile Include="pch.cpp">

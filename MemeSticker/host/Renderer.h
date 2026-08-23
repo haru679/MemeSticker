@@ -83,7 +83,7 @@ private:
 	ComPtr<ID3D11SamplerState> m_sampler;
 
 	struct TexVertex { float x, y; float u, v; };
-	struct TexConst  { float frameIndex; float pad[3]; };   // 16バイト境界
+	struct TexConst { float frameIndex; float pad[3]; };   // 16バイト境界
 
 	// テクスチャ配列の実体（インデックスで貸す）。frameCountも一緒に持つ。
 	struct TexEntry {

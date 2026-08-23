@@ -9,6 +9,8 @@ class SurfaceManager;
 class AssetManager;
 class AudioManager;
 
+// プラグイン識別IDの定数は Plugin.h（kNoFocus / kHostPluginId / kFirstDllId）。
+
 class PluginManager
 {
 public:
@@ -20,6 +22,10 @@ public:
     // 全プラグインの OnUpdate を呼ぶ（毎フレーム1回、描画の前）。
     // paused=true の時は keepUpdating を立てたプラグインだけ更新する。
     void UpdateAll(double deltaMs, bool paused);
+
+    // フォーカス中プラグインへキー入力を配る。pluginId で宛先を決める。
+    // （0=無し→何もしない / 基盤ID→呼ぶ側で処理 / DLLのID→そのDLLのOnKey）
+    void DispatchKey(int pluginId, int vk, bool down);
 
     // ロード済みプラグインが1つでもあるか（アニメ継続の再描画判定用）。
     bool HasPlugins() const { return !m_plugins.empty(); }
@@ -39,10 +45,13 @@ private:
         AudioManager*   audio = nullptr;    // LoadSound/Play 実体が使う
         bool keepUpdating = false;          // ポーズ中も更新を続けるか（内部計算）
         std::wstring dllDir;                // このDLLがあるフォルダ。素材の相対パス解決の基準
+        int  pluginId = 0;                  // 識別ID（読込順の連番。将来JSONで名前と紐づけ）
     };
 
     // 窓口の実体（C関数）。host トークンから Loaded を復元する。
     static int  ApiCreateSurface(void* host, int pluginSurfaceId, Placement placement);
+    static void ApiMoveSurface(void* host, int surfaceId, Placement placement);
+    static void ApiSetDraggable(void* host, int surfaceId, int draggable);
     static void ApiDestroySurface(void* host, int surfaceId);
     static int  ApiLoadImage(void* host, const char* utf8Path);
     static int  ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows);

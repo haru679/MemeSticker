@@ -21,6 +21,7 @@
 #include "SpriteSheet.h"
 #include "AnimationPlayer.h"
 #include "AudioManager.h"
+#include "InputState.h"
 #include <vector>
 
 #pragma comment(lib, "user32.lib")
@@ -50,7 +51,12 @@ namespace {
 	// ゲーム本体ではこの構造がDLL側に入る（ここはホストで同じ形を試すだけ）。
 	AnimationSet                 g_animSet;
 	std::vector<AnimatedObject>  g_animObjs;
+
+	// ホスト自身の入力状態（ランチャー操作用）。DLLと同じ InputState を使う。
+	// 基盤は生イベントを流すだけ、状態構築はホストもDLLも各自 InputState で行う。
+	InputState                   g_hostInput;
 	HHOOK          g_mouseHook = nullptr; // 低レベルマウスフックのハンドル
+	HHOOK          g_keyHook = nullptr;   // 低レベルキーボードフックのハンドル
 	HWND           g_hWnd = nullptr; // フックからスタイルを操作するために保持
 	bool           g_hookActive = true;    // マウスフックが有効か（鑑賞モードでOFF）
 } // namespace
@@ -69,6 +75,16 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		MSLLHOOKSTRUCT* ms = (MSLLHOOKSTRUCT*)lParam;   // カーソル座標(スクリーン)
 		int x = ms->pt.x;
 		int y = ms->pt.y;
+
+		// 左ボタンを押したら、その位置のサーフェスの持ち主をキー入力の宛先にする
+		// （普通のウィンドウの「触ったらアクティブ」と同じ。透過ゲームでもフォーカスは取る）
+		if (wParam == WM_LBUTTONDOWN) {
+			g_surfaces.UpdateFocus(x, y);
+			// [DEBUG] フォーカス状態（将来: JSONのDLL名を出してサーフェス識別する）
+			wchar_t dbg[64];
+			swprintf_s(dbg, L"[MemeSticker] focus pluginId=%d\n", g_surfaces.FocusedPluginId());
+			OutputDebugStringW(dbg);
+		}
 
 		// 台帳に「この座標は図形の上か？」を問い合わせる（軽い矩形判定のみ）
 		bool onSurface = g_surfaces.HitTest(x, y) || g_surfaces.IsDragging();
@@ -90,16 +106,54 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 }
 
 //------------------------------------------------------------
-// マウスフックの登録/解除トグル（対話⇄鑑賞）
+// 低レベルキーボードフック：基盤がキー入力を一元取得する。
+//   クリック透過のオーバーレイでもキーを拾えるようフック方式（フォアグラウンド不問）。
+//   OSのキーリピート（押しっぱなしの連打）は除去し、状態が変化した瞬間だけ流す。
+//   宛先：フォーカス中プラグインの OnKey ＋ ホスト自身の InputState（ランチャー用）。
+//------------------------------------------------------------
+LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
+{
+	if (nCode == HC_ACTION) {
+		KBDLLHOOKSTRUCT* kb = (KBDLLHOOKSTRUCT*)lParam;
+		int  vk = (int)kb->vkCode;
+		bool down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
+		bool up = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
+
+		if ((down || up) && vk >= 0 && vk < 256) {
+			// OSリピート除去：状態が変化した瞬間だけDLL/ホストに流す
+			static bool s_keyDown[256] = {};
+			int fid = g_surfaces.FocusedPluginId();   // フォーカス中のプラグインID
+			if (down && !s_keyDown[vk]) {
+				s_keyDown[vk] = true;
+				// 宛先：0=無し(流さない) / 基盤=ホスト入力 / それ以外=そのDLL
+				if (fid == MEMESTICKER_HOST_PLUGINID)      g_hostInput.OnKey(vk, true);
+				else if (fid != MEMESTICKER_NO_FOCUS)      g_pluginManager.DispatchKey(fid, vk, true);
+			}
+			else if (up && s_keyDown[vk]) {
+				s_keyDown[vk] = false;
+				if (fid == MEMESTICKER_HOST_PLUGINID)      g_hostInput.OnKey(vk, false);
+				else if (fid != MEMESTICKER_NO_FOCUS)      g_pluginManager.DispatchKey(fid, vk, false);
+			}
+		}
+	}
+	// キーは常に通す（監視のみ）。入力の横取りはマウスのクリック判定が担うため、
+	// キーボード側で消費はしない（掴めるサーフェスにいる間は下にフォーカスが無い）。
+	return CallNextHookEx(g_keyHook, nCode, wParam, lParam);
+}
+
+//------------------------------------------------------------
+// マウス＋キーボードフックの登録/解除トグル（対話⇄鑑賞）
 //------------------------------------------------------------
 void SetHook(bool enable, HINSTANCE hInst)
 {
 	if (enable && !g_mouseHook) {
 		g_mouseHook = SetWindowsHookExW(WH_MOUSE_LL, LowLevelMouseProc, hInst, 0);
+		g_keyHook = SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelKeyboardProc, hInst, 0);
 	}
 	else if (!enable && g_mouseHook) {
 		UnhookWindowsHookEx(g_mouseHook);
 		g_mouseHook = nullptr;
+		if (g_keyHook) { UnhookWindowsHookEx(g_keyHook); g_keyHook = nullptr; }
 		// フックを切る時、TRANSPARENTを付けた状態(全面素通し)に戻す
 		LONG_PTR ex = GetWindowLongPtrW(g_hWnd, GWL_EXSTYLE);
 		SetWindowLongPtrW(g_hWnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT);
@@ -340,7 +394,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	{
 		int bgm = g_audio.LoadFromFileW(dir + L"\\assets\\test.wav");
 		if (bgm != kInvalidSound) {
-			g_audio.PlaySE(bgm);
+			g_audio.PlayBGM(bgm);
 		} else {
 			OutputDebugStringW(L"[MemeSticker] test.wav NOT found\n");
 		}
@@ -398,6 +452,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 全プラグインのロジック更新（毎フレーム1回、描画前）。
 		// ポーズ中は keepUpdating を立てたプラグインだけ更新される。
 		g_pluginManager.UpdateAll(deltaMs, g_surfaces.IsPaused());
+		// ホスト自身の入力状態も更新（ランチャー操作用。瞬間判定・リピートの基準更新）
+		g_hostInput.Update(deltaMs);
 		// プラグインはアニメする前提で再描画を回す（DLLの動きを反映）
 		if (g_pluginManager.HasPlugins()) animating = true;
 

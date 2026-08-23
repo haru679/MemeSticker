@@ -12,8 +12,8 @@ namespace {
 
 // ループ：時間経過でコマが進む
 TEST(FrameAt, Loop_Advances) {
-	EXPECT_EQ(FrameAt(0,   kDelays, 1.0, true), 0);
-	EXPECT_EQ(FrameAt(50,  kDelays, 1.0, true), 0);
+	EXPECT_EQ(FrameAt(0, kDelays, 1.0, true), 0);
+	EXPECT_EQ(FrameAt(50, kDelays, 1.0, true), 0);
 	EXPECT_EQ(FrameAt(100, kDelays, 1.0, true), 1);
 	EXPECT_EQ(FrameAt(250, kDelays, 1.0, true), 2);
 }
@@ -27,14 +27,14 @@ TEST(FrameAt, Loop_WrapsAround) {
 
 // 非ループ：総時間を超えたら最終コマで停止
 TEST(FrameAt, NoLoop_StopsAtLast) {
-	EXPECT_EQ(FrameAt(100,  kDelays, 1.0, false), 1);
-	EXPECT_EQ(FrameAt(300,  kDelays, 1.0, false), 2);
+	EXPECT_EQ(FrameAt(100, kDelays, 1.0, false), 1);
+	EXPECT_EQ(FrameAt(300, kDelays, 1.0, false), 2);
 	EXPECT_EQ(FrameAt(9999, kDelays, 1.0, false), 2);
 }
 
 // 速度倍率：2倍速は半分の時間で同じコマに到達
 TEST(FrameAt, Speed_Doubles) {
-	EXPECT_EQ(FrameAt(50,  kDelays, 2.0, true), 1);   // 50*2=100
+	EXPECT_EQ(FrameAt(50, kDelays, 2.0, true), 1);   // 50*2=100
 	EXPECT_EQ(FrameAt(125, kDelays, 2.0, true), 2);   // 125*2=250
 }
 
@@ -52,7 +52,7 @@ TEST(FrameAt, ZeroTotalDelay_ReturnsZero) {
 
 // 速度0以下 → 等速(1.0)扱い
 TEST(FrameAt, NonPositiveSpeed_TreatedAsNormal) {
-	EXPECT_EQ(FrameAt(100, kDelays, 0.0,  true), 1);
+	EXPECT_EQ(FrameAt(100, kDelays, 0.0, true), 1);
 	EXPECT_EQ(FrameAt(100, kDelays, -5.0, true), 1);
 }
 
@@ -72,8 +72,8 @@ TEST(AnimationClip, TotalTime_EvenSplit) {
 // 総時間で1周する。実コマ番号は範囲内（start〜end）
 TEST(AnimationClip, TotalTime_LoopsInOneCycle) {
 	AnimationClip walk = AnimationClip::Make(0, 5, 1000, true);
-	EXPECT_EQ(FrameOfClip(walk, 0),    0);   // 先頭
-	EXPECT_EQ(FrameOfClip(walk, 999),  5);   // ほぼ末尾
+	EXPECT_EQ(FrameOfClip(walk, 0), 0);   // 先頭
+	EXPECT_EQ(FrameOfClip(walk, 999), 5);   // ほぼ末尾
 	EXPECT_EQ(FrameOfClip(walk, 1000), 0);   // 1秒で1周
 }
 
@@ -87,7 +87,7 @@ TEST(AnimationClip, Speed_Multiplier) {
 TEST(AnimationClip, Range_NoLoop_StopsAtEnd) {
 	AnimationClip attack = AnimationClip::Make(2, 5, 500, false);
 	EXPECT_EQ(attack.delays.size(), 4u);
-	EXPECT_EQ(FrameOfClip(attack, 0),    2);
+	EXPECT_EQ(FrameOfClip(attack, 0), 2);
 	EXPECT_EQ(FrameOfClip(attack, 9999), 5);   // 末尾で停止
 }
 
@@ -105,7 +105,7 @@ TEST(AnimationClip, InvalidRange_Empty) {
 namespace {
 	AnimationSet MakeSet() {
 		AnimationSet set;
-		set.Add("idle",   AnimationClip::Make(0, 3, 400, true));   // 0~3, 400ms
+		set.Add("idle", AnimationClip::Make(0, 3, 400, true));   // 0~3, 400ms
 		set.Add("attack", AnimationClip::Make(4, 7, 400, false));  // 4~7, 非ループ
 		return set;
 	}
