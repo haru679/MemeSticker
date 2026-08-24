@@ -399,7 +399,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 					}
 					// フォント表示：日本語＋英数を描く（白）。/utf-8 でUTF-8になる。
 					if (dc->DrawText) {
-						dc->DrawText(dc->impl, "こんにちは Hello 123", 10, 140);
+						dc->DrawText(dc->impl, "おはよう World 123", 10, 140);
 					}
 				});
 		} else {
@@ -411,9 +411,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// exe 隣の assets\test.wav をロードしてループ再生。音が出れば基盤OK。
 	// ※ ホストの音は exe 基準（DLLの音はDLLフォルダ基準、画像と同じ規則）。
 	{
-		int bgm = g_audio.LoadFromFileW(dir + L"\\assets\\test.wav");
-		if (bgm != kInvalidSound) {
-			g_audio.PlayBGM(bgm);
+		int se = g_audio.LoadFromFileW(dir + L"\\assets\\test.wav");
+		if (se != kInvalidSound) {
+			g_audio.PlaySE(se);
 		} else {
 			OutputDebugStringW(L"[MemeSticker] test.wav NOT found\n");
 		}

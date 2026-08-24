@@ -1,0 +1,38 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="..\host\stb_image.cpp" />
+    <ClCompile Include="pch.cpp" />
+    <ClCompile Include="..\host\AssetManager.cpp" />
+    <ClCompile Include="..\host\ImageDecoder.cpp" />
+    <ClCompile Include="..\host\SurfaceManager.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="anim_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="asset_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="input_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="sprite_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="test.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="pch.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="packages.config" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="tests">
+      <UniqueIdentifier>{d21e021b-bc98-4c66-bcd0-ec075b96c0ca}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>
