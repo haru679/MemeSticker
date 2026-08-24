@@ -39,12 +39,14 @@ void PluginManager::ApiDestroySurface(void* host, int surfaceId)
 void PluginManager::ApiMoveSurface(void* host, int surfaceId, Placement placement)
 {
     Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->surfaces) return;
     ld->surfaces->SetPlacement(surfaceId, placement);
 }
 
 void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
 {
     Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->surfaces) return;
     ld->surfaces->SetDraggable(surfaceId, draggable != 0);
 }
 
