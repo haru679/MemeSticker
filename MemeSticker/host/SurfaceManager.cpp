@@ -1,6 +1,8 @@
 #include "SurfaceManager.h"
 #include "PlacementResolve.h"
 #include <algorithm>
+// ※Renderer への依存は撤去。描画(Draw)は RenderManager.cpp へ移設した。
+//   台帳はもう GPU を知らない ＝ GPU無しで丸ごとテストできる。
 
 //------------------------------------------------------------
 int SurfaceManager::Create(const Placement& p, float r, float g, float b, float a)
@@ -15,7 +17,7 @@ int SurfaceManager::Create(const Placement& p, float r, float g, float b, float 
 
 //------------------------------------------------------------
 int SurfaceManager::CreateImage(const Placement& p, int textureIndex,
-	int frameCount, const std::vector<int>& delays, bool loop)
+                                int frameCount, const std::vector<int>& delays, bool loop)
 {
 	// 所有者なし＝基盤自身のサーフェス（DLLアンロードで消えない）
 	Surface s;
@@ -60,7 +62,7 @@ bool SurfaceManager::AdvanceAnimations(double deltaMs)
 {
 	bool anyAnimating = false;
 	for (Surface& s : m_surfaces) {
-		if (s.frameCount > 1) {     // アニメサーフェスだけ進める
+		if (s.frameCount > 1) {           // アニメサーフェスだけ進める
 			s.elapsedMs += deltaMs;
 			anyAnimating = true;
 		}
@@ -164,18 +166,15 @@ bool SurfaceManager::HitTest(int x, int y) const
 // （見た目の透明とキーフォーカスは別。普通のウィンドウの「触ったらアクティブ」に相当）。
 void SurfaceManager::UpdateFocus(int x, int y)
 {
-	for (int i = (int)m_surfaces.size() - 1; i >= 0; --i) {
-		const Surface& s = m_surfaces[i];
-		if (!s.visible) continue;
-		RECT abs = resolveToAbsolute(s.placement, m_monitorRect);
-		POINT pt = { x, y };
-		if (PtInRect(&abs, pt)) {
-			m_focusedPluginId = s.pluginId;   // 持ち主のID（基盤サーフェスは基盤ID）
-			return;
-		}
+	// クリック判定と同じ経路で「実際にクリックを拾うサーフェス」を探す。
+	// 矩形だけでなく OnHitTest（透明部分の素通し）も見るので、全画面透過の
+	// クリック無視部分ではフォーカスを取らず、下のサーフェス／無しに正しく落ちる。
+	int idx = FindTopmostAt(x, y);
+	if (idx >= 0) {
+		m_focusedPluginId = m_surfaces[idx].pluginId;   // 拾ったサーフェスの持ち主
+	} else {
+		m_focusedPluginId = MEMESTICKER_NO_FOCUS;       // どこも拾わない＝抜ける
 	}
-	// どのサーフェスにも当たらなければフォーカスを外す（抜ける）
-	m_focusedPluginId = MEMESTICKER_NO_FOCUS;
 }
 
 //------------------------------------------------------------
@@ -206,14 +205,14 @@ void SurfaceManager::UpdateDrag(int x, int y)
 	if (m_dragIndex < 0) return;
 	Surface& s = m_surfaces[m_dragIndex];
 
-	// 新しい絶対位置（左上＝カーソル−掴み、大きさはplacement由来）
+	// 新しい絶対位置（左上＝カーソル−掴み、大きさは placement 由来）
 	RECT newAbs;
 	newAbs.left = x - m_dragGrab.x;
 	newAbs.top = y - m_dragGrab.y;
 	newAbs.right = newAbs.left + s.placement.w;
 	newAbs.bottom = newAbs.top + s.placement.h;
 
-	// 絶対→placementへ戻す。アンカーは維持、offset だけ更新
+	// 絶対 → placement へ戻す。アンカーは維持、offset だけ更新
 	s.placement = placementFromAbsolute(newAbs, s.placement.anchor, m_monitorRect);
 }
 
@@ -222,3 +221,4 @@ void SurfaceManager::EndDrag()
 {
 	m_dragIndex = -1;
 }
+// ※Draw は RenderManager.cpp へ移設した。
