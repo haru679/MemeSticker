@@ -34,6 +34,7 @@
     <ClInclude Include="AssetManager.h" />
     <ClInclude Include="FontManager.h" />
     <ClInclude Include="ImageDecoder.h" />
+    <ClInclude Include="Json.h" />
     <ClInclude Include="PlacementResolve.h" />
     <ClInclude Include="PluginManager.h" />
     <ClInclude Include="Renderer.h" />

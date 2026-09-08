@@ -23,6 +23,9 @@
     <ClCompile Include="test.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="json_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
