@@ -19,28 +19,31 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="AssetManager.cpp" />
-    <ClCompile Include="AudioManager.cpp" />
-    <ClCompile Include="FontManager.cpp" />
-    <ClCompile Include="ImageDecoder.cpp" />
-    <ClCompile Include="main.cpp" />
-    <ClCompile Include="PluginManager.cpp" />
-    <ClCompile Include="Renderer.cpp" />
-    <ClCompile Include="RenderManager.cpp" />
-    <ClCompile Include="stb_image.cpp" />
-    <ClCompile Include="SurfaceManager.cpp" />
+    <ClCompile Include="Asset\AssetManager.cpp" />
+    <ClCompile Include="Asset\AudioManager.cpp" />
+    <ClCompile Include="Asset\FontManager.cpp" />
+    <ClCompile Include="Asset\ImageDecoder.cpp" />
+    <ClCompile Include="Core\main.cpp" />
+    <ClCompile Include="Core\Renderer.cpp" />
+    <ClCompile Include="Core\RenderManager.cpp" />
+    <ClCompile Include="External\stb_image.cpp" />
+    <ClCompile Include="Plugin\PluginManager.cpp" />
+    <ClCompile Include="Surface\SurfaceManager.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="AssetManager.h" />
-    <ClInclude Include="FontManager.h" />
-    <ClInclude Include="ImageDecoder.h" />
-    <ClInclude Include="Json.h" />
-    <ClInclude Include="PlacementResolve.h" />
-    <ClInclude Include="PluginManager.h" />
-    <ClInclude Include="Renderer.h" />
-    <ClInclude Include="RenderManager.h" />
-    <ClInclude Include="SpriteSheet.h" />
-    <ClInclude Include="stb_image.h" />
+    <ClInclude Include="Asset\AssetManager.h" />
+    <ClInclude Include="Asset\AudioDecoder.h" />
+    <ClInclude Include="Asset\AudioManager.h" />
+    <ClInclude Include="Asset\FontManager.h" />
+    <ClInclude Include="Asset\ImageDecoder.h" />
+    <ClInclude Include="Asset\SpriteSheet.h" />
+    <ClInclude Include="Core\PlacementResolve.h" />
+    <ClInclude Include="Core\Renderer.h" />
+    <ClInclude Include="Core\RenderManager.h" />
+    <ClInclude Include="External\stb_image.h" />
+    <ClInclude Include="Json\Json.h" />
+    <ClInclude Include="Plugin\PluginManager.h" />
+    <ClInclude Include="Surface\SurfaceManager.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
@@ -113,7 +116,7 @@
       <PreprocessorDefinitions>WIN32;_DEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -133,7 +136,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -152,7 +155,7 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -171,7 +174,7 @@
       <PreprocessorDefinitions>NDEBUG;_WINDOWS;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>

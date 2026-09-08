@@ -13,69 +13,99 @@
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
     </Filter>
+    <Filter Include="Core">
+      <UniqueIdentifier>{c0fe0615-27eb-42a3-b440-d42feb22ba1d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Surface">
+      <UniqueIdentifier>{c7ad8667-63b3-46c1-a2d9-2c0cf37ca847}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Plugin">
+      <UniqueIdentifier>{d8fb8cf0-9e36-4c4d-a4f5-8d0586032d81}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Asset">
+      <UniqueIdentifier>{673ab0fa-5bc7-45c3-9a0f-83098ba6f870}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Json">
+      <UniqueIdentifier>{6ecdbe6d-db0a-4507-90e2-12e30b5dc435}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Ui">
+      <UniqueIdentifier>{9a9e0b80-9e2e-43f1-9d95-b9f63169ec82}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="External">
+      <UniqueIdentifier>{390d4434-f7e1-412b-a236-c4a444b2e3c6}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="stb_image.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="Asset\AssetManager.cpp">
+      <Filter>Asset</Filter>
     </ClCompile>
-    <ClCompile Include="main.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="Asset\AudioManager.cpp">
+      <Filter>Asset</Filter>
     </ClCompile>
-    <ClCompile Include="Renderer.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="Asset\FontManager.cpp">
+      <Filter>Asset</Filter>
     </ClCompile>
-    <ClCompile Include="RenderManager.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="Asset\ImageDecoder.cpp">
+      <Filter>Asset</Filter>
     </ClCompile>
-    <ClCompile Include="AssetManager.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="Core\main.cpp">
+      <Filter>Core</Filter>
     </ClCompile>
-    <ClCompile Include="AudioManager.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="Core\Renderer.cpp">
+      <Filter>Core</Filter>
     </ClCompile>
-    <ClCompile Include="FontManager.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="Core\RenderManager.cpp">
+      <Filter>Core</Filter>
     </ClCompile>
-    <ClCompile Include="ImageDecoder.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="External\stb_image.cpp">
+      <Filter>External</Filter>
     </ClCompile>
-    <ClCompile Include="PluginManager.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="Plugin\PluginManager.cpp">
+      <Filter>Plugin</Filter>
     </ClCompile>
-    <ClCompile Include="SurfaceManager.cpp">
-      <Filter>ソース ファイル</Filter>
+    <ClCompile Include="Surface\SurfaceManager.cpp">
+      <Filter>Surface</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="stb_image.h">
-      <Filter>ヘッダー ファイル</Filter>
+    <ClInclude Include="Asset\AssetManager.h">
+      <Filter>Asset</Filter>
     </ClInclude>
-    <ClInclude Include="PlacementResolve.h">
-      <Filter>ヘッダー ファイル</Filter>
+    <ClInclude Include="Asset\AudioDecoder.h">
+      <Filter>Asset</Filter>
     </ClInclude>
-    <ClInclude Include="Renderer.h">
-      <Filter>ヘッダー ファイル</Filter>
+    <ClInclude Include="Asset\AudioManager.h">
+      <Filter>Asset</Filter>
     </ClInclude>
-    <ClInclude Include="RenderManager.h">
-      <Filter>ヘッダー ファイル</Filter>
+    <ClInclude Include="Asset\FontManager.h">
+      <Filter>Asset</Filter>
     </ClInclude>
-    <ClInclude Include="AssetManager.h">
-      <Filter>ヘッダー ファイル</Filter>
+    <ClInclude Include="Asset\ImageDecoder.h">
+      <Filter>Asset</Filter>
     </ClInclude>
-    <ClInclude Include="FontManager.h">
-      <Filter>ヘッダー ファイル</Filter>
+    <ClInclude Include="Asset\SpriteSheet.h">
+      <Filter>Asset</Filter>
     </ClInclude>
-    <ClInclude Include="ImageDecoder.h">
-      <Filter>ヘッダー ファイル</Filter>
+    <ClInclude Include="Core\PlacementResolve.h">
+      <Filter>Core</Filter>
     </ClInclude>
-    <ClInclude Include="SpriteSheet.h">
-      <Filter>ヘッダー ファイル</Filter>
+    <ClInclude Include="Core\Renderer.h">
+      <Filter>Core</Filter>
     </ClInclude>
-    <ClInclude Include="PluginManager.h">
-      <Filter>ヘッダー ファイル</Filter>
+    <ClInclude Include="Core\RenderManager.h">
+      <Filter>Core</Filter>
     </ClInclude>
-    <ClInclude Include="Json.h">
-      <Filter>ヘッダー ファイル</Filter>
+    <ClInclude Include="External\stb_image.h">
+      <Filter>External</Filter>
+    </ClInclude>
+    <ClInclude Include="Json\Json.h">
+      <Filter>Json</Filter>
+    </ClInclude>
+    <ClInclude Include="Plugin\PluginManager.h">
+      <Filter>Plugin</Filter>
+    </ClInclude>
+    <ClInclude Include="Surface\SurfaceManager.h">
+      <Filter>Surface</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>
