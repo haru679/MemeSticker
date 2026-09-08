@@ -40,7 +40,6 @@
     <ClInclude Include="RenderManager.h" />
     <ClInclude Include="SpriteSheet.h" />
     <ClInclude Include="stb_image.h" />
-    <ClInclude Include="SurfaceManager.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

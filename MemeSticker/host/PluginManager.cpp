@@ -43,6 +43,13 @@ void PluginManager::ApiMoveSurface(void* host, int surfaceId, Placement placemen
     ld->surfaces->SetPlacement(surfaceId, placement);
 }
 
+int PluginManager::ApiGetSurfaceRect(void* host, int surfaceId, Placement* out)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->surfaces || !out) return 0;
+    return ld->surfaces->GetPlacement(surfaceId, *out) ? 1 : 0;
+}
+
 void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
 {
     Loaded* ld = (Loaded*)host;
@@ -128,6 +135,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.host = ld;
     ld->api.CreateSurface = &PluginManager::ApiCreateSurface;
     ld->api.MoveSurface = &PluginManager::ApiMoveSurface;
+    ld->api.GetSurfaceRect = &PluginManager::ApiGetSurfaceRect;
     ld->api.SetDraggable = &PluginManager::ApiSetDraggable;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;

@@ -59,6 +59,12 @@ extern "C" {
         // 判定（掴める範囲）もこの矩形に追従する＝描画とクリック判定が一致する。
         void (*MoveSurface)(void* host, int surfaceId, Placement placement);
 
+        // 現在の位置・サイズを取得する。位置の真実はホストの台帳が持つので、
+        // DLLは自分で座標を覚えず、動かす前にこれで今の値を取る。
+        // （基盤のドラッグで動かされていても正しい位置が返る＝二重管理を避ける）
+        // 戻り値：1=取得成功 / 0=失敗（無効IDなど。out は変更されない）
+        int  (*GetSurfaceRect)(void* host, int surfaceId, Placement* out);
+
         // 「基盤のマウスで動かせるか」を切り替える（default true）。
         // 全面透過でDLL内座標を持つゲーム等は false にして、基盤に動かされないようにする。
         // CreateSurface の直後に呼ぶか、後から切り替えてもよい。

@@ -160,3 +160,43 @@ TEST(SubSurfacePlacement, BottomRightFollowsResize) {
     EXPECT_EQ(rs.left, 340); EXPECT_EQ(rs.top, 240);   // 小さい時
     EXPECT_EQ(rb.left, 440); EXPECT_EQ(rb.top, 340);   // 大きくなっても右下に貼り付く
 }
+
+// --- GetPlacement（位置の読み戻し）------------------------------------
+// 位置の真実は台帳が持つ。DLLはこれで現在値を取ってから動かす（二重管理の解消）。
+
+TEST(SurfaceBoundary, GetPlacement_ReturnsCurrentValue) {
+    SurfaceManager m = MakeManager();
+    int id = m.Create(Placement{ Anchor::TopLeft, 10, 20, 100, 50 }, 1, 1, 1, 1);
+    Placement got{};
+    EXPECT_TRUE(m.GetPlacement(id, got));
+    EXPECT_EQ(got.offX, 10);
+    EXPECT_EQ(got.offY, 20);
+    EXPECT_EQ(got.w, 100);
+    EXPECT_EQ(got.h, 50);
+}
+
+// SetPlacement で動かした後は、必ず新しい値が返ること
+// （基盤のドラッグで動かされた状況に相当する）
+TEST(SurfaceBoundary, GetPlacement_ReflectsAfterSet) {
+    SurfaceManager m = MakeManager();
+    int id = m.Create(Placement{ Anchor::TopLeft, 0, 0, 32, 32 }, 1, 1, 1, 1);
+    m.SetPlacement(id, Placement{ Anchor::TopLeft, 300, 400, 32, 32 });
+    Placement got{};
+    ASSERT_TRUE(m.GetPlacement(id, got));
+    EXPECT_EQ(got.offX, 300);
+    EXPECT_EQ(got.offY, 400);
+}
+
+TEST(SurfaceBoundary, GetPlacement_InvalidId_ReturnsFalse) {
+    SurfaceManager m = MakeManager();
+    m.Create(Placement{ Anchor::TopLeft, 5, 5, 10, 10 }, 1, 1, 1, 1);
+    Placement got{ Anchor::TopLeft, -1, -1, -1, -1 };
+    EXPECT_FALSE(m.GetPlacement(99999, got));
+    EXPECT_EQ(got.offX, -1);   // 失敗時は out を触らない
+}
+
+TEST(SurfaceBoundary, GetPlacement_OnEmpty_ReturnsFalse) {
+    SurfaceManager m = MakeManager();
+    Placement got{};
+    EXPECT_FALSE(m.GetPlacement(1, got));
+}

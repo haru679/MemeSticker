@@ -120,6 +120,14 @@ void SurfaceManager::SetPlacement(int id, Placement placement)
 	}
 }
 
+bool SurfaceManager::GetPlacement(int id, Placement& out) const
+{
+	for (const Surface& s : m_surfaces) {
+		if (s.id == id) { out = s.placement; return true; }
+	}
+	return false;   // 無効ID：out は触らない（呼び側の初期値が残る）
+}
+
 void SurfaceManager::SetDraggable(int id, bool draggable)
 {
 	for (Surface& s : m_surfaces) {

@@ -51,6 +51,7 @@ private:
     // 窓口の実体（C関数）。host トークンから Loaded を復元する。
     static int  ApiCreateSurface(void* host, int pluginSurfaceId, Placement placement);
     static void ApiMoveSurface(void* host, int surfaceId, Placement placement);
+    static int  ApiGetSurfaceRect(void* host, int surfaceId, Placement* out);
     static void ApiSetDraggable(void* host, int surfaceId, int draggable);
     static void ApiDestroySurface(void* host, int surfaceId);
     static int  ApiLoadImage(void* host, const char* utf8Path);

@@ -90,7 +90,7 @@ public:
 	// textureIndex は Renderer が発行した番号（1始まり）。
 	// frameCount>1 なら GIF アニメ。delays は各コマ遅延(ms)。
 	int  CreateImage(const Placement& p, int textureIndex,
-		int frameCount = 1, const std::vector<int>& delays = {}, bool loop = true);
+	                 int frameCount = 1, const std::vector<int>& delays = {}, bool loop = true);
 
 	// clip（範囲・速度・ループ）で再生する画像サーフェスを作る（範囲再生の単体テスト用）。
 	// frameCount はテクスチャ配列の総コマ数（AdvanceAnimations判定用）。
@@ -130,16 +130,21 @@ public:
 
 	// オーナー指定でサーフェスを作る（プラグイン版の実体はこれを使う）
 	int  CreateOwned(const Placement& p, const IPlugin* plugin, int pluginSurfaceId, const void* owner, int pluginId);
-
+	
 	// 指定オーナーのサーフェスを全削除（プラグインのアンロード時に使う）
 	void DestroyByOwner(const void* owner);
-
+	
 	// 単一サーフェスをIDで削除
 	void Destroy(int id);
 
 	// ID指定で位置・大きさを更新する（DLLがプログラムで動かす：AI・キー移動等）。
 	// 描画もクリック判定もこの placement を見るので、掴める範囲がキャラに追従する。
 	void SetPlacement(int id, Placement placement);
+
+	// ID指定で現在の位置・サイズを取得する。位置の真実は台帳が持つので、
+	// DLLが自分で座標を覚えず、動かす前にここへ問い合わせる（二重管理を避ける）。
+	// 見つからなければ false（out は変更しない）。
+	bool GetPlacement(int id, Placement& out) const;
 
 	// ID指定で「基盤のマウスで動かせるか」を切り替える（全面透過ゲーム等で false に）。
 	void SetDraggable(int id, bool draggable);
@@ -160,7 +165,7 @@ public:
 	// 台帳は描画の実体を持たない。RenderManager がこれらを使って描く。
 	// const で返すので描画側から台帳を書き換えることはできない。
 	const std::vector<Surface>& Surfaces()   const { return m_surfaces; }
-	const RECT& MonitorRect() const { return m_monitorRect; }
+	const RECT&                 MonitorRect() const { return m_monitorRect; }
 
 private:
 	int FindTopmostAt(int x, int y) const;   // 手前から探す。見つからなければ-1
