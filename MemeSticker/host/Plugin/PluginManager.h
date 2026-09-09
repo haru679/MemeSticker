@@ -44,7 +44,15 @@ public:
     std::string DisplayNameOf(int pluginId) const;
 
     // ロード済みの一覧をIDの昇順で返す（ランチャーの表示用）。
-    struct PluginInfo { int pluginId; std::string name; std::string displayName; std::string description; };
+    // 一覧表示用。識別は name、それ以外は人に見せる情報。
+    struct PluginInfo {
+        int pluginId;
+        std::string name;          // ユニークID（識別に使う唯一の項目）
+        std::string displayName;   // 一覧に出す名前
+        std::string author;        // 詳細に出す作者
+        std::string version;       // 詳細に出すバージョン
+        std::string description;   // 詳細に出す説明
+    };
     std::vector<PluginInfo> ListPlugins() const;
 
     // 全プラグインをロードの逆順でアンロード（所有サーフェス破棄→OnShutdown→FreeLibrary）。
@@ -66,7 +74,9 @@ private:
 
         // plugin.json 由来（作者が決める不変の情報）
         std::string name;          // ユニークID。config のファイル名・参照キーになる
-        std::string displayName;   // 表示名（ランチャー等に出す）
+        std::string displayName;   // 表示名（ランチャー一覧に出す）
+        std::string author;         // 作者（表示のみ。識別には使わない）
+        std::string version;        // バージョン（文字列。比較はしない＝表示のみ）
         std::string description;   // 説明
         bool autoStart = true;     // 起動時に自動で開始するか（defaults）
     };

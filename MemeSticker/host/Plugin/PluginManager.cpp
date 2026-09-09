@@ -109,6 +109,17 @@ void PluginManager::ApiPlaySE(void* host, int soundHandle)
     if (ld->audio) ld->audio->PlaySE(soundHandle);
 }
 
+// ワイド文字列を UTF-8 に変換する（ファイル名を name の代替にする時などに使う）。
+// 直接 assign すると wchar_t→char のナロー変換になるため、正しく変換する。
+static std::string ToUtf8(const std::wstring& w)
+{
+    if (w.empty()) return std::string();
+    int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string out((size_t)len, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &out[0], len, nullptr, nullptr);
+    return out;
+}
+
 // このDLLの隣にある plugin.json を読む。
 // 「plugin.json があるDLLだけをプラグインとして扱う」という判定に使う。
 // 依存ライブラリDLLを同梱しても誤ってロードしない、という区分のため。
@@ -149,6 +160,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     // plugin.json のメタ情報を取り込む。name が無ければDLLのファイル名で代用する。
     ld->name        = meta.GetString("name");
     ld->displayName = meta.GetString("displayName");
+    ld->author      = meta.GetString("author");
+    ld->version     = meta.GetString("version");
     ld->description = meta.GetString("description");
     ld->autoStart   = meta.GetBool("defaults.autoStart", true);
     if (ld->name.empty()) {
@@ -156,7 +169,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         std::wstring file = (slash != std::wstring::npos) ? path.substr(slash + 1) : path;
         size_t dot = file.find_last_of(L'.');
         if (dot != std::wstring::npos) file = file.substr(0, dot);
-        ld->name.assign(file.begin(), file.end());   // 半角想定の代替名
+        ld->name = ToUtf8(file);                     // name 未記載時はファイル名で代用
     }
     if (ld->displayName.empty()) ld->displayName = ld->name;
 
@@ -265,7 +278,8 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins() const
     std::vector<PluginInfo> out;
     out.reserve(m_plugins.size());
     for (const Loaded* ld : m_plugins)
-        out.push_back(PluginInfo{ ld->pluginId, ld->name, ld->displayName, ld->description });
+        out.push_back(PluginInfo{ ld->pluginId, ld->name, ld->displayName,
+            ld->author, ld->version, ld->description });
     return out;
 }
 
@@ -327,7 +341,7 @@ void PluginManager::ScanFolderRecursive(const std::wstring& dir,
                     std::wstring file = fd.cFileName;
                     size_t d = file.find_last_of(L'.');
                     if (d != std::wstring::npos) file = file.substr(0, d);
-                    name.assign(file.begin(), file.end());
+                    name = ToUtf8(file);
                 }
                 out.push_back({ name, full });
             }
