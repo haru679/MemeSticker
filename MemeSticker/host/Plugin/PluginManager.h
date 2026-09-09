@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <vector>
 #include <string>
+#include <utility>
 #include "Plugin.h"
 
 class SurfaceManager;
@@ -29,6 +30,14 @@ public:
 
     // ロード済みプラグインが1つでもあるか（アニメ継続の再描画判定用）。
     bool HasPlugins() const { return !m_plugins.empty(); }
+
+    // plugins フォルダを再走査し、増減したDLLだけを反映する（ホットリロード）。
+    // ・消えたDLL … 安全に停止して FreeLibrary（認識から外す）
+    // ・増えたDLL … ロードして認識に追加（autoStart なら OnInit まで）
+    // ・変化なし   … 触らない（動作中のプラグインを中断させない）
+    // 同一判定は plugin.json の name。パスやフォルダ名を変えても同じ扱いになる。
+    void Reload(const std::wstring& pluginDir, SurfaceManager& surfaces,
+                AssetManager& assets, AudioManager& audio);
 
     // pluginId から表示名を引く（見つからなければ空文字）。
     // 基盤の名前は呼ぶ側が持つ（ここはDLLの分だけを答える）。
@@ -81,5 +90,21 @@ private:
     // 1個ロード
     void LoadOne(const std::wstring& path, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio);
 
+    // フォルダを走査して「plugin.json を持つDLL」を列挙するだけ（ロードはしない）。
+    // 戻り値の pair は { name, dllパス }。ホットリロードの差分検出に使う。
+    static void ScanFolderRecursive(const std::wstring& dir,
+        std::vector<std::pair<std::string, std::wstring>>& out);
+
+    // 1個を安全に片付ける（サーフェス破棄 → フォーカス解除 → OnShutdown → FreeLibrary）。
+    // 消えた関数を呼ばせないため、この順序は崩さない。
+    void UnloadOne(Loaded* ld);
+
+    // name が既にロード済みか
+    bool IsLoadedName(const std::string& name) const;
+
     std::vector<Loaded*> m_plugins;   // ポインタ保持＝アドレス安定（トークンに使うため）
+
+    // 次に配るID。単調増加のみで、アンロードしても詰め直さない
+    // （フォーカス等が実行中のIDを参照するため、途中で番号が動くと壊れる）。
+    int m_nextPluginId = MEMESTICKER_FIRST_DLL_ID;
 };

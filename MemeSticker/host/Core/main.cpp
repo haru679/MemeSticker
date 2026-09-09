@@ -33,11 +33,13 @@ namespace {
 	const int      kHotkeyQuitId = 1;   // Ctrl+Alt+Q で終了
 	const int      kHotkeyToggleId = 2;   // Ctrl+Alt+S で表示/非表示トグル
 	const int      kHotkeyInteractId = 3;   // Ctrl+Alt+D で 対話/鑑賞（フックON/OFF）トグル
+	const int      kHotkeyReloadId = 4;   // Ctrl+Alt+R で plugins フォルダの再読み込み
 
 	Renderer       g_renderer;
 	SurfaceManager g_surfaces;
 	RenderManager  g_renderManager;   // 描画の実体（台帳から分離）
 	PluginManager  g_pluginManager;
+	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
 	// 画像台帳（常駐）。GPUアップロードは g_renderer に注入。
 	// DLLもホストもこの1つを共有する（同じ画像は二重ロードされない）。
 	AssetManager   g_assets([](const DecodedImage& img) -> int {
@@ -229,6 +231,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 			g_hookActive = !g_hookActive;           // 対話⇄鑑賞をトグル
 			SetHook(g_hookActive, GetModuleHandleW(nullptr));
 			break;
+
+		case kHotkeyReloadId:                       // Ctrl+Alt+R
+			// plugins フォルダを再走査し、増減したDLLだけを反映する。
+			// 動作中のプラグインは触らないので、遊んでいる最中でも押せる。
+			g_pluginManager.Reload(g_pluginDir, g_surfaces, g_assets, g_audio);
+			g_needsRedraw = true;
+			break;
 		}
 		return 0;
 
@@ -334,8 +343,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			OutputDebugStringW(L"[MemeSticker] font init 失敗（ttfのパス/名前を確認）\n");
 		}
 	}
-	std::wstring pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
-	g_pluginManager.LoadAll(pluginDir, g_surfaces, g_assets, g_audio);
+	g_pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
+	g_pluginManager.LoadAll(g_pluginDir, g_surfaces, g_assets, g_audio);
 
 	// 出力ウィンドウにサーフェス枚数を表示（デバッグ用）
 	wchar_t buf[64];
@@ -354,6 +363,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	RegisterHotKey(hWnd, kHotkeyQuitId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Q');
 	RegisterHotKey(hWnd, kHotkeyToggleId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
 	RegisterHotKey(hWnd, kHotkeyInteractId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D');
+	RegisterHotKey(hWnd, kHotkeyReloadId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'R');
 
 	// === 画像をサーフェスとして台帳に登録（基盤のGIF/静止画表示デモ）===
 	// exe 隣の assets\test.png を常駐 g_assets でロード（DLLと共有・二重ロード防止）。

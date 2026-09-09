@@ -144,7 +144,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->assets = &assets;
     ld->audio = &audio;
     // 識別IDを読込順で採番（基盤=1 の次、2から連番）。永続的な指定には name を使う。
-    ld->pluginId = MEMESTICKER_FIRST_DLL_ID + (int)m_plugins.size();
+    ld->pluginId = m_nextPluginId++;
 
     // plugin.json のメタ情報を取り込む。name が無ければDLLのファイル名で代用する。
     ld->name        = meta.GetString("name");
@@ -159,6 +159,13 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         ld->name.assign(file.begin(), file.end());   // 半角想定の代替名
     }
     if (ld->displayName.empty()) ld->displayName = ld->name;
+
+    // 同じ name が既にいるなら弾く（後から来た方を採用しない）。
+    // name は永続的な識別子なので、重複は作者側の設定ミスとして扱う。
+    if (IsLoadedName(ld->name)) {
+        OutputDebugStringW((L"[MemeSticker] duplicate plugin name: " + path + L"\n").c_str());
+        FreeLibrary(dll); delete ld; return;
+    }
     // DLLのフォルダを記録（素材の相対パスはこのフォルダ基準で解決する）
     {
         size_t slash = path.find_last_of(L"\\/");
@@ -262,18 +269,97 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins() const
     return out;
 }
 
+// 1個を安全に片付ける。順序を崩すと「消えた関数を呼ぶ」事故が起きる。
+void PluginManager::UnloadOne(Loaded* ld)
+{
+    if (!ld) return;
+    // 1) このプラグイン所有のサーフェスを先に全削除（描画・判定の呼び出しを止める）
+    if (ld->surfaces) {
+        ld->surfaces->DestroyByOwner(ld);
+        // 2) フォーカスが自分なら外す（消えたDLLへキーを配らない）
+        if (ld->surfaces->FocusedPluginId() == ld->pluginId)
+            ld->surfaces->ClearFocus();
+    }
+    // 3) OnShutdown（まだDLLは生きているので呼べる）
+    if (ld->plugin.OnShutdown) ld->plugin.OnShutdown(ld->plugin.self);
+    // 4) DLL 解放
+    if (ld->dll) FreeLibrary(ld->dll);
+    delete ld;
+}
+
 void PluginManager::UnloadAll()
 {
     // ロードの逆順で片付ける
-    for (auto it = m_plugins.rbegin(); it != m_plugins.rend(); ++it) {
-        Loaded* ld = *it;
-        // 1) このプラグイン所有のサーフェスを先に全削除（消えた関数を呼ばせない）
-        ld->surfaces->DestroyByOwner(ld);
-        // 2) OnShutdown
-        if (ld->plugin.OnShutdown) ld->plugin.OnShutdown(ld->plugin.self);
-        // 3) DLL 解放
-        if (ld->dll) FreeLibrary(ld->dll);
-        delete ld;
-    }
+    for (auto it = m_plugins.rbegin(); it != m_plugins.rend(); ++it) UnloadOne(*it);
     m_plugins.clear();
+}
+
+bool PluginManager::IsLoadedName(const std::string& name) const
+{
+    for (const Loaded* ld : m_plugins)
+        if (ld->name == name) return true;
+    return false;
+}
+
+// フォルダを走査して「plugin.json を持つDLL」を列挙する（ロードはしない）。
+void PluginManager::ScanFolderRecursive(const std::wstring& dir,
+    std::vector<std::pair<std::string, std::wstring>>& out)
+{
+    std::wstring pattern = dir + L"\\*";
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+        std::wstring full = dir + L"\\" + fd.cFileName;
+
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            ScanFolderRecursive(full, out);
+        }
+        else {
+            const wchar_t* dot = wcsrchr(fd.cFileName, L'.');
+            if (dot && _wcsicmp(dot, L".dll") == 0) {
+                Json meta;
+                if (!ReadPluginJson(full, meta)) continue;   // plugin.json 無し＝対象外
+                std::string name = meta.GetString("name");
+                if (name.empty()) {                          // 無ければファイル名で代用
+                    std::wstring file = fd.cFileName;
+                    size_t d = file.find_last_of(L'.');
+                    if (d != std::wstring::npos) file = file.substr(0, d);
+                    name.assign(file.begin(), file.end());
+                }
+                out.push_back({ name, full });
+            }
+        }
+    } while (FindNextFileW(h, &fd));
+
+    FindClose(h);
+}
+
+// 再走査して増減分だけを反映する。既にロード済みのものには触らない。
+void PluginManager::Reload(const std::wstring& pluginDir, SurfaceManager& surfaces,
+    AssetManager& assets, AudioManager& audio)
+{
+    // 今フォルダにあるもの（name → パス）
+    std::vector<std::pair<std::string, std::wstring>> found;
+    ScanFolderRecursive(pluginDir, found);
+
+    // 1) フォルダから消えたものを外す
+    for (size_t i = 0; i < m_plugins.size(); ) {
+        Loaded* ld = m_plugins[i];
+        bool stillThere = false;
+        for (const auto& f : found)
+            if (f.first == ld->name) { stillThere = true; break; }
+
+        if (stillThere) { ++i; continue; }
+        UnloadOne(ld);
+        m_plugins.erase(m_plugins.begin() + i);   // 詰めるのは配列だけ。IDは振り直さない
+    }
+
+    // 2) 新しく増えたものを読む
+    for (const auto& f : found) {
+        if (IsLoadedName(f.first)) continue;      // 既にいる＝触らない
+        LoadOne(f.second, surfaces, assets, audio);
+    }
 }
