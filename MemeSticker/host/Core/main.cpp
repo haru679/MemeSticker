@@ -42,24 +42,19 @@ namespace {
 	// DLLもホストもこの1つを共有する（同じ画像は二重ロードされない）。
 	AssetManager   g_assets([](const DecodedImage& img) -> int {
 		return g_renderer.CreateTextureArray(img.pixels.data(), img.width, img.height, img.frameCount);
-		});
+	});
 	AudioManager   g_audio;                  // 音の管理・再生（ホストもDLLも使う）
 	FontManager    g_font;                   // 文字描画（DirectWrite、ホストもDLLも使う）
 	bool           g_needsRedraw = true;    // ダーティフラグ（変化があった時だけ描画）
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 
-	// フォーカス中プラグインID → 表示名。
-	// ※ 本来IDはロード順で変わるので暫定。提出時点でロードするDLLは固定なので
-	// 手動で対応づけている。将来JSONでDLLごとに名前を持たせて置き換える。
-	const char* PluginNameOf(int id) {
-		switch (id) {
-		case 1:  return "Host";
-		case 2:  return "HelloSurface";
-		case 3:  return "HelloSurface2";
-		case 4:  return "SkeletonPlugin";
-		case 5:  return "WordShot";
-		default: return "(none)";
-		}
+	// フォーカス中プラグインの表示名。DLLの名前は plugin.json 由来なので
+	// PluginManager に問い合わせる（ロード順に依存しない）。
+	std::string PluginNameOf(int id) {
+		if (id == MEMESTICKER_NO_FOCUS)      return "(none)";
+		if (id == MEMESTICKER_HOST_PLUGINID) return "Host";
+		std::string n = g_pluginManager.DisplayNameOf(id);
+		return n.empty() ? "(unknown)" : n;
 	}
 
 	// ホスト側のアニメ確認用シーン（ランチャー想定の最小版）。
@@ -96,10 +91,7 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		// （普通のウィンドウの「触ったらアクティブ」と同じ。透過ゲームでもフォーカスは取る）
 		if (wParam == WM_LBUTTONDOWN) {
 			g_surfaces.UpdateFocus(x, y);
-			// [DEBUG] フォーカス状態（将来: JSONのDLL名を出してサーフェス識別する）
-			wchar_t dbg[64];
-			swprintf_s(dbg, L"[MemeSticker] focus pluginId=%d\n", g_surfaces.FocusedPluginId());
-			OutputDebugStringW(dbg);
+			g_needsRedraw = true;   // フォーカス変化を右上ラベルに反映
 		}
 
 		// 台帳に「この座標は図形の上か？」を問い合わせる（軽い矩形判定のみ）
@@ -336,7 +328,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		auto fontUpload = [](const uint8_t* rgba, int w, int h, void* user) -> int {
 			Renderer* r = (Renderer*)user;
 			return r->CreateTextureArray(rgba, w, h, 1);   // 1コマのテクスチャ
-			};
+		};
 		std::wstring fontPath = dir + L"\\assets\\NotoSansJP-VariableFont_wght.ttf";
 		if (!g_font.Init(fontPath, 28.0f, fontUpload, &g_renderer)) {
 			OutputDebugStringW(L"[MemeSticker] font init 失敗（ttfのパス/名前を確認）\n");
@@ -373,8 +365,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			int texIndex = g_assets.GpuIdOf(h);
 			g_surfaces.CreateImage(Placement{ Anchor::TopLeft, 50, 50, 256, 256 },
 				texIndex, g_assets.FrameCountOf(h), g_assets.DelaysOf(h), true);
-		}
-		else {
+		} else {
 			OutputDebugStringW(L"[MemeSticker] test.png NOT found\n");
 		}
 	}
@@ -391,7 +382,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 			// アニメセットに名前で登録（共有の定義集）
 			g_animSet.Add("idle", AnimationClip::Make(0, 3, 500, true));   // 待機
-			g_animSet.Add("run", AnimationClip::Make(8, 13, 700, true));  // 走り（別の行）
+			g_animSet.Add("run",  AnimationClip::Make(8, 13, 700, true));  // 走り（別の行）
 
 			auto makeObj = [&](int lx, int ly, const std::string& anim, double startOffset) {
 				AnimatedObject o;
@@ -401,10 +392,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 				o.Play(anim);
 				o.elapsedMs = startOffset;
 				g_animObjs.push_back(o);
-				};
-			makeObj(10, 10, "idle", 0);
+			};
+			makeObj(10,  10, "idle", 0);
 			makeObj(130, 10, "idle", 250);
-			makeObj(70, 90, "run", 0);
+			makeObj(70,  90, "run",  0);
 
 			g_surfaces.CreateHostDraw(
 				Placement{ Anchor::TopLeft, 350, 380, 260, 180 },
@@ -412,24 +403,23 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 					for (const AnimatedObject& o : g_animObjs) {
 						dc->DrawImage(dc->impl, o.place, o.texIndex, o.CurrentFrame());
 					}
-					// フォント表示：日本語＋英数を描く（白）。/utf-8 でUTF-8になる。
+					// フォント確認：日本語＋英数を描く（白）。/utf-8 でUTF-8になる。
 					if (dc->DrawText) {
-						dc->DrawText(dc->impl, "おはよう World 123", 10, 140);
+						dc->DrawText(dc->impl, "\xe3\x81\x93\xe3\x82\x93\xe3\x81\xab\xe3\x81\xa1\xe3\x81\xaf Hello 123", 10, 140);
 					}
 				});
-		}
-		else {
+		} else {
 			OutputDebugStringW(L"[MemeSticker] adventurer-Sheet.png NOT found\n");
 		}
 	}
 
 	// === 右上：今フォーカス中のサーフェスのDLL名を表示（host所有・文字だけ）===
 	g_surfaces.CreateHostDraw(
-		Placement{ Anchor::TopRight, 100, 30, 260, 40 },
+		Placement{ Anchor::TopRight, 20, 20, 260, 40 },
 		[](const DrawContext* dc) {
 			int fid = g_surfaces.FocusedPluginId();
 			char buf[96];
-			sprintf_s(buf, "Focus: %s (id=%d)", PluginNameOf(fid), fid);
+			sprintf_s(buf, "Focus: %s (id=%d)", PluginNameOf(fid).c_str(), fid);
 			if (dc->DrawText) dc->DrawText(dc->impl, buf, 0, 0);
 		});
 
@@ -437,11 +427,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// exe 隣の assets\test.wav をロードしてループ再生。音が出れば基盤OK。
 	// ※ ホストの音は exe 基準（DLLの音はDLLフォルダ基準、画像と同じ規則）。
 	{
-		int se = g_audio.LoadFromFileW(dir + L"\\assets\\test.wav");
-		if (se != kInvalidSound) {
-			g_audio.PlaySE(se);
-		}
-		else {
+		int bgm = g_audio.LoadFromFileW(dir + L"\\assets\\test.wav");
+		if (bgm != kInvalidSound) {
+			g_audio.PlayBGM(bgm);
+		} else {
 			OutputDebugStringW(L"[MemeSticker] test.wav NOT found\n");
 		}
 	}
@@ -468,7 +457,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 本来のダーティ制御（隠れたら休止等）は AssetManager 整理後に見直す。
 		// 今はアニメ中の再描画がマウスイベント依存でカクつく問題を潰すのが目的。
 		bool hasAnimation = g_surfaces.HasAnimation() || !g_animObjs.empty()
-			|| g_pluginManager.HasPlugins();
+		                    || g_pluginManager.HasPlugins();
 		const DWORD waitTime = (g_needsRedraw || hasAnimation) ? 0 : INFINITE;
 		MsgWaitForMultipleObjectsEx(0, nullptr, waitTime, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 

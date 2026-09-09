@@ -1,4 +1,7 @@
 #include "PluginManager.h"
+#include "Json.h"
+#include <fstream>
+#include <sstream>
 #include "SurfaceManager.h"
 #include "AssetManager.h"
 #include "AudioManager.h"
@@ -106,8 +109,29 @@ void PluginManager::ApiPlaySE(void* host, int soundHandle)
     if (ld->audio) ld->audio->PlaySE(soundHandle);
 }
 
+// このDLLの隣にある plugin.json を読む。
+// 「plugin.json があるDLLだけをプラグインとして扱う」という判定に使う。
+// 依存ライブラリDLLを同梱しても誤ってロードしない、という区分のため。
+static bool ReadPluginJson(const std::wstring& dllPath, Json& out)
+{
+    size_t slash = dllPath.find_last_of(L"\\/");
+    std::wstring dir = (slash != std::wstring::npos) ? dllPath.substr(0, slash) : L".";
+    std::wstring jsonPath = dir + L"\\plugin.json";
+
+    std::ifstream f(jsonPath, std::ios::binary);
+    if (!f) return false;                       // 無い＝ただのDLL
+    std::stringstream ss;
+    ss << f.rdbuf();
+    out.Parse(ss.str());                        // 壊れていても読めた分は使う
+    return true;
+}
+
 void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio)
 {
+    // plugin.json が無いDLLはプラグインとして扱わない（基盤は素通り）
+    Json meta;
+    if (!ReadPluginJson(path, meta)) return;
+
     HMODULE dll = LoadLibraryW(path.c_str());
     if (!dll) { OutputDebugStringW((L"[MemeSticker] LoadLibrary failed: " + path + L"\n").c_str()); return; }
 
@@ -119,8 +143,22 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->surfaces = &surfaces;
     ld->assets = &assets;
     ld->audio = &audio;
-    // 識別IDを読込順で採番（基盤=1 の次、2から連番）。将来JSONで名前と紐づける。
+    // 識別IDを読込順で採番（基盤=1 の次、2から連番）。永続的な指定には name を使う。
     ld->pluginId = MEMESTICKER_FIRST_DLL_ID + (int)m_plugins.size();
+
+    // plugin.json のメタ情報を取り込む。name が無ければDLLのファイル名で代用する。
+    ld->name        = meta.GetString("name");
+    ld->displayName = meta.GetString("displayName");
+    ld->description = meta.GetString("description");
+    ld->autoStart   = meta.GetBool("defaults.autoStart", true);
+    if (ld->name.empty()) {
+        size_t slash = path.find_last_of(L"\\/");
+        std::wstring file = (slash != std::wstring::npos) ? path.substr(slash + 1) : path;
+        size_t dot = file.find_last_of(L'.');
+        if (dot != std::wstring::npos) file = file.substr(0, dot);
+        ld->name.assign(file.begin(), file.end());   // 半角想定の代替名
+    }
+    if (ld->displayName.empty()) ld->displayName = ld->name;
     // DLLのフォルダを記録（素材の相対パスはこのフォルダ基準で解決する）
     {
         size_t slash = path.find_last_of(L"\\/");
@@ -206,6 +244,22 @@ void PluginManager::DispatchKey(int pluginId, int vk, bool down)
             return;
         }
     }
+}
+
+std::string PluginManager::DisplayNameOf(int pluginId) const
+{
+    for (const Loaded* ld : m_plugins)
+        if (ld->pluginId == pluginId) return ld->displayName;
+    return std::string();
+}
+
+std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins() const
+{
+    std::vector<PluginInfo> out;
+    out.reserve(m_plugins.size());
+    for (const Loaded* ld : m_plugins)
+        out.push_back(PluginInfo{ ld->pluginId, ld->name, ld->displayName, ld->description });
+    return out;
 }
 
 void PluginManager::UnloadAll()

@@ -30,6 +30,14 @@ public:
     // ロード済みプラグインが1つでもあるか（アニメ継続の再描画判定用）。
     bool HasPlugins() const { return !m_plugins.empty(); }
 
+    // pluginId から表示名を引く（見つからなければ空文字）。
+    // 基盤の名前は呼ぶ側が持つ（ここはDLLの分だけを答える）。
+    std::string DisplayNameOf(int pluginId) const;
+
+    // ロード済みの一覧をIDの昇順で返す（ランチャーの表示用）。
+    struct PluginInfo { int pluginId; std::string name; std::string displayName; std::string description; };
+    std::vector<PluginInfo> ListPlugins() const;
+
     // 全プラグインをロードの逆順でアンロード（所有サーフェス破棄→OnShutdown→FreeLibrary）。
     void UnloadAll();
 
@@ -45,7 +53,13 @@ private:
         AudioManager*   audio = nullptr;    // LoadSound/Play 実体が使う
         bool keepUpdating = false;          // ポーズ中も更新を続けるか（内部計算）
         std::wstring dllDir;                // このDLLがあるフォルダ。素材の相対パス解決の基準
-        int  pluginId = 0;                  // 識別ID（読込順の連番。将来JSONで名前と紐づけ）
+        int  pluginId = 0;                  // 識別ID（読込順の連番。実行時のみ有効）
+
+        // plugin.json 由来（作者が決める不変の情報）
+        std::string name;          // ユニークID。config のファイル名・参照キーになる
+        std::string displayName;   // 表示名（ランチャー等に出す）
+        std::string description;   // 説明
+        bool autoStart = true;     // 起動時に自動で開始するか（defaults）
     };
 
     // 窓口の実体（C関数）。host トークンから Loaded を復元する。
