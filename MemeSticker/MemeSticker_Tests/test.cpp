@@ -30,9 +30,27 @@ namespace {
     }
 }
 
-// 4隅すべてで往復して元に戻るか（角ごとに計算式が違うため全隅を確認）
+// 9アンカーすべてで往復して元に戻るか（軸ごとに計算式が違うため全方向を確認）
 TEST(PlacementRoundTrip, TopLeft) {
     ExpectRoundTrip(Anchor::TopLeft, 40, 60, 200, 150);
+}
+TEST(PlacementRoundTrip, TopCenter) {
+    ExpectRoundTrip(Anchor::TopCenter, 0, 20, 200, 150);
+}
+TEST(PlacementRoundTrip, MiddleLeft) {
+    ExpectRoundTrip(Anchor::MiddleLeft, 30, 0, 200, 150);
+}
+TEST(PlacementRoundTrip, Center) {
+    ExpectRoundTrip(Anchor::Center, 0, 0, 200, 150);
+}
+TEST(PlacementRoundTrip, CenterWithOffset) {
+    ExpectRoundTrip(Anchor::Center, 50, -30, 200, 150);
+}
+TEST(PlacementRoundTrip, MiddleRight) {
+    ExpectRoundTrip(Anchor::MiddleRight, 30, 0, 200, 150);
+}
+TEST(PlacementRoundTrip, BottomCenter) {
+    ExpectRoundTrip(Anchor::BottomCenter, 0, 20, 200, 150);
 }
 TEST(PlacementRoundTrip, TopRight) {
     ExpectRoundTrip(Anchor::TopRight, 80, 80, 280, 180);
@@ -42,6 +60,27 @@ TEST(PlacementRoundTrip, BottomLeft) {
 }
 TEST(PlacementRoundTrip, BottomRight) {
     ExpectRoundTrip(Anchor::BottomRight, 80, 80, 280, 180);
+}
+
+// 具体値の確認: 中央アンカー(0,0)は基準の中心に来る（1920-280)/2 = 820
+TEST(PlacementResolve, CenterIsCentered) {
+    RECT r = resolveToAbsolute(Placement{ Anchor::Center, 0, 0, 280, 180 }, kRef);
+    EXPECT_EQ(r.left, 820);
+    EXPECT_EQ(r.top, (1080 - 180) / 2);
+}
+
+// 中央アンカーのオフセットは「中心からのずれ」として効く
+TEST(PlacementResolve, CenterOffsetShiftsFromCenter) {
+    RECT r = resolveToAbsolute(Placement{ Anchor::Center, 50, -30, 280, 180 }, kRef);
+    EXPECT_EQ(r.left, 820 + 50);
+    EXPECT_EQ(r.top, (1080 - 180) / 2 - 30);
+}
+
+// 辺の中央：横は中央揃え、縦は上辺からの距離
+TEST(PlacementResolve, TopCenterUsesEdgeAndCenter) {
+    RECT r = resolveToAbsolute(Placement{ Anchor::TopCenter, 0, 20, 280, 180 }, kRef);
+    EXPECT_EQ(r.left, 820);
+    EXPECT_EQ(r.top, 20);
 }
 
 // 具体値の確認: 右下アンカー(offX=80)を1920幅で解決 → 右端は1840
