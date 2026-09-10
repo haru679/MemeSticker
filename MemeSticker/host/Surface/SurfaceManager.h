@@ -72,6 +72,12 @@ struct Surface
 	// ホスト自身のサーフェス内描画（DLLのOnDrawと同じ位置づけのホスト版）。
 	// あればRenderManagerがDrawContextを渡して呼ぶ。ランチャーUI等で使う。
 	std::function<void(const DrawContext*)> onDrawHost;
+
+	// ホスト自身のクリック判定（DLLのOnHitTestと同じ位置づけのホスト版）。
+	// 1=不透明（このサーフェスが拾う）/ 0=透明（下へ素通し）。
+	// 未設定なら矩形全体が不透明。DLLと同じ二段判定の経路に乗るので、
+	// ランチャーのボタン判定もプラグインと同じ仕組みで書ける。
+	std::function<int(const HitTestContext*)> onHitTestHost;
 };
 
 class SurfaceManager
@@ -98,7 +104,10 @@ public:
 
 	// ホストが中身を自分で描くサーフェスを作る（ランチャーUI等。DLLのOnDraw相当）。
 	// onDraw は毎フレーム DrawContext を受け取り、サーフェス内をローカルAnchorで描く。
-	int  CreateHostDraw(const Placement& p, std::function<void(const DrawContext*)> onDraw);
+	// onHitTest を渡すと、DLLのOnHitTestと同じくピクセル単位の判定ができる
+	// （省略時は矩形全体が不透明）。
+	int  CreateHostDraw(const Placement& p, std::function<void(const DrawContext*)> onDraw,
+	                    std::function<int(const HitTestContext*)> onHitTest = nullptr);
 
 	// アニメ再生を進める（ホストがデルタタイムを配る）。
 	// アニメサーフェス（frameCount>1）が1つでもあれば true（再描画が必要）。

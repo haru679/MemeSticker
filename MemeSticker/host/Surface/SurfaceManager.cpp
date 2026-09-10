@@ -46,13 +46,15 @@ int SurfaceManager::CreateImageClip(const Placement& p, int textureIndex, int fr
 }
 
 //------------------------------------------------------------
-int SurfaceManager::CreateHostDraw(const Placement& p, std::function<void(const DrawContext*)> onDraw)
+int SurfaceManager::CreateHostDraw(const Placement& p, std::function<void(const DrawContext*)> onDraw,
+	std::function<int(const HitTestContext*)> onHitTest)
 {
 	// ホストが中身を描くサーフェス（所有者は基盤自身）
 	Surface s;
 	s.id = m_nextId++;
 	s.placement = p;
 	s.onDrawHost = std::move(onDraw);
+	s.onHitTestHost = std::move(onHitTest);   // 省略時は矩形全体が不透明
 	m_surfaces.push_back(s);
 	return s.id;
 }
@@ -145,16 +147,20 @@ int SurfaceManager::FindTopmostAt(int x, int y) const
 		RECT abs = resolveToAbsolute(s.placement, m_monitorRect);
 		POINT pt = { x, y };
 		if (PtInRect(&abs, pt)) {
-			// 二次判定：プラグインがあれば OnHitTest でピクセル単位の透明判定。
+			// 二次判定：ピクセル単位の透明判定。DLLでもホストでも同じ経路を通す。
 			// 透明(0)なら「このサーフェスではない」として、下のサーフェスを探し続ける。
+			HitTestContext hc;
+			hc.width = abs.right - abs.left;
+			hc.height = abs.bottom - abs.top;
+			hc.lx = x - abs.left;
+			hc.ly = y - abs.top;
+
 			if (s.plugin && s.plugin->OnHitTest) {
-				HitTestContext hc;
-				hc.width = abs.right - abs.left;
-				hc.height = abs.bottom - abs.top;
-				hc.lx = x - abs.left;
-				hc.ly = y - abs.top;
 				if (!s.plugin->OnHitTest(s.plugin->self, s.pluginSurfaceId, &hc))
 					continue;   // 透明部分 → 次（下）のサーフェスへ
+			}
+			else if (s.onHitTestHost) {          // ホスト版（ランチャーUI等）
+				if (!s.onHitTestHost(&hc)) continue;
 			}
 			return i;
 		}

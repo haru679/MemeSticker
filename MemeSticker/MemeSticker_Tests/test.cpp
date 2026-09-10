@@ -239,3 +239,44 @@ TEST(SurfaceBoundary, GetPlacement_OnEmpty_ReturnsFalse) {
     Placement got{};
     EXPECT_FALSE(m.GetPlacement(1, got));
 }
+
+// --- ホスト版のクリック判定（onHitTestHost）-----------------------------
+// DLLの OnHitTest と同じ二段判定の経路を、ホスト描画サーフェスでも通せること。
+// ランチャーのボタン判定をプラグインと同じ仕組みで書くための土台。
+
+// 判定を渡さなければ、矩形全体が不透明（従来どおり）
+TEST(SurfaceBoundary, HostHitTest_DefaultIsOpaque) {
+    SurfaceManager m = MakeManager();
+    m.CreateHostDraw(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, nullptr);
+    EXPECT_TRUE(m.HitTest(50, 50));
+}
+
+// 判定を渡すと、透明を返した場所ではこのサーフェスが拾わない
+TEST(SurfaceBoundary, HostHitTest_TransparentFallsThrough) {
+    SurfaceManager m = MakeManager();
+    // 左半分だけ不透明にする
+    m.CreateHostDraw(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, nullptr,
+        [](const HitTestContext* hc) { return hc->lx < 50 ? 1 : 0; });
+    EXPECT_TRUE(m.HitTest(10, 50));    // 不透明側は拾う
+    EXPECT_FALSE(m.HitTest(80, 50));   // 透明側は拾わない（下に何も無いのでfalse）
+}
+
+// 透明部分は下のサーフェスへ素通しする
+TEST(SurfaceBoundary, HostHitTest_PassesToLowerSurface) {
+    SurfaceManager m = MakeManager();
+    m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);   // 下：全面不透明
+    m.CreateHostDraw(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, nullptr,
+        [](const HitTestContext* hc) { return hc->lx < 50 ? 1 : 0; });    // 上：左半分だけ
+    EXPECT_TRUE(m.HitTest(80, 50));    // 上は透明でも、下が拾うので true
+}
+
+// 判定にはサーフェス内のローカル座標が渡る（絶対座標ではない）
+TEST(SurfaceBoundary, HostHitTest_ReceivesLocalCoords) {
+    SurfaceManager m = MakeManager();
+    int gotLx = -1, gotLy = -1;
+    m.CreateHostDraw(Placement{ Anchor::TopLeft, 200, 100, 100, 100 }, nullptr,
+        [&](const HitTestContext* hc) { gotLx = hc->lx; gotLy = hc->ly; return 1; });
+    m.HitTest(250, 130);
+    EXPECT_EQ(gotLx, 50);   // 250 - 200
+    EXPECT_EQ(gotLy, 30);   // 130 - 100
+}
