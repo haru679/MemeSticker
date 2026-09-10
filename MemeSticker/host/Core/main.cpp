@@ -40,6 +40,7 @@ namespace {
 	RenderManager  g_renderManager;   // 描画の実体（台帳から分離）
 	PluginManager  g_pluginManager;
 	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
+	int            g_cursorX = 0, g_cursorY = 0;   // 最後のカーソル位置（UIのホバー判定用）
 	// 画像台帳（常駐）。GPUアップロードは g_renderer に注入。
 	// DLLもホストもこの1つを共有する（同じ画像は二重ロードされない）。
 	AssetManager   g_assets([](const DecodedImage& img) -> int {
@@ -94,6 +95,34 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		if (wParam == WM_LBUTTONDOWN) {
 			g_surfaces.UpdateFocus(x, y);
 			g_needsRedraw = true;   // フォーカス変化を右上ラベルに反映
+		}
+
+		// カーソル位置を控える（UIのホバー判定などで使う。描画側から読む）
+		g_cursorX = x;
+		g_cursorY = y;
+
+		// マウスボタンもキーと同じ InputState に流す。仮想キーコードに
+		// VK_LBUTTON 等が用意されているので、キーと同じ仕組みで扱える
+		// （押した瞬間/押してる間/離した瞬間、ホットキー割り当ても同じ経路）。
+		{
+			int  vk = 0;
+			bool down = false, up = false;
+			switch (wParam) {
+			case WM_LBUTTONDOWN: vk = VK_LBUTTON;  down = true; break;
+			case WM_LBUTTONUP:   vk = VK_LBUTTON;  up = true;   break;
+			case WM_RBUTTONDOWN: vk = VK_RBUTTON;  down = true; break;
+			case WM_RBUTTONUP:   vk = VK_RBUTTON;  up = true;   break;
+			case WM_MBUTTONDOWN: vk = VK_MBUTTON;  down = true; break;
+			case WM_MBUTTONUP:   vk = VK_MBUTTON;  up = true;   break;
+			default: break;
+			}
+			if (down || up) {
+				g_hostInput.OnKey(vk, down);          // ホスト（ランチャーUI）
+				int fid = g_surfaces.FocusedPluginId();
+				if (fid != MEMESTICKER_NO_FOCUS && fid != MEMESTICKER_HOST_PLUGINID)
+					g_pluginManager.DispatchKey(fid, vk, down);   // フォーカス中DLLへ
+				g_needsRedraw = true;
+			}
 		}
 
 		// 台帳に「この座標は図形の上か？」を問い合わせる（軽い矩形判定のみ）
