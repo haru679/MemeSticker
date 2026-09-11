@@ -18,8 +18,6 @@
 #include "AssetManager.h"
 #include "PluginManager.h"
 #include "Placement.h"
-#include "SpriteSheet.h"
-#include "AnimationPlayer.h"
 #include "AudioManager.h"
 #include "InputState.h"
 #include "FontManager.h"
@@ -66,8 +64,6 @@ namespace {
 	// ホスト側のアニメ確認用シーン（ランチャー想定の最小版）。
 	// アニメセットは共有の定義集、objは複数キャラ。各objが独立した経過時間を持つ。
 	// ゲーム本体ではこの構造がDLL側に入る（ここはホストで同じ形を試すだけ）。
-	AnimationSet                 g_animSet;
-	std::vector<AnimatedObject>  g_animObjs;
 
 	// ホスト自身の入力状態（ランチャー操作用）。DLLと同じ InputState を使う。
 	// 基盤は生イベントを流すだけ、状態構築はホストもDLLも各自 InputState で行う。
@@ -396,70 +392,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		OutputDebugStringW(L"[MemeSticker] no plugin surfaces; showing fallback\n");
 	}
 
-	// --- グローバルホットキー登録（Ctrl+Alt+○）
+	// --- グローバルホットキー登録（Ctrl+Alt+Q/S/D）
 	RegisterHotKey(hWnd, kHotkeyQuitId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Q');
 	RegisterHotKey(hWnd, kHotkeyToggleId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
 	RegisterHotKey(hWnd, kHotkeyInteractId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D');
 	RegisterHotKey(hWnd, kHotkeyReloadId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'R');
 	RegisterHotKey(hWnd, kHotkeyLauncherId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'L');
-
-	// === 画像をサーフェスとして台帳に登録（基盤のGIF/静止画表示デモ）===
-	// exe隣のassets\test.png を常駐 g_assets でロード（DLLと共有・二重ロード防止）。
-	// GIFならコマ数・遅延を g_assets が保持しているので、そこから取り出す。
-	{
-		std::wstring pngPath = dir + L"\\assets\\test.png";
-		int h = g_assets.LoadFromFileW(pngPath);
-		if (h != kInvalidAsset) {
-			int texIndex = g_assets.GpuIdOf(h);
-			g_surfaces.CreateImage(Placement{ Anchor::TopLeft, 50, 50, 256, 256 },
-				texIndex, g_assets.FrameCountOf(h), g_assets.DelaysOf(h), true);
-		} else {
-			OutputDebugStringW(L"[MemeSticker] test.png NOT found\n");
-		}
-	}
-
-	// === スプライト：複数キャラの独立再生デモ（台帳化の確認）===
-	// adventurer-Sheet.png を分割してテクスチャ配列化し、アニメセットに
-	// 名前で登録。同じセットを参照する複数の描画対象を独立再生する。
-	// 分割は AssetManager が担う（LoadSpriteSheetW）。台帳は常駐 g_assets に統一。
-	{
-		std::wstring sheetPath = dir + L"\\assets\\adventurer-Sheet.png";
-		int h = g_assets.LoadSpriteSheetW(sheetPath, 7, 11);   // 7×11格子
-		if (h != kInvalidAsset) {
-			int texIndex = g_assets.GpuIdOf(h);
-
-			// アニメセットに名前で登録（共有の定義集）
-			g_animSet.Add("idle", AnimationClip::Make(0, 3, 500, true));   // 待機
-			g_animSet.Add("run",  AnimationClip::Make(8, 13, 700, true));  // 走り（別の行）
-
-			auto makeObj = [&](int lx, int ly, const std::string& anim, double startOffset) {
-				AnimatedObject o;
-				o.texIndex = texIndex;
-				o.place = Placement{ Anchor::TopLeft, lx, ly, 100, 74 };
-				o.anims = &g_animSet;
-				o.Play(anim);
-				o.elapsedMs = startOffset;
-				g_animObjs.push_back(o);
-			};
-			makeObj(10,  10, "idle", 0);
-			makeObj(130, 10, "idle", 250);
-			makeObj(70,  90, "run",  0);
-
-			g_surfaces.CreateHostDraw(
-				Placement{ Anchor::TopLeft, 350, 380, 260, 180 },
-				[](const DrawContext* dc) {
-					for (const AnimatedObject& o : g_animObjs) {
-						dc->DrawImage(dc->impl, o.place, o.texIndex, o.CurrentFrame());
-					}
-					// フォント確認：日本語＋英数を描く（白）。/utf-8 でUTF-8になる。
-					if (dc->DrawText) {
-						dc->DrawText(dc->impl, "\xe3\x81\x93\xe3\x82\x93\xe3\x81\xab\xe3\x81\xa1\xe3\x81\xaf Hello 123", 10, 140);
-					}
-				});
-		} else {
-			OutputDebugStringW(L"[MemeSticker] adventurer-Sheet.png NOT found\n");
-		}
-	}
 
 	// === 右上：今フォーカス中のサーフェスのDLL名を表示（host所有・文字だけ）===
 	g_surfaces.CreateHostDraw(
@@ -474,18 +412,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// === ランチャー（プラグイン一覧・再読み込み）===
 	g_launcher.Create(g_surfaces, g_pluginManager, g_assets, g_audio,
 		g_hostInput, g_cursorX, g_cursorY, g_pluginDir);
-
-	// === 音のテスト（ホストからBGMを鳴らす）===
-	// exe 隣の assets\test.wav をロードしてループ再生。音が出れば基盤OK。
-	// ※ ホストの音は exe 基準（DLLの音はDLLフォルダ基準、画像と同じ規則）。
-	{
-		int bgm = g_audio.LoadFromFileW(dir + L"\\assets\\test.wav");
-		if (bgm != kInvalidSound) {
-			g_audio.PlayBGM(bgm);
-		} else {
-			OutputDebugStringW(L"[MemeSticker] test.wav NOT found\n");
-		}
-	}
 
 	// マウスフックを起動（対話モードで開始）
 	SetHook(true, hInstance);
@@ -508,8 +434,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 【応急処置】アニメがある間は待たずに毎フレーム回す。
 		// 本来のダーティ制御（隠れたら休止等）は AssetManager 整理後に見直す。
 		// 今はアニメ中の再描画がマウスイベント依存でカクつく問題を潰すのが目的。
-		bool hasAnimation = g_surfaces.HasAnimation() || !g_animObjs.empty()
-		                    || g_pluginManager.HasPlugins();
+		bool hasAnimation = g_surfaces.HasAnimation() || g_pluginManager.HasPlugins();
 		const DWORD waitTime = (g_needsRedraw || hasAnimation) ? 0 : INFINITE;
 		MsgWaitForMultipleObjectsEx(0, nullptr, waitTime, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 
@@ -529,12 +454,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 		// アニメを進める。アニメがあれば描画も回す
 		bool animating = g_surfaces.AdvanceAnimations(deltaMs);
-
-		// ホストのアニメ描画対象たちにも dt を配る（各obj が独立して累積）
-		if (!g_animObjs.empty()) {
-			for (AnimatedObject& o : g_animObjs) o.Update(deltaMs);
-			animating = true;
-		}
 
 		// 全プラグインのロジック更新（毎フレーム1回、描画前）。
 		// ポーズ中は keepUpdating を立てたプラグインだけ更新される。
