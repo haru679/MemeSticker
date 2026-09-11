@@ -24,6 +24,9 @@
     <ClCompile Include="..\host\Asset\ImageDecoder.cpp" />
     <ClCompile Include="..\host\Surface\SurfaceManager.cpp" />
     <ClCompile Include="..\host\External\stb_image.cpp" />
+    <ClCompile Include="ui_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
