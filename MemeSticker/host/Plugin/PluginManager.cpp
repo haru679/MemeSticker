@@ -204,7 +204,11 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.PlaySE = &PluginManager::ApiPlaySE;
 
     // OnInit で窓口を渡す。プラグインはこの中で CreateSurface を呼ぶ。
-    if (ld->plugin.OnInit) ld->plugin.OnInit(ld->plugin.self, &ld->api);
+    // autoStart が false なら認識だけして動かさない（ランチャーから起動できる）。
+    if (ld->autoStart) {
+        if (ld->plugin.OnInit) ld->plugin.OnInit(ld->plugin.self, &ld->api);
+        ld->running = true;
+    }
 
     m_plugins.push_back(ld);
 }
@@ -248,6 +252,7 @@ void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfa
 void PluginManager::UpdateAll(double deltaMs, bool paused)
 {
     for (Loaded* ld : m_plugins) {
+        if (!ld->running) continue;        // 停止中は動かさない
         if (!ld->plugin.OnUpdate) continue;
         // ポーズ中は keepUpdating を立てたプラグインだけ更新（内部計算の停止）
         if (paused && !ld->keepUpdating) continue;
@@ -266,6 +271,44 @@ void PluginManager::DispatchKey(int pluginId, int vk, bool down)
     }
 }
 
+// 停止：所有サーフェスを片付けて OnShutdown まで。DLL は解放しないので
+// 一覧に残り、いつでも起動し直せる（＝認識と動作は別の軸）。
+bool PluginManager::StopPlugin(int pluginId)
+{
+    for (Loaded* ld : m_plugins) {
+        if (ld->pluginId != pluginId) continue;
+        if (!ld->running) return false;
+        if (ld->surfaces) {
+            ld->surfaces->DestroyByOwner(ld);
+            if (ld->surfaces->FocusedPluginId() == ld->pluginId)
+                ld->surfaces->ClearFocus();
+        }
+        if (ld->plugin.OnShutdown) ld->plugin.OnShutdown(ld->plugin.self);
+        ld->running = false;
+        return true;
+    }
+    return false;
+}
+
+bool PluginManager::StartPlugin(int pluginId)
+{
+    for (Loaded* ld : m_plugins) {
+        if (ld->pluginId != pluginId) continue;
+        if (ld->running) return false;
+        if (ld->plugin.OnInit) ld->plugin.OnInit(ld->plugin.self, &ld->api);
+        ld->running = true;
+        return true;
+    }
+    return false;
+}
+
+bool PluginManager::IsRunning(int pluginId) const
+{
+    for (const Loaded* ld : m_plugins)
+        if (ld->pluginId == pluginId) return ld->running;
+    return false;
+}
+
 std::string PluginManager::DisplayNameOf(int pluginId) const
 {
     for (const Loaded* ld : m_plugins)
@@ -279,7 +322,7 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins() const
     out.reserve(m_plugins.size());
     for (const Loaded* ld : m_plugins)
         out.push_back(PluginInfo{ ld->pluginId, ld->name, ld->displayName,
-            ld->author, ld->version, ld->description });
+            ld->author, ld->version, ld->description, ld->running });
     return out;
 }
 
@@ -294,8 +337,9 @@ void PluginManager::UnloadOne(Loaded* ld)
         if (ld->surfaces->FocusedPluginId() == ld->pluginId)
             ld->surfaces->ClearFocus();
     }
-    // 3) OnShutdown（まだDLLは生きているので呼べる）
-    if (ld->plugin.OnShutdown) ld->plugin.OnShutdown(ld->plugin.self);
+    // 3) OnShutdown（まだDLLは生きているので呼べる）。停止済みなら二重に呼ばない。
+    if (ld->running && ld->plugin.OnShutdown) ld->plugin.OnShutdown(ld->plugin.self);
+    ld->running = false;
     // 4) DLL 解放
     if (ld->dll) FreeLibrary(ld->dll);
     delete ld;

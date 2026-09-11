@@ -27,6 +27,7 @@
     <ClCompile Include="Core\Renderer.cpp" />
     <ClCompile Include="Core\RenderManager.cpp" />
     <ClCompile Include="External\stb_image.cpp" />
+    <ClCompile Include="Launcher\Launcher.cpp" />
     <ClCompile Include="Plugin\PluginManager.cpp" />
     <ClCompile Include="Surface\SurfaceManager.cpp" />
   </ItemGroup>
@@ -42,6 +43,7 @@
     <ClInclude Include="Core\RenderManager.h" />
     <ClInclude Include="External\stb_image.h" />
     <ClInclude Include="Json\Json.h" />
+    <ClInclude Include="Launcher\Launcher.h" />
     <ClInclude Include="Plugin\PluginManager.h" />
     <ClInclude Include="Surface\SurfaceManager.h" />
   </ItemGroup>
@@ -116,7 +118,7 @@
       <PreprocessorDefinitions>WIN32;_DEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -136,7 +138,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -155,7 +157,7 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -174,7 +176,7 @@
       <PreprocessorDefinitions>NDEBUG;_WINDOWS;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Asset;$(ProjectDir)Json;$(ProjectDir)Ui;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>

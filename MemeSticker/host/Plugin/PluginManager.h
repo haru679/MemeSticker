@@ -39,6 +39,15 @@ public:
     void Reload(const std::wstring& pluginDir, SurfaceManager& surfaces,
                 AssetManager& assets, AudioManager& audio);
 
+    // 起動／停止（ロードは保ったまま、動作だけを切り替える）。
+    // 停止：所有サーフェスを破棄し OnShutdown を呼ぶ。DLL は解放しない
+    // 　　　（＝一覧には残り、いつでも起動し直せる）
+    // 起動：OnInit を呼び直す
+    // 戻り値は状態が変わったか。
+    bool StartPlugin(int pluginId);
+    bool StopPlugin(int pluginId);
+    bool IsRunning(int pluginId) const;
+
     // pluginId から表示名を引く（見つからなければ空文字）。
     // 基盤の名前は呼ぶ側が持つ（ここはDLLの分だけを答える）。
     std::string DisplayNameOf(int pluginId) const;
@@ -52,6 +61,7 @@ public:
         std::string author;        // 詳細に出す作者
         std::string version;       // 詳細に出すバージョン
         std::string description;   // 詳細に出す説明
+        bool running;              // 今動いているか（一覧の表示に使う）
     };
     std::vector<PluginInfo> ListPlugins() const;
 
@@ -69,6 +79,7 @@ private:
         AssetManager*   assets = nullptr;   // LoadImage 実体が使う
         AudioManager*   audio = nullptr;    // LoadSound/Play 実体が使う
         bool keepUpdating = false;          // ポーズ中も更新を続けるか（内部計算）
+        bool running = false;               // 今動いているか（OnInit 済みか）
         std::wstring dllDir;                // このDLLがあるフォルダ。素材の相対パス解決の基準
         int  pluginId = 0;                  // 識別ID（読込順の連番。実行時のみ有効）
 

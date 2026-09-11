@@ -182,6 +182,7 @@ bool FontManager::RasterizeGlyph(wchar_t ch, std::vector<uint8_t>& pixels,
 
 	outW = w;
 	outH = h;
+	if (m_lineHeight <= 0) m_lineHeight = h;   // 行の高さを控える（UIの縦揃え用）
 	return true;
 }
 

@@ -38,6 +38,13 @@ static void HostDrawImage(void* impl, Placement local, int texIndex, int frame)
 	br->renderer->DrawTexturedQuad(abs, texIndex, frame);
 }
 
+// DrawContext.TextHeight の実体。UIが文字を縦中央に置く時に使う。
+static int HostTextHeight(void* impl)
+{
+	DrawBridge* br = (DrawBridge*)impl;
+	return br->font ? br->font->LineHeight() : 0;
+}
+
 //------------------------------------------------------------
 // DrawContext.DrawText の実体。UTF-8文字列を1文字ずつグリフ化して並べて描く。
 // x,y はサーフェス内ローカル座標。グリフは FontManager がテクスチャ化・キャッシュ。
@@ -101,6 +108,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.FillRect = HostFillRect;
 			dc.DrawImage = HostDrawImage;
 			dc.DrawText = HostDrawText;
+			dc.TextHeight = HostTextHeight;
 			s.onDrawHost(&dc);
 		}
 		else if (s.plugin && s.plugin->OnDraw) {
@@ -113,6 +121,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.FillRect = HostFillRect;
 			dc.DrawImage = HostDrawImage;
 			dc.DrawText = HostDrawText;
+			dc.TextHeight = HostTextHeight;
 			s.plugin->OnDraw(s.plugin->self, s.pluginSurfaceId, &dc);
 		}
 		else {

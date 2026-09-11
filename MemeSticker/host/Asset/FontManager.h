@@ -50,6 +50,10 @@ public:
 
 	float PixelSize() const { return m_pxSize; }
 
+	// 1行の高さ（px）。グリフのビットマップはこの高さで作られるので、
+	// UI側が文字を縦中央に置く時の基準になる。未生成なら pxSize で概算。
+	int LineHeight() const { return m_lineHeight > 0 ? m_lineHeight : (int)m_pxSize; }
+
 private:
 	// 1文字をD2D+WICでRGBAビットマップに描く。成功で pixels/w/h/advance を埋める。
 	bool RasterizeGlyph(wchar_t ch, std::vector<uint8_t>& pixels, int& w, int& h, int& advance);
@@ -61,6 +65,7 @@ private:
 	ComPtr<IDWriteTextFormat>   m_textFormat;    // フォント＋サイズの指定
 
 	float        m_pxSize = 24.0f;
+	int          m_lineHeight = 0;   // 最初のグリフ生成時に確定する実測の行高
 	FontUploader m_uploader = nullptr;
 	void*        m_uploaderUser = nullptr;
 	bool         m_comInited = false;

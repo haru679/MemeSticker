@@ -34,6 +34,9 @@
     <Filter Include="External">
       <UniqueIdentifier>{390d4434-f7e1-412b-a236-c4a444b2e3c6}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Launcher">
+      <UniqueIdentifier>{d16a7237-1347-4612-8654-a9099ea257b2}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Asset\AssetManager.cpp">
@@ -65,6 +68,9 @@
     </ClCompile>
     <ClCompile Include="Surface\SurfaceManager.cpp">
       <Filter>Surface</Filter>
+    </ClCompile>
+    <ClCompile Include="Launcher\Launcher.cpp">
+      <Filter>Launcher</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -106,6 +112,9 @@
     </ClInclude>
     <ClInclude Include="Surface\SurfaceManager.h">
       <Filter>Surface</Filter>
+    </ClInclude>
+    <ClInclude Include="Launcher\Launcher.h">
+      <Filter>Launcher</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

@@ -33,6 +33,8 @@ extern "C" {
         // 文字列を描く（UTF-8）。x,y はサーフェス内ローカル座標（左上→ベースライン付近）。
         // フォントは基盤が持つ（DirectWrite）。色は今は白。1文字ずつ並べて描く。
         void (*DrawText)(void* impl, const char* utf8, int x, int y);
+        // 1行の文字の高さ（px）。文字を縦中央に揃える時の基準に使う。
+        int  (*TextHeight)(void* impl);
     };
 
     // 座標・サイズをここでまとめて渡す。将来ボタン種別や修飾キーを足せる。

@@ -23,6 +23,7 @@
 #include "AudioManager.h"
 #include "InputState.h"
 #include "FontManager.h"
+#include "Launcher.h"
 #include <vector>
 
 #pragma comment(lib, "user32.lib")
@@ -34,11 +35,13 @@ namespace {
 	const int      kHotkeyToggleId = 2;   // Ctrl+Alt+S で表示/非表示トグル
 	const int      kHotkeyInteractId = 3;   // Ctrl+Alt+D で 対話/鑑賞（フックON/OFF）トグル
 	const int      kHotkeyReloadId = 4;   // Ctrl+Alt+R で plugins フォルダの再読み込み
+	const int      kHotkeyLauncherId = 5;   // Ctrl+Alt+L でランチャーの表示切替
 
 	Renderer       g_renderer;
 	SurfaceManager g_surfaces;
 	RenderManager  g_renderManager;   // 描画の実体（台帳から分離）
 	PluginManager  g_pluginManager;
+	Launcher       g_launcher;               // プラグイン操作UI
 	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
 	int            g_cursorX = 0, g_cursorY = 0;   // 最後のカーソル位置（UIのホバー判定用）
 	// 画像台帳（常駐）。GPUアップロードは g_renderer に注入。
@@ -261,6 +264,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 			SetHook(g_hookActive, GetModuleHandleW(nullptr));
 			break;
 
+		case kHotkeyLauncherId:                     // Ctrl+Alt+L
+			g_launcher.SetVisible(!g_launcher.IsVisible());
+			g_needsRedraw = true;
+			break;
+
 		case kHotkeyReloadId:                       // Ctrl+Alt+R
 			// plugins フォルダを再走査し、増減したDLLだけを反映する。
 			// 動作中のプラグインは触らないので、遊んでいる最中でも押せる。
@@ -388,14 +396,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		OutputDebugStringW(L"[MemeSticker] no plugin surfaces; showing fallback\n");
 	}
 
-	// --- グローバルホットキー登録（Ctrl+Alt+Q/S/D）
+	// --- グローバルホットキー登録（Ctrl+Alt+○）
 	RegisterHotKey(hWnd, kHotkeyQuitId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Q');
 	RegisterHotKey(hWnd, kHotkeyToggleId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
 	RegisterHotKey(hWnd, kHotkeyInteractId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D');
 	RegisterHotKey(hWnd, kHotkeyReloadId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'R');
+	RegisterHotKey(hWnd, kHotkeyLauncherId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'L');
 
 	// === 画像をサーフェスとして台帳に登録（基盤のGIF/静止画表示デモ）===
-	// exe 隣の assets\test.png を常駐 g_assets でロード（DLLと共有・二重ロード防止）。
+	// exe隣のassets\test.png を常駐 g_assets でロード（DLLと共有・二重ロード防止）。
 	// GIFならコマ数・遅延を g_assets が保持しているので、そこから取り出す。
 	{
 		std::wstring pngPath = dir + L"\\assets\\test.png";
@@ -462,6 +471,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			if (dc->DrawText) dc->DrawText(dc->impl, buf, 0, 0);
 		});
 
+	// === ランチャー（プラグイン一覧・再読み込み）===
+	g_launcher.Create(g_surfaces, g_pluginManager, g_assets, g_audio,
+		g_hostInput, g_cursorX, g_cursorY, g_pluginDir);
+
 	// === 音のテスト（ホストからBGMを鳴らす）===
 	// exe 隣の assets\test.wav をロードしてループ再生。音が出れば基盤OK。
 	// ※ ホストの音は exe 基準（DLLの音はDLLフォルダ基準、画像と同じ規則）。
@@ -527,6 +540,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// ポーズ中は keepUpdating を立てたプラグインだけ更新される。
 		g_pluginManager.UpdateAll(deltaMs, g_surfaces.IsPaused());
 		// ホスト自身の入力状態も更新（ランチャー操作用。瞬間判定・リピートの基準更新）
+		// ランチャーのUI状態を更新（入力の瞬間フラグを消す前に読む）
+		if (g_launcher.Update()) g_needsRedraw = true;
 		g_hostInput.Update(deltaMs);
 		// プラグインはアニメする前提で再描画を回す（DLLの動きを反映）
 		if (g_pluginManager.HasPlugins()) animating = true;

@@ -43,7 +43,7 @@
       <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
       <WarningLevel>Level3</WarningLevel>
-      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -61,7 +61,7 @@
       <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
       <WarningLevel>Level3</WarningLevel>
-      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -78,7 +78,7 @@
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <WarningLevel>Level3</WarningLevel>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
-      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -97,7 +97,7 @@
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <WarningLevel>Level3</WarningLevel>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
-      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
