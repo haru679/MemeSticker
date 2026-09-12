@@ -45,6 +45,7 @@ namespace {
 	Launcher       g_launcher;               // プラグイン操作UI
 	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
 	int            g_cursorX = 0, g_cursorY = 0;   // 最後のカーソル位置（UIのホバー判定用）
+	int            g_wheelNotches = 0;             // 貯めたホイール回転量。UIが読んだら main が消す
 	// 画像台帳（常駐）。GPUアップロードは g_renderer に注入。
 	// DLLもホストもこの1つを共有する（同じ画像は二重ロードされない）。
 	AssetManager   g_assets([](const DecodedImage& img) -> int {
@@ -102,6 +103,12 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		// カーソル位置を控える（UIのホバー判定などで使う。描画側から読む）
 		g_cursorX = x;
 		g_cursorY = y;
+
+		// ホイールは貯めておき、UI側がフレームごとに読む（1回転=WHEEL_DELTA）
+		if (wParam == WM_MOUSEWHEEL) {
+			g_wheelNotches += GET_WHEEL_DELTA_WPARAM(ms->mouseData) / WHEEL_DELTA;
+			g_needsRedraw = true;
+		}
 
 		// マウスボタンもキーと同じ InputState に流す。仮想キーコードに
 		// VK_LBUTTON 等が用意されているので、キーと同じ仕組みで扱える
@@ -450,7 +457,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	// === ランチャー（プラグイン一覧・再読み込み）===
 	g_launcher.Create(g_surfaces, g_pluginManager, g_assets, g_audio,
-		g_hostInput, g_cursorX, g_cursorY, g_pluginDir);
+		g_hostInput, g_cursorX, g_cursorY, g_wheelNotches, g_pluginDir);
 
 	// マウスフックを起動（対話モードで開始）
 	SetHook(true, hInstance);
@@ -500,6 +507,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// ホスト自身の入力状態も更新（ランチャー操作用。瞬間判定・リピートの基準更新）
 		// ランチャーのUI状態を更新（入力の瞬間フラグを消す前に読む）
 		if (g_launcher.Update()) g_needsRedraw = true;
+		g_wheelNotches = 0;   // このフレームで使い切る
 		g_hostInput.Update(deltaMs);
 		// プラグインはアニメする前提で再描画を回す（DLLの動きを反映）
 		if (g_pluginManager.HasPlugins()) animating = true;

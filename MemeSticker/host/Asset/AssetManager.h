@@ -63,6 +63,10 @@ public:
 	bool IsValid(int handle) const;
 	int  GpuIdOf(int handle) const;   // 無効なら0
 
+	// 1コマの大きさ（無効なら0）。縦横比を保って描く時に使う。
+	int  WidthOf(int handle) const;
+	int  HeightOf(int handle) const;
+
 	// アニメ情報の取得（無効ハンドルは frameCount=1 / 空 相当）。
 	int  FrameCountOf(int handle) const;
 	std::vector<int> DelaysOf(int handle) const;

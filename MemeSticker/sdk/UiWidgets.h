@@ -63,17 +63,36 @@ struct UiList {
 	int  count = 0;            // 項目数（呼ぶ側が毎フレーム入れる）
 	int  selected = -1;        // 選択中の行（-1=未選択）
 	int  hoveredRow = -1;      // カーソルが乗っている行
+	int  scroll = 0;           // 先頭に表示する行（スクロール位置）
 
-	// i 行目の矩形（描画にも判定にも使う）
+	// 枠に収まる行数
+	int VisibleRows() const {
+		return rowHeight > 0 ? (int)(rect.bottom - rect.top) / rowHeight : 0;
+	}
+	// これ以上スクロールできない位置
+	int MaxScroll() const {
+		const int m = count - VisibleRows();
+		return m > 0 ? m : 0;
+	}
+	// スクロール量を足す（枠の外へ行き過ぎないよう丸める）
+	void ScrollBy(int rows) {
+		scroll += rows;
+		if (scroll > MaxScroll()) scroll = MaxScroll();
+		if (scroll < 0) scroll = 0;
+	}
+	// i 行目が今見えているか
+	bool RowVisible(int i) const {
+		return i >= scroll && i < scroll + VisibleRows();
+	}
+	// i 行目の矩形（スクロール位置を考慮する。描画にも判定にも使う）
 	RECT RowRect(int i) const {
-		LONG top = rect.top + (LONG)i * rowHeight;
+		const LONG top = rect.top + (LONG)(i - scroll) * rowHeight;
 		return RECT{ rect.left, top, rect.right, top + rowHeight };
 	}
-
 	// カーソル位置がどの行か（外なら -1）
 	int RowAt(int mx, int my) const {
 		if (!UiHit(rect, mx, my)) return -1;
-		int i = (my - rect.top) / rowHeight;
+		const int i = scroll + (my - rect.top) / rowHeight;
 		return (i >= 0 && i < count) ? i : -1;
 	}
 
@@ -176,4 +195,114 @@ inline void UiDrawListRow(const DrawContext* dc, const UiList& l, int i,
 	if (i == l.selected)         dc->FillRect(dc->impl, row, st.selected.r, st.selected.g, st.selected.b, st.selected.a);
 	else if (i == l.hoveredRow)  dc->FillRect(dc->impl, row, st.itemHover.r, st.itemHover.g, st.itemHover.b, st.itemHover.a);
 	UiDrawTextClipped(dc, row, label, st.padX);
+}
+
+// 画像を枠の中に、縦横比を保ったまま最大の大きさで収める。
+// 1:1 の画像なら枠にぴったり収まり、それ以外は余った側に均等な余白ができる。
+// 「アイコンは正方形推奨。それ以外でも崩れない」を成り立たせるための計算。
+inline RECT UiFitRect(const RECT& box, int imgW, int imgH) {
+	const int bw = (int)(box.right - box.left);
+	const int bh = (int)(box.bottom - box.top);
+	if (imgW <= 0 || imgH <= 0 || bw <= 0 || bh <= 0) return box;
+
+	// 枠より画像が横長なら幅を基準に、縦長なら高さを基準にする
+	int w = bw, h = (int)((long long)bw * imgH / imgW);
+	if (h > bh) { h = bh; w = (int)((long long)bh * imgW / imgH); }
+
+	const int x = (int)box.left + (bw - w) / 2;   // 余りは中央に寄せる
+	const int y = (int)box.top + (bh - h) / 2;
+	return RECT{ x, y, x + w, y + h };
+}
+
+// 文字列を幅に収まるよう複数行へ折り返す。
+//   ・日本語は単語の区切りが無いので1文字ずつ送って幅で折る
+//   ・英数は語の途中で切ると読みにくいので、直前の空白まで戻して折る
+//   ・maxLines を超えた分は最終行に ".." を付けて打ち切る
+inline std::vector<std::string> UiWrapText(const DrawContext* dc, const char* text,
+	int maxW, int maxLines) {
+	std::vector<std::string> lines;
+	if (!text || !dc->TextWidth) return lines;
+
+	std::string line;
+	size_t lastBreak = std::string::npos;   // 行内で最後に見つけた空白の位置
+
+	for (const char* p = text; *p; ) {
+		// UTF-8 の1文字ぶんを取り出す
+		const unsigned char c = (unsigned char)*p;
+		int len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
+		std::string ch(p, p + len);
+		p += len;
+
+		if (ch == "\n") {                       // 明示的な改行
+			lines.push_back(line);
+			line.clear(); lastBreak = std::string::npos;
+			if ((int)lines.size() >= maxLines) return lines;
+			continue;
+		}
+
+		const std::string next = line + ch;
+		if (dc->TextWidth(dc->impl, next.c_str()) <= maxW) {
+			line = next;
+			if (ch == " ") lastBreak = line.size();   // 折り返せる位置を控える
+			continue;
+		}
+
+		// 収まらない：英数の途中なら直前の空白まで戻す
+		if (lastBreak != std::string::npos && lastBreak < line.size()) {
+			lines.push_back(line.substr(0, lastBreak - 1));
+			line = line.substr(lastBreak) + ch;
+		} else {
+			lines.push_back(line);
+			line = ch;
+		}
+		lastBreak = std::string::npos;
+
+		if ((int)lines.size() >= maxLines) {
+			// 打ち切り：最終行の末尾に ".." を付ける
+			std::string& last = lines.back();
+			last = UiEllipsize(dc, (last + "..").c_str(), maxW);
+			return lines;
+		}
+	}
+	if (!line.empty()) lines.push_back(line);
+	return lines;
+}
+
+// 折り返して描く。行の高さは TextHeight に合わせる。
+inline void UiDrawTextWrapped(const DrawContext* dc, const RECT& box, const char* text,
+	int padX) {
+	if (!dc->DrawText || !text) return;
+	const int lh = dc->TextHeight ? dc->TextHeight(dc->impl) : 20;
+	const int maxW = (int)(box.right - box.left) - padX * 2;
+	const int maxLines = lh > 0 ? (int)(box.bottom - box.top) / lh : 1;
+	if (maxLines <= 0) return;
+
+	const auto lines = UiWrapText(dc, text, maxW, maxLines);
+	for (size_t i = 0; i < lines.size(); ++i)
+		dc->DrawText(dc->impl, lines[i].c_str(),
+			(int)box.left + padX, (int)box.top + (int)i * lh);
+}
+
+// スクロールできることを示す細いバー。枠の右端に重ねて描く。
+//   total   … 全体の行数
+//   visible … 枠に入る行数
+//   scroll  … 今の先頭行
+// 全部見えている時は何も描かない（出しっぱなしにしない）。
+inline void UiDrawScrollbar(const DrawContext* dc, const RECT& box, int width,
+	int scroll, int visible, int total, const UiStyle& st) {
+	if (total <= visible || visible <= 0 || width <= 0) return;
+
+	const RECT track{ box.right - width, box.top, box.right, box.bottom };
+	dc->FillRect(dc->impl, track, st.item.r, st.item.g, st.item.b, 0.5f);
+
+	// つまみの長さと位置を、見えている割合から出す
+	const int h = (int)(track.bottom - track.top);
+	int th = h * visible / total;
+	if (th < 16) th = 16;                       // 短くなりすぎないようにする
+	const int room = h - th;                    // つまみが動ける範囲
+	const int maxScroll = total - visible;
+	const int ty = (int)track.top + (maxScroll > 0 ? room * scroll / maxScroll : 0);
+
+	const RECT thumb{ track.left, ty, track.right, ty + th };
+	dc->FillRect(dc->impl, thumb, st.itemHover.r, st.itemHover.g, st.itemHover.b, 0.95f);
 }

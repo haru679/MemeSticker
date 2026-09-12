@@ -32,7 +32,7 @@ public:
     void Create(SurfaceManager& surfaces, PluginManager& plugins,
                 AssetManager& assets, AudioManager& audio,
                 InputState& input, const int& cursorX, const int& cursorY,
-                const std::wstring& pluginDir);
+                const int& wheelNotches, const std::wstring& pluginDir);
 
     // 毎フレームの状態更新。戻り値は「再描画が必要か」。
     bool Update();
@@ -46,6 +46,8 @@ public:
 
 private:
     void Draw(const DrawContext* dc);          // パネルの中身を描く
+    // アイコンを枠に収めて描く（未設定なら既定アイコンで代替）
+    void DrawIcon(const DrawContext* dc, const RECT& box, int asset);
     int  HitTest(const HitTestContext* hc);    // 触れる場所だけ 1 を返す
     void RefreshList();                        // プラグイン一覧を取り直す
 
@@ -56,7 +58,9 @@ private:
     InputState*     m_input = nullptr;
     const int*      m_cursorX = nullptr;
     const int*      m_cursorY = nullptr;
+    const int*      m_wheel = nullptr;   // フレーム中に回ったホイール量
     std::wstring    m_pluginDir;
+    int             m_defaultIcon = 0;   // アイコン未設定のDLL用（exe隣から読む）
 
     int  m_surfaceId = 0;      // ランチャー本体のサーフェス
     bool m_visible = true;
@@ -64,8 +68,14 @@ private:
 
     // UI部品（状態だけ持つ。描画は Draw が行う）
     // 行の中のボタン矩形（描画と判定で同じものを使う）
-    struct RowRects { RECT vis, name, status, start, stop; };
+    struct RowRects { RECT vis, icon, name, status, start, stop; };
     RowRects RowLayout(int i) const;
+    RECT DescRect() const;     // 詳細の説明欄（行の高さから決まるので実測値を使う）
+    void ApplyRowRects();      // 行ボタンの矩形を今のスクロール位置に合わせる
+
+    int      m_lineHeight = 20;   // 直近に描いた時の行の高さ（説明欄の計算に使う）
+    int      m_descScroll = 0;    // 説明のスクロール位置（行単位）
+    int      m_descLines = 0;     // 説明の総行数（スクロールの上限に使う）
 
     UiStyle  m_style;          // 色の設定（描画ヘルパへ渡す）
     UiList   m_list;

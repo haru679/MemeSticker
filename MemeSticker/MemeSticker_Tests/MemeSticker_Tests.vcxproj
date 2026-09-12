@@ -112,8 +112,11 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\host\Asset\AssetManager.cpp" />
+    <ClCompile Include="..\host\Asset\AudioManager.cpp" />
     <ClCompile Include="..\host\Asset\ImageDecoder.cpp" />
     <ClCompile Include="..\host\External\stb_image.cpp" />
+    <ClCompile Include="..\host\Launcher\Launcher.cpp" />
+    <ClCompile Include="..\host\Plugin\PluginManager.cpp" />
     <ClCompile Include="..\host\Surface\SurfaceManager.cpp" />
     <ClCompile Include="anim_tests.cpp" />
     <ClCompile Include="asset_tests.cpp" />

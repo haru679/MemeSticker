@@ -173,6 +173,14 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     }
     if (ld->displayName.empty()) ld->displayName = ld->name;
 
+    // アイコンを読む。DLLフォルダ基準。無ければ 0 のままで、
+    // 描く側が基盤の既定アイコンで代替する。
+    {
+        const std::string icon = meta.GetString("icon");
+        if (!icon.empty() && ld->assets)
+            ld->iconAsset = ld->assets->LoadFromFileW(ResolveAssetPath(icon.c_str(), ld->dllDir));
+    }
+
     // 同じ name が既にいるなら弾く（後から来た方を採用しない）。
     // name は永続的な識別子なので、重複は作者側の設定ミスとして扱う。
     if (IsLoadedName(ld->name)) {
@@ -421,7 +429,8 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins() const
     out.reserve(m_plugins.size());
     for (const Loaded* ld : m_plugins)
         out.push_back(PluginInfo{ ld->pluginId, ld->name, ld->displayName,
-            ld->author, ld->version, ld->description, ld->running, ld->visible });
+            ld->author, ld->version, ld->description, ld->iconAsset,
+            ld->running, ld->visible });
     return out;
 }
 

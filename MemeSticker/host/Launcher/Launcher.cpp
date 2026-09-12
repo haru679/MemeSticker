@@ -21,14 +21,17 @@ namespace {
 
     const int kStatusW = 26;    // 起動状態の印（ボタンではなく表示のみ）
     const int kVisW    = 34;    // 表示トグル
-    const int kNameW   = 350;   // 名前（固定幅・見切る）
+    const int kIconW   = 26;    // 一覧のアイコン
+    const int kNameW   = 330;   // 名前（固定幅・見切る）
+    const int kIconBig = 64;    // 詳細のアイコン
+    const int kScrollW = 8;     // スクロールバーの幅（枠の右端に重ねる）
     const int kBtnW    = 68;    // 起動／終了
     const int kReloadW = 90;
     const int kOpenDirW = 90;   // plugins フォルダを開く
 
     // パネル幅は行の中身から決める（余りが出ないように）
-    const int kPanelW = kPad + kStatusW + kGap + kVisW + kGap + kNameW + kGap
-                      + kBtnW + kGap + kBtnW + kPad;
+    const int kPanelW = kPad + kVisW + kGap + kIconW + kGap + kNameW + kGap
+                      + kStatusW + kGap + kBtnW + kGap + kBtnW + kGap + kScrollW + kPad;
 
     // 状態を表す記号（画像を使わず文字で示す）
     const char* kMarkRunning = "\xE2\x96\xB6";   // ▶ 動作中
@@ -36,7 +39,7 @@ namespace {
     const char* kMarkShown   = "\xE2\x97\x8F";   // ● 表示中
     const char* kMarkHidden  = "\xE2\x97\x8B";   // ○ 非表示
 
-    const int kDetailH = 86;    // 詳細欄
+    const int kDetailH = 210;   // 詳細欄（アイコン＋名前/版＋説明3行ぶん）
     const int kPanelH  = kPad + kHeaderH + kGap + kRowH * kListRows + kPad + kDetailH;
 
     RECT HeaderRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kHeaderH }; }
@@ -63,6 +66,7 @@ Launcher::RowRects Launcher::RowLayout(int i) const
     RowRects r{};
     LONG x = row.left;
     r.vis    = RECT{ x, row.top, x + kVisW, row.bottom };    x = r.vis.right + kGap;
+    r.icon   = RECT{ x, row.top, x + kIconW, row.bottom };   x = r.icon.right + kGap;
     r.name   = RECT{ x, row.top, x + kNameW, row.bottom };   x = r.name.right + kGap;
     // 起動状態は Start/Stop の直前に置く（操作とその状態を隣り合わせにする）
     r.status = RECT{ x, row.top, x + kStatusW, row.bottom }; x = r.status.right + kGap;
@@ -71,10 +75,51 @@ Launcher::RowRects Launcher::RowLayout(int i) const
     return r;
 }
 
+// アイコンを枠の中に、縦横比を保って収めて描く。
+// 未設定（0）なら基盤の既定アイコンを使う。どちらも無ければ何も描かない。
+void Launcher::DrawIcon(const DrawContext* dc, const RECT& box, int asset)
+{
+    const int a = asset ? asset : m_defaultIcon;
+    if (!a || !dc->DrawImage) return;
+
+    const int iw = m_assets->WidthOf(a);
+    const int ih = m_assets->HeightOf(a);
+    const RECT fit = UiFitRect(box, iw, ih);
+
+    // DrawImage はサーフェス内 Placement で受けるので、左上基準で渡す
+    dc->DrawImage(dc->impl,
+        Placement{ Anchor::TopLeft, (int)fit.left, (int)fit.top,
+                   (int)(fit.right - fit.left), (int)(fit.bottom - fit.top) },
+        m_assets->GpuIdOf(a), 0);
+}
+
+// 説明欄の位置。アイコンの下端と「名前＋版」の2行のうち、低い方から始める。
+// 行の高さはフォント依存なので、直近に描いた時の実測値を使う。
+RECT Launcher::DescRect() const
+{
+    const LONG y = DetailTop();
+    const int  lh = m_lineHeight;
+    const LONG headBottom = y + (kIconBig > lh * 2 ? kIconBig : lh * 2);
+    return RECT{ kPad, headBottom + 4, kPanelW - kPad, y + kDetailH };
+}
+
+// 行ボタンの矩形を、今のスクロール位置に合わせて入れ直す。
+// 描画前にも必ず通す：一覧を作り直した直後は矩形が空なので、
+// これを飛ばすとパネルの左上にラベルだけが一瞬現れてしまう。
+void Launcher::ApplyRowRects()
+{
+    for (size_t i = 0; i < m_items.size(); ++i) {
+        const RowRects r = RowLayout((int)i);
+        m_btnVis[i].rect   = r.vis;
+        m_btnStart[i].rect = r.start;
+        m_btnStop[i].rect  = r.stop;
+    }
+}
+
 void Launcher::Create(SurfaceManager& surfaces, PluginManager& plugins,
     AssetManager& assets, AudioManager& audio,
     InputState& input, const int& cursorX, const int& cursorY,
-    const std::wstring& pluginDir)
+    const int& wheelNotches, const std::wstring& pluginDir)
 {
     m_surfaces = &surfaces;
     m_plugins  = &plugins;
@@ -83,12 +128,22 @@ void Launcher::Create(SurfaceManager& surfaces, PluginManager& plugins,
     m_input    = &input;
     m_cursorX  = &cursorX;
     m_cursorY  = &cursorY;
+    m_wheel    = &wheelNotches;
     m_pluginDir = pluginDir;
 
     m_list.rect      = ListRect();
     m_list.rowHeight = kRowH;
     m_btnReload.rect = ReloadRect();
     m_btnOpenDir.rect = OpenDirRect();
+
+    // アイコン未設定のDLL用に、基盤側の既定アイコンを読んでおく。
+    // plugins フォルダの親＝exe のある場所を基準にする（起動時の作業フォルダに依存させない）。
+    {
+        const size_t slash = m_pluginDir.find_last_of(L"\\/");
+        const std::wstring exeDir = (slash != std::wstring::npos)
+            ? m_pluginDir.substr(0, slash) : L".";
+        m_defaultIcon = m_assets->LoadFromFileW(exeDir + L"\\assets\\default_icon.png");
+    }
 
     RefreshList();
 
@@ -110,17 +165,13 @@ void Launcher::RefreshList()
     m_list.count = (int)m_items.size();
     if (m_list.selected >= m_list.count) m_list.selected = -1;
 
-    // 行ボタンを項目数に合わせて作り直し、矩形を割り当てる
+    // 行ボタンは項目数ぶん用意する。矩形はスクロールで動くので毎フレーム入れ直す。
     const size_t n = m_items.size();
     m_btnVis.assign(n, UiButton{});
     m_btnStart.assign(n, UiButton{});
     m_btnStop.assign(n, UiButton{});
-    for (size_t i = 0; i < n; ++i) {
-        RowRects r = RowLayout((int)i);
-        m_btnVis[i].rect   = r.vis;
-        m_btnStart[i].rect = r.start;
-        m_btnStop[i].rect  = r.stop;
-    }
+    m_list.ScrollBy(0);   // 項目が減った時にスクロール位置を丸める
+    ApplyRowRects();
     m_dirty = true;
 }
 
@@ -146,6 +197,26 @@ bool Launcher::Update()
 
     bool changed = false;
 
+    // ホイールでスクロール。カーソルが乗っている方（一覧／説明）を動かす。
+    if (*m_wheel != 0) {
+        if (UiHit(m_list.rect, mx, my)) {
+            const int before = m_list.scroll;
+            m_list.ScrollBy(-*m_wheel);   // 奥へ回すと下へ進む
+            if (m_list.scroll != before) changed = true;
+        }
+        else if (UiHit(DescRect(), mx, my)) {
+            const int before = m_descScroll;
+            const RECT d = DescRect();
+            const int rows = m_lineHeight > 0 ? (int)(d.bottom - d.top) / m_lineHeight : 1;
+            int maxScroll = m_descLines - rows;
+            if (maxScroll < 0) maxScroll = 0;
+            m_descScroll -= *m_wheel;
+            if (m_descScroll > maxScroll) m_descScroll = maxScroll;
+            if (m_descScroll < 0) m_descScroll = 0;
+            if (m_descScroll != before) changed = true;
+        }
+    }
+
     // 名前の欄を押したら選択（ボタンの上では選択を変えない）
     const int prevSel = m_list.selected;
     const int prevHover = m_list.hoveredRow;
@@ -154,12 +225,15 @@ bool Launcher::Update()
         RowRects r = RowLayout(m_list.hoveredRow);
         if (UiHit(r.name, mx, my)) m_list.selected = m_list.hoveredRow;
     }
+    if (m_list.selected != prevSel) m_descScroll = 0;   // 別の項目を選んだら先頭から
     if (m_list.selected != prevSel || m_list.hoveredRow != prevHover) changed = true;
 
-    // 行ごとのボタン
+    // 行ごとのボタン。見えていない行は枠の外に出るので判定を飛ばす。
+    ApplyRowRects();
     for (size_t i = 0; i < m_items.size(); ++i) {
-        const int id = m_items[i].pluginId;
+        if (!m_list.RowVisible((int)i)) continue;
 
+        const int id = m_items[i].pluginId;
         const bool hv = m_btnVis[i].hovered, hs = m_btnStart[i].hovered, hx = m_btnStop[i].hovered;
 
         if (m_btnVis[i].Update(mx, my, down, pressed, released)) {
@@ -209,6 +283,8 @@ void Launcher::Draw(const DrawContext* dc)
 {
     if (!m_visible) return;
 
+    ApplyRowRects();   // 一覧を作り直した直後でも正しい位置に描く
+
     const RECT full{ 0, 0, dc->width, dc->height };
     UiDrawPanel(dc, full, m_style);
 
@@ -220,8 +296,9 @@ void Launcher::Draw(const DrawContext* dc)
     UiDrawButton(dc, m_btnOpenDir, "Folder", m_style);
     UiDrawButton(dc, m_btnReload, "Reload", m_style);
 
-    // 一覧：[表示] 名前 [起動] [終了]
-    for (int i = 0; i < (int)m_items.size() && i < kListRows; ++i) {
+    // 一覧：[表示][アイコン] 名前 [状態][起動][終了]。見えている行だけ描く。
+    for (int i = 0; i < (int)m_items.size(); ++i) {
+        if (!m_list.RowVisible(i)) continue;
         const auto& it = m_items[i];
         const RowRects r = RowLayout(i);
 
@@ -237,6 +314,9 @@ void Launcher::Draw(const DrawContext* dc)
         // 表示トグル（押せるので背景あり）
         UiDrawButton(dc, m_btnVis[i], it.visible ? kMarkShown : kMarkHidden, m_style);
 
+        // アイコン（未設定なら既定のもの）。縦横比を保って枠に収める。
+        DrawIcon(dc, r.icon, it.iconAsset);
+
         // 名前（固定幅。長ければ見切る＝正式な名前は詳細欄で見せる）
         UiDrawTextClipped(dc, r.name, it.displayName.c_str(), 4);
 
@@ -248,23 +328,55 @@ void Launcher::Draw(const DrawContext* dc)
         UiDrawButton(dc, m_btnStop[i], "Stop", m_style);
     }
 
-    // 詳細（選択中のもの）
+    // 一覧のスクロールバー（全部見えている時は出ない）
+    UiDrawScrollbar(dc, m_list.rect, kScrollW,
+        m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
+
+    // 詳細（選択中のもの）：左に大きいアイコン、右に名前・版・作者・説明
     if (m_list.selected >= 0 && m_list.selected < (int)m_items.size()) {
         const auto& it = m_items[m_list.selected];
-        const LONG y = DetailTop();
-        const int lh = dc->TextHeight ? dc->TextHeight(dc->impl) : 20;
+        const LONG y  = DetailTop();
+        const int  lh = dc->TextHeight ? dc->TextHeight(dc->impl) : 20;
+        m_lineHeight = lh;   // 説明欄の位置計算に使う（Update から参照）
 
-        sprintf_s(buf, "%s  v%s", it.displayName.c_str(),
-            it.version.empty() ? "-" : it.version.c_str());
-        dc->DrawText(dc->impl, buf, kPad, (int)y);
+        DrawIcon(dc, RECT{ kPad, y, kPad + kIconBig, y + kIconBig }, it.iconAsset);
 
-        if (!it.author.empty()) {
-            sprintf_s(buf, "by %s", it.author.c_str());
-            dc->DrawText(dc->impl, buf, kPad, (int)y + lh);
-        }
+        // アイコンの右に名前と版。説明はその下に全幅で置く
+        //（行の高さはフォント依存なので、実測値から積み上げる）
+        const LONG tx = kPad + kIconBig + kGap * 2;
+        const RECT line1{ tx, y, kPanelW - kPad, y + lh };
+        const RECT line2{ tx, y + lh, kPanelW - kPad, y + lh * 2 };
+
+        const RECT descBox = DescRect();
+
+        // 1行目：正式な名前（一覧では見切れるのでここで全部見せる）
+        UiDrawTextClipped(dc, line1, it.displayName.c_str(), 0);
+
+        // 2行目：版と作者
+        if (!it.author.empty())
+            sprintf_s(buf, "v%s  /  %s",
+                it.version.empty() ? "-" : it.version.c_str(), it.author.c_str());
+        else
+            sprintf_s(buf, "v%s", it.version.empty() ? "-" : it.version.c_str());
+        UiDrawTextClipped(dc, line2, buf, 0);
+
+        // 説明：折り返した行を、スクロール位置から枠に入るぶんだけ描く
         if (!it.description.empty()) {
-            const RECT box{ kPad, y + lh * 2, kPanelW - kPad, y + lh * 3 };
-            UiDrawTextClipped(dc, box, it.description.c_str(), 0);
+            const int maxW = (int)(descBox.right - descBox.left);
+            const int rows = lh > 0 ? (int)(descBox.bottom - descBox.top) / lh : 1;
+            const auto lines = UiWrapText(dc, it.description.c_str(), maxW, 64);
+            m_descLines = (int)lines.size();
+
+            for (int k = 0; k < rows; ++k) {
+                const int idx = m_descScroll + k;
+                if (idx < 0 || idx >= (int)lines.size()) break;
+                dc->DrawText(dc->impl, lines[idx].c_str(),
+                    (int)descBox.left, (int)descBox.top + k * lh);
+            }
+            // 説明のスクロールバー
+            UiDrawScrollbar(dc, descBox, kScrollW, m_descScroll, rows, m_descLines, m_style);
+        } else {
+            m_descLines = 0;
         }
     }
 }

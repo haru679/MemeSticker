@@ -81,6 +81,7 @@ public:
         std::string author;        // 詳細に出す作者
         std::string version;       // 詳細に出すバージョン
         std::string description;   // 詳細に出す説明
+        int  iconAsset;            // アイコンのアセットハンドル（0=既定アイコン）
         bool running;              // 今動いているか（一覧の表示に使う）
         bool visible;              // 画面に出ているか（停止とは別の軸）
     };
@@ -102,6 +103,7 @@ private:
         bool keepUpdating = false;          // ポーズ中も更新を続けるか（内部計算）
         bool running = false;               // 今動いているか（OnInit 済みか）
         bool visible = true;                // 画面に出ているか（動作とは別）
+        int  iconAsset = 0;                 // plugin.json の icon を読んだもの（0=無し）
         std::wstring dllDir;                // このDLLがあるフォルダ。素材の相対パス解決の基準
         int  pluginId = 0;                  // 識別ID（読込順の連番。実行時のみ有効）
 
