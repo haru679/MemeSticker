@@ -285,6 +285,7 @@ bool PluginManager::StopPlugin(int pluginId)
         }
         if (ld->plugin.OnShutdown) ld->plugin.OnShutdown(ld->plugin.self);
         ld->running = false;
+        ForgetStashed(pluginId);
         return true;
     }
     return false;
@@ -336,6 +337,7 @@ bool PluginManager::ShowPlugin(int pluginId)
         if (ld->visible) return false;
         if (ld->surfaces) ld->surfaces->SetVisibleByOwner(ld, true);
         ld->visible = true;
+        ForgetStashed(pluginId);   // 別経路で戻したので退避の記録は捨てる
         return true;
     }
     return false;
@@ -346,6 +348,64 @@ bool PluginManager::IsPluginVisible(int pluginId) const
     for (const Loaded* ld : m_plugins)
         if (ld->pluginId == pluginId) return ld->visible;
     return false;
+}
+
+void PluginManager::ForgetStashed(int pluginId)
+{
+    for (size_t i = 0; i < m_stashed.size(); ++i) {
+        if (m_stashed[i] == pluginId) { m_stashed.erase(m_stashed.begin() + i); return; }
+    }
+}
+
+// 一時退避：非表示にしてフォーカスを外し、履歴に積む。
+bool PluginManager::StashPlugin(int pluginId)
+{
+    if (!HidePlugin(pluginId)) return false;   // 既に非表示なら何もしない
+    ForgetStashed(pluginId);                   // 二重に積まない
+    m_stashed.push_back(pluginId);
+    return true;
+}
+
+// 復帰：履歴の最後から順に、まだ戻せるものを探して表示＋フォーカスを返す。
+// 途中で停止・アンロードされていたものは捨てながら進む。
+bool PluginManager::RestoreLastStashed()
+{
+    while (!m_stashed.empty()) {
+        const int id = m_stashed.back();
+        m_stashed.pop_back();
+
+        for (Loaded* ld : m_plugins) {
+            if (ld->pluginId != id) continue;
+            if (!ld->running) break;           // 停止済み＝復帰対象にしない
+            if (ld->visible) break;            // 既に表示されている
+            if (ld->surfaces) {
+                ld->surfaces->SetVisibleByOwner(ld, true);
+                ld->surfaces->SetFocus(id);    // また触る前提なのでフォーカスも返す
+            }
+            ld->visible = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+// 一括復帰：退避した全部を表示に戻す。どれを触るかは決まらないので
+// フォーカスは触らない（1つだけ出して触るのは RestoreLastStashed の役目）。
+int PluginManager::RestoreAllStashed()
+{
+    int restored = 0;
+    for (int id : m_stashed) {
+        for (Loaded* ld : m_plugins) {
+            if (ld->pluginId != id) continue;
+            if (!ld->running || ld->visible) break;   // 停止済み・既に表示は対象外
+            if (ld->surfaces) ld->surfaces->SetVisibleByOwner(ld, true);
+            ld->visible = true;
+            ++restored;
+            break;
+        }
+    }
+    m_stashed.clear();
+    return restored;
 }
 
 std::string PluginManager::DisplayNameOf(int pluginId) const
@@ -369,6 +429,7 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins() const
 void PluginManager::UnloadOne(Loaded* ld)
 {
     if (!ld) return;
+    ForgetStashed(ld->pluginId);
     // 1) このプラグイン所有のサーフェスを先に全削除（描画・判定の呼び出しを止める）
     if (ld->surfaces) {
         ld->surfaces->DestroyByOwner(ld);

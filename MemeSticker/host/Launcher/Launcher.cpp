@@ -206,7 +206,7 @@ void Launcher::Draw(const DrawContext* dc)
         const RowRects r = RowLayout(i);
 
         // 行の背景（選択・ホバー）
-        const RECT row = m_list.RowRect(i);
+        const RECT row = m_list.RowRect(i); 
         if (i == m_list.selected)
             dc->FillRect(dc->impl, row, m_style.selected.r, m_style.selected.g,
                 m_style.selected.b, m_style.selected.a);

@@ -34,6 +34,9 @@ namespace {
 	const int      kHotkeyInteractId = 3;   // Ctrl+Alt+D で 対話/鑑賞（フックON/OFF）トグル
 	const int      kHotkeyReloadId = 4;   // Ctrl+Alt+R で plugins フォルダの再読み込み
 	const int      kHotkeyLauncherId = 5;   // Ctrl+Alt+L でランチャーの表示切替
+	const int      kHotkeyStashId = 6;   // Ctrl+Alt+H で退避／全部復帰
+	const int      kHotkeyRestoreOneId = 8;   // Ctrl+Alt+Shift+H で1つだけ復帰
+	const int      kHotkeyStopFocusId = 7;   // Ctrl+Alt+X でフォーカス中を停止
 
 	Renderer       g_renderer;
 	SurfaceManager g_surfaces;
@@ -260,6 +263,39 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 			SetHook(g_hookActive, GetModuleHandleW(nullptr));
 			break;
 
+		case kHotkeyStashId:                        // Ctrl+Alt+H
+		{
+			// 作業の合間に触ったプラグインを引っ込める／まとめて出す。
+			// フォーカス中があれば退避、無ければ退避した全部を戻す。
+			// 一括で戻す時はどれを触るか決まらないので、フォーカスは触らない。
+			const int fid = g_surfaces.FocusedPluginId();
+			if (fid != MEMESTICKER_NO_FOCUS && fid != MEMESTICKER_HOST_PLUGINID)
+				g_pluginManager.StashPlugin(fid);
+			else
+				g_pluginManager.RestoreAllStashed();
+			g_launcher.Refresh();   // 一覧の表示状態を合わせる
+			g_needsRedraw = true;
+			break;
+		}
+
+		case kHotkeyRestoreOneId:                   // Ctrl+Alt+Shift+H
+			// 1つだけ出して、そのまま触れるようにフォーカスも返す
+			g_pluginManager.RestoreLastStashed();
+			g_launcher.Refresh();
+			g_needsRedraw = true;
+			break;
+
+		case kHotkeyStopFocusId:                    // Ctrl+Alt+X
+		{
+			// もう触らないものを止める（退避と違い、進行状況は破棄される）
+			const int fid = g_surfaces.FocusedPluginId();
+			if (fid != MEMESTICKER_NO_FOCUS && fid != MEMESTICKER_HOST_PLUGINID)
+				g_pluginManager.StopPlugin(fid);
+			g_launcher.Refresh();
+			g_needsRedraw = true;
+			break;
+		}
+
 		case kHotkeyLauncherId:                     // Ctrl+Alt+L
 			g_launcher.SetVisible(!g_launcher.IsVisible());
 			g_needsRedraw = true;
@@ -398,6 +434,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	RegisterHotKey(hWnd, kHotkeyInteractId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D');
 	RegisterHotKey(hWnd, kHotkeyReloadId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'R');
 	RegisterHotKey(hWnd, kHotkeyLauncherId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'L');
+	RegisterHotKey(hWnd, kHotkeyStashId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'H');
+	RegisterHotKey(hWnd, kHotkeyRestoreOneId, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'H');
+	RegisterHotKey(hWnd, kHotkeyStopFocusId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'X');
 
 	// === 右上：今フォーカス中のサーフェスのDLL名を表示（host所有・文字だけ）===
 	g_surfaces.CreateHostDraw(

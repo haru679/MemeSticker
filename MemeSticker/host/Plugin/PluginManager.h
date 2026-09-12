@@ -55,6 +55,19 @@ public:
     bool HidePlugin(int pluginId);
     bool IsPluginVisible(int pluginId) const;
 
+    //--- ショートカットによる一時退避 -------------------------------
+    // 作業の合間にプラグインを触り、いったん引っ込めて、また出す、という
+    // 使い方のための仕組み。ランチャーの表示切替とは意図が違うので履歴を分ける。
+    //   退避　　：非表示にしてフォーカスを外し、履歴に積む
+    //   1つ復帰：履歴の最後を戻し、フォーカスも返す（すぐ触る前提）
+    //   一括復帰：退避した全部を戻す。どれを触るかは決まらないのでフォーカスは触らない
+    // ランチャーから表示に戻された・停止された・アンロードされた場合は
+    // 履歴から取り除く（既に消えたものを復帰しようとしないため）。
+    bool StashPlugin(int pluginId);   // 退避（成功でtrue）
+    bool RestoreLastStashed();        // 直近の1つを復帰（フォーカスも返す）
+    int  RestoreAllStashed();         // 退避した全部を復帰（戻した数を返す）
+    bool HasStashed() const { return !m_stashed.empty(); }
+
     // pluginId から表示名を引く（見つからなければ空文字）。
     // 基盤の名前は呼ぶ側が持つ（ここはDLLの分だけを答える）。
     std::string DisplayNameOf(int pluginId) const;
@@ -137,4 +150,8 @@ private:
     // 次に配るID。単調増加のみで、アンロードしても詰め直さない
     // （フォーカス等が実行中のIDを参照するため、途中で番号が動くと壊れる）。
     int m_nextPluginId = MEMESTICKER_FIRST_DLL_ID;
+
+    // ショートカットで退避したプラグインID。後入れ先出しで戻す。
+    std::vector<int> m_stashed;
+    void ForgetStashed(int pluginId);   // 履歴から取り除く
 };

@@ -37,6 +37,9 @@ public:
     // 毎フレームの状態更新。戻り値は「再描画が必要か」。
     bool Update();
 
+    // 一覧を取り直す。ショートカット等、ランチャー以外から状態を変えた後に呼ぶ。
+    void Refresh() { RefreshList(); }
+
     // 表示/非表示の切り替え（ホットキーから呼ぶ）
     void SetVisible(bool v);
     bool IsVisible() const { return m_visible; }
