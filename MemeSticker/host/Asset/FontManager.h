@@ -54,6 +54,10 @@ public:
 	// UI側が文字を縦中央に置く時の基準になる。未生成なら pxSize で概算。
 	int LineHeight() const { return m_lineHeight > 0 ? m_lineHeight : (int)m_pxSize; }
 
+	// 文字列の幅（px）。グリフの送り幅を足して求める。
+	// UI側が「枠に収まるか」を判断するのに使う（収まらなければ見切る）。
+	int MeasureWidth(const wchar_t* text);
+
 private:
 	// 1文字をD2D+WICでRGBAビットマップに描く。成功で pixels/w/h/advance を埋める。
 	bool RasterizeGlyph(wchar_t ch, std::vector<uint8_t>& pixels, int& w, int& h, int& advance);

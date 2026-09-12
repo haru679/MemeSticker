@@ -186,6 +186,17 @@ bool FontManager::RasterizeGlyph(wchar_t ch, std::vector<uint8_t>& pixels,
 	return true;
 }
 
+int FontManager::MeasureWidth(const wchar_t* text)
+{
+	if (!text) return 0;
+	int w = 0;
+	for (const wchar_t* p = text; *p; ++p) {
+		const Glyph* g = GetGlyph(*p);
+		if (g) w += g->advance;
+	}
+	return w;
+}
+
 const Glyph* FontManager::GetGlyph(wchar_t ch)
 {
 	// キャッシュにあれば再利用

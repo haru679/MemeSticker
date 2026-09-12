@@ -297,6 +297,7 @@ bool PluginManager::StartPlugin(int pluginId)
         if (ld->running) return false;
         if (ld->plugin.OnInit) ld->plugin.OnInit(ld->plugin.self, &ld->api);
         ld->running = true;
+        ld->visible = true;   // 起動したら見える状態から始める
         return true;
     }
     return false;
@@ -306,6 +307,44 @@ bool PluginManager::IsRunning(int pluginId) const
 {
     for (const Loaded* ld : m_plugins)
         if (ld->pluginId == pluginId) return ld->running;
+    return false;
+}
+
+// 表示／非表示。停止と違って OnShutdown は呼ばず、サーフェスも残す。
+// 動き続けたまま画面から消えるだけなので、戻した時は続きから見える。
+bool PluginManager::HidePlugin(int pluginId)
+{
+    for (Loaded* ld : m_plugins) {
+        if (ld->pluginId != pluginId) continue;
+        if (!ld->visible) return false;
+        if (ld->surfaces) {
+            ld->surfaces->SetVisibleByOwner(ld, false);
+            // 見えないものへ入力を送らない
+            if (ld->surfaces->FocusedPluginId() == ld->pluginId)
+                ld->surfaces->ClearFocus();
+        }
+        ld->visible = false;
+        return true;
+    }
+    return false;
+}
+
+bool PluginManager::ShowPlugin(int pluginId)
+{
+    for (Loaded* ld : m_plugins) {
+        if (ld->pluginId != pluginId) continue;
+        if (ld->visible) return false;
+        if (ld->surfaces) ld->surfaces->SetVisibleByOwner(ld, true);
+        ld->visible = true;
+        return true;
+    }
+    return false;
+}
+
+bool PluginManager::IsPluginVisible(int pluginId) const
+{
+    for (const Loaded* ld : m_plugins)
+        if (ld->pluginId == pluginId) return ld->visible;
     return false;
 }
 
@@ -322,7 +361,7 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins() const
     out.reserve(m_plugins.size());
     for (const Loaded* ld : m_plugins)
         out.push_back(PluginInfo{ ld->pluginId, ld->name, ld->displayName,
-            ld->author, ld->version, ld->description, ld->running });
+            ld->author, ld->version, ld->description, ld->running, ld->visible });
     return out;
 }
 

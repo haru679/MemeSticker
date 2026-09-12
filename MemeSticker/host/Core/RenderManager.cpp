@@ -45,6 +45,18 @@ static int HostTextHeight(void* impl)
 	return br->font ? br->font->LineHeight() : 0;
 }
 
+// DrawContext.TextWidth の実体。
+static int HostTextWidth(void* impl, const char* utf8)
+{
+	DrawBridge* br = (DrawBridge*)impl;
+	if (!br->font || !utf8) return 0;
+	int wlen = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
+	if (wlen <= 1) return 0;
+	std::wstring w(wlen - 1, L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, utf8, -1, &w[0], wlen);
+	return br->font->MeasureWidth(w.c_str());
+}
+
 //------------------------------------------------------------
 // DrawContext.DrawText の実体。UTF-8文字列を1文字ずつグリフ化して並べて描く。
 // x,y はサーフェス内ローカル座標。グリフは FontManager がテクスチャ化・キャッシュ。
@@ -109,6 +121,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.DrawImage = HostDrawImage;
 			dc.DrawText = HostDrawText;
 			dc.TextHeight = HostTextHeight;
+			dc.TextWidth = HostTextWidth;
 			s.onDrawHost(&dc);
 		}
 		else if (s.plugin && s.plugin->OnDraw) {
@@ -122,6 +135,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.DrawImage = HostDrawImage;
 			dc.DrawText = HostDrawText;
 			dc.TextHeight = HostTextHeight;
+			dc.TextWidth = HostTextWidth;
 			s.plugin->OnDraw(s.plugin->self, s.pluginSurfaceId, &dc);
 		}
 		else {

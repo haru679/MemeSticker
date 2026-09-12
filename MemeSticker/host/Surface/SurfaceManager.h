@@ -146,6 +146,10 @@ public:
 	
 	// 指定オーナーのサーフェスを全削除（プラグインのアンロード時に使う）
 	void DestroyByOwner(const void* owner);
+
+	// 指定オーナーのサーフェスをまとめて表示／非表示にする。
+	// プラグイン単位の表示切替に使う（中身は動いたまま、画面から消すだけ）。
+	void SetVisibleByOwner(const void* owner, bool visible);
 	
 	// 単一サーフェスをIDで削除
 	void Destroy(int id);

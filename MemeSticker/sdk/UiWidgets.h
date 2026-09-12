@@ -108,15 +108,52 @@ struct UiStyle {
 	int     padX = 8;                                     // 文字の左余白
 };
 
-// 文字を矩形の中に縦中央で描く。
+// 文字の縦位置を矩形の中央に合わせる。
 // DrawText は y を文字の上端として扱うので、行の高さとの差を半分だけ下げる。
 // 行の高さはフォント依存なので TextHeight で問い合わせる（決め打ちしない）。
+inline int UiTextTop(const DrawContext* dc, const RECT& box) {
+	const int th = dc->TextHeight ? dc->TextHeight(dc->impl) : 0;
+	return (int)box.top + ((int)(box.bottom - box.top) - th) / 2;
+}
+
+// 文字を矩形の中に縦中央・左寄せで描く（はみ出しはそのまま）。
 inline void UiDrawTextIn(const DrawContext* dc, const RECT& box, const char* text, int padX) {
 	if (!dc->DrawText || !text) return;
-	const int th = dc->TextHeight ? dc->TextHeight(dc->impl) : 0;
-	const int h = (int)(box.bottom - box.top);
-	const int y = (int)box.top + (h - th) / 2;
-	dc->DrawText(dc->impl, text, (int)box.left + padX, y);
+	dc->DrawText(dc->impl, text, (int)box.left + padX, UiTextTop(dc, box));
+}
+
+// 枠に収まらない文字を後ろから削って ".." を付ける。
+// 一覧では見切れてよい（正式な名前は詳細側で見せる）という方針のための関数。
+inline std::string UiEllipsize(const DrawContext* dc, const char* text, int maxW) {
+	std::string s = text ? text : "";
+	if (!dc->TextWidth || s.empty()) return s;
+	if (dc->TextWidth(dc->impl, s.c_str()) <= maxW) return s;
+
+	// 末尾から1文字ずつ削る。UTF-8 は複数バイトなので、継続バイト(10xxxxxx)を
+	// 落としてから先頭バイトも落とす（途中で切ると文字が壊れる）。
+	while (!s.empty()) {
+		while (!s.empty() && ((unsigned char)s.back() & 0xC0) == 0x80) s.pop_back();
+		if (!s.empty()) s.pop_back();
+		std::string t = s + "..";
+		if (dc->TextWidth(dc->impl, t.c_str()) <= maxW) return t;
+	}
+	return s;
+}
+
+// 枠に収めて描く（収まらなければ見切る）
+inline void UiDrawTextClipped(const DrawContext* dc, const RECT& box, const char* text, int padX) {
+	if (!dc->DrawText || !text) return;
+	const int maxW = (int)(box.right - box.left) - padX * 2;
+	const std::string s = UiEllipsize(dc, text, maxW);
+	dc->DrawText(dc->impl, s.c_str(), (int)box.left + padX, UiTextTop(dc, box));
+}
+
+// 枠の中央に描く（ボタンのラベル用）
+inline void UiDrawTextCentered(const DrawContext* dc, const RECT& box, const char* text) {
+	if (!dc->DrawText || !text) return;
+	const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, text) : 0;
+	const int x = (int)box.left + ((int)(box.right - box.left) - tw) / 2;
+	dc->DrawText(dc->impl, text, x, UiTextTop(dc, box));
 }
 
 // パネル（UIを載せる箱）の背景を塗る
@@ -129,7 +166,7 @@ inline void UiDrawButton(const DrawContext* dc, const UiButton& b, const char* l
 	const UiStyle& st) {
 	const UiColor& c = b.pressed ? st.itemActive : (b.hovered ? st.itemHover : st.item);
 	dc->FillRect(dc->impl, b.rect, c.r, c.g, c.b, c.a);
-	UiDrawTextIn(dc, b.rect, label, st.padX);
+	UiDrawTextCentered(dc, b.rect, label);
 }
 
 // リストの1行（選択・ホバーで背景が変わる）。文字は呼ぶ側が用意する。
@@ -138,5 +175,5 @@ inline void UiDrawListRow(const DrawContext* dc, const UiList& l, int i,
 	const RECT row = l.RowRect(i);
 	if (i == l.selected)         dc->FillRect(dc->impl, row, st.selected.r, st.selected.g, st.selected.b, st.selected.a);
 	else if (i == l.hoveredRow)  dc->FillRect(dc->impl, row, st.itemHover.r, st.itemHover.g, st.itemHover.b, st.itemHover.a);
-	UiDrawTextIn(dc, row, label, st.padX);
+	UiDrawTextClipped(dc, row, label, st.padX);
 }

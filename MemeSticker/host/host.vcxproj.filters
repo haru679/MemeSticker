@@ -28,9 +28,6 @@
     <Filter Include="Json">
       <UniqueIdentifier>{6ecdbe6d-db0a-4507-90e2-12e30b5dc435}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Ui">
-      <UniqueIdentifier>{9a9e0b80-9e2e-43f1-9d95-b9f63169ec82}</UniqueIdentifier>
-    </Filter>
     <Filter Include="External">
       <UniqueIdentifier>{390d4434-f7e1-412b-a236-c4a444b2e3c6}</UniqueIdentifier>
     </Filter>

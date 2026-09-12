@@ -35,6 +35,8 @@ extern "C" {
         void (*DrawText)(void* impl, const char* utf8, int x, int y);
         // 1行の文字の高さ（px）。文字を縦中央に揃える時の基準に使う。
         int  (*TextHeight)(void* impl);
+        // 文字列の幅（px）。枠に収めるか見切るかの判断に使う。
+        int  (*TextWidth)(void* impl, const char* utf8);
     };
 
     // 座標・サイズをここでまとめて渡す。将来ボタン種別や修飾キーを足せる。

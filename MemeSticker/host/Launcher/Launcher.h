@@ -60,10 +60,18 @@ private:
     bool m_dirty = true;       // 表示内容が変わったか（再描画の判定）
 
     // UI部品（状態だけ持つ。描画は Draw が行う）
+    // 行の中のボタン矩形（描画と判定で同じものを使う）
+    struct RowRects { RECT vis, name, status, start, stop; };
+    RowRects RowLayout(int i) const;
+
     UiStyle  m_style;          // 色の設定（描画ヘルパへ渡す）
     UiList   m_list;
-    UiButton m_btnReload;
-    UiButton m_btnToggle;      // 選択中プラグインの起動／停止
+    UiButton m_btnReload;      // ヘッダ右のリロード
+
+    // 行ごとのボタン。項目数に合わせて作り直す（押下状態を行ごとに持つため）
+    std::vector<UiButton> m_btnVis;     // 表示／非表示のトグル
+    std::vector<UiButton> m_btnStart;   // 起動
+    std::vector<UiButton> m_btnStop;    // 終了
 
     std::vector<PluginManager::PluginInfo> m_items;   // 表示中の一覧
 };

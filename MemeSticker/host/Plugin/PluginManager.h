@@ -48,6 +48,13 @@ public:
     bool StopPlugin(int pluginId);
     bool IsRunning(int pluginId) const;
 
+    // 表示／非表示（動作はそのまま、画面から消すだけ）。
+    // 停止とは別の軸：止めずに隠せるので、常駐したまま視界から外せる。
+    // 非表示にするとフォーカスも外す（見えないものへ入力を送らない）。
+    bool ShowPlugin(int pluginId);
+    bool HidePlugin(int pluginId);
+    bool IsPluginVisible(int pluginId) const;
+
     // pluginId から表示名を引く（見つからなければ空文字）。
     // 基盤の名前は呼ぶ側が持つ（ここはDLLの分だけを答える）。
     std::string DisplayNameOf(int pluginId) const;
@@ -62,6 +69,7 @@ public:
         std::string version;       // 詳細に出すバージョン
         std::string description;   // 詳細に出す説明
         bool running;              // 今動いているか（一覧の表示に使う）
+        bool visible;              // 画面に出ているか（停止とは別の軸）
     };
     std::vector<PluginInfo> ListPlugins() const;
 
@@ -80,6 +88,7 @@ private:
         AudioManager*   audio = nullptr;    // LoadSound/Play 実体が使う
         bool keepUpdating = false;          // ポーズ中も更新を続けるか（内部計算）
         bool running = false;               // 今動いているか（OnInit 済みか）
+        bool visible = true;                // 画面に出ているか（動作とは別）
         std::wstring dllDir;                // このDLLがあるフォルダ。素材の相対パス解決の基準
         int  pluginId = 0;                  // 識別ID（読込順の連番。実行時のみ有効）
 

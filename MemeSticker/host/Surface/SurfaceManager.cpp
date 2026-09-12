@@ -106,6 +106,13 @@ void SurfaceManager::DestroyByOwner(const void* owner)
 }
 
 //------------------------------------------------------------
+// プラグイン単位の表示切替。中身は動いたまま、描画と当たり判定から外れる。
+void SurfaceManager::SetVisibleByOwner(const void* owner, bool visible)
+{
+	for (Surface& s : m_surfaces)
+		if (s.owner == owner) s.visible = visible;
+}
+
 void SurfaceManager::Destroy(int id)
 {
 	if (IsDragging()) EndDrag();   // 消える対象を掴んでいた場合の保険
