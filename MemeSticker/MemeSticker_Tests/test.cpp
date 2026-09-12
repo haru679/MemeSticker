@@ -280,3 +280,41 @@ TEST(SurfaceBoundary, HostHitTest_ReceivesLocalCoords) {
     EXPECT_EQ(gotLx, 50);   // 250 - 200
     EXPECT_EQ(gotLy, 30);   // 130 - 100
 }
+
+// --- 最前面の判定（重なり順を尊重するため）-----------------------------
+// UI が「今カーソルの下にいるのは自分か」を確かめるのに使う。
+// これを見ずに座標だけで操作を判定すると、手前に別のサーフェスがあっても
+// 下のボタンが押せてしまう。
+
+TEST(SurfaceBoundary, TopmostIdAt_ReturnsFrontSurface) {
+    SurfaceManager m = MakeManager();
+    const int back = m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);
+    const int front = m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);
+    EXPECT_EQ(m.TopmostIdAt(50, 50), front);   // 後から作った方が手前
+    EXPECT_NE(m.TopmostIdAt(50, 50), back);
+}
+
+// 重なっていない場所では、それぞれのサーフェスが返る
+TEST(SurfaceBoundary, TopmostIdAt_PicksByPosition) {
+    SurfaceManager m = MakeManager();
+    const int a = m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);
+    const int b = m.Create(Placement{ Anchor::TopLeft, 200, 0, 100, 100 }, 1, 1, 1, 1);
+    EXPECT_EQ(m.TopmostIdAt(50, 50), a);
+    EXPECT_EQ(m.TopmostIdAt(250, 50), b);
+}
+
+TEST(SurfaceBoundary, TopmostIdAt_NothingThereReturnsZero) {
+    SurfaceManager m = MakeManager();
+    m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);
+    EXPECT_EQ(m.TopmostIdAt(500, 500), 0);
+}
+
+// 透明を返す部分は拾わないので、下のサーフェスが最前面になる
+TEST(SurfaceBoundary, TopmostIdAt_SkipsTransparentPart) {
+    SurfaceManager m = MakeManager();
+    const int back = m.Create(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, 1, 1, 1, 1);
+    m.CreateHostDraw(Placement{ Anchor::TopLeft, 0, 0, 100, 100 }, nullptr,
+        [](const HitTestContext* hc) { return hc->lx < 50 ? 1 : 0; });
+    EXPECT_NE(m.TopmostIdAt(10, 50), back);    // 不透明側は手前が拾う
+    EXPECT_EQ(m.TopmostIdAt(80, 50), back);    // 透明側は下へ抜ける
+}

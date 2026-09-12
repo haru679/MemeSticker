@@ -72,6 +72,7 @@ private:
     RowRects RowLayout(int i) const;
     RECT DescRect() const;     // 詳細の説明欄（行の高さから決まるので実測値を使う）
     void ApplyRowRects();      // 行ボタンの矩形を今のスクロール位置に合わせる
+    bool ClearHoverStates();   // ホバー・押下を解除（手前に隠れた時。変化があれば true）
 
     int      m_lineHeight = 20;   // 直近に描いた時の行の高さ（説明欄の計算に使う）
     int      m_descScroll = 0;    // 説明のスクロール位置（行単位）

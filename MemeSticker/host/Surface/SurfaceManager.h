@@ -176,6 +176,11 @@ public:
 	// 一次判定(矩形)＋プラグインがあればOnHitTestで二次判定
 	bool HitTest(int x, int y) const;
 
+	// その座標でクリックを拾う最前面サーフェスのID（無ければ0）。
+	// 重なり順を無視して操作されないよう、UI側が「今カーソルの下は自分か」を
+	// 確かめるために使う。
+	int  TopmostIdAt(int x, int y) const;
+
 	// ドラッグ（ホストの責務。プラグインは自分が動いたことを知らなくてよい）
 	bool BeginDrag(int x, int y);         // 掴めたらtrue（同時に最前面へ）
 	void UpdateDrag(int x, int y);

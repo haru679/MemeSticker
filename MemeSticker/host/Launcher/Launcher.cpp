@@ -116,6 +116,26 @@ void Launcher::ApplyRowRects()
     }
 }
 
+// ホバーと押下を解除する。手前に別のサーフェスが来た時に呼ぶ。
+// 触れないのに光ったままにしないための後始末。
+bool Launcher::ClearHoverStates()
+{
+    bool changed = false;
+    auto clear = [&](UiButton& b) {
+        if (b.hovered || b.pressed) changed = true;
+        b.hovered = false;
+        b.pressed = false;
+    };
+    clear(m_btnReload);
+    clear(m_btnOpenDir);
+    for (auto& b : m_btnVis)   clear(b);
+    for (auto& b : m_btnStart) clear(b);
+    for (auto& b : m_btnStop)  clear(b);
+
+    if (m_list.hoveredRow != -1) { m_list.hoveredRow = -1; changed = true; }
+    return changed;
+}
+
 void Launcher::Create(SurfaceManager& surfaces, PluginManager& plugins,
     AssetManager& assets, AudioManager& audio,
     InputState& input, const int& cursorX, const int& cursorY,
@@ -190,6 +210,14 @@ bool Launcher::Update()
     const RECT abs = resolveToAbsolute(pl, m_surfaces->MonitorRect());
     const int mx = *m_cursorX - abs.left;
     const int my = *m_cursorY - abs.top;
+
+    // 重なり順を尊重する。カーソルの下の最前面が自分でなければ操作を受けない。
+    // 台帳の判定（矩形＋ヒットテスト）をそのまま使うので、プラグインと同じ規則になる。
+    if (m_surfaces->TopmostIdAt(*m_cursorX, *m_cursorY) != m_surfaceId) {
+        const bool cleared = ClearHoverStates();
+        if (m_dirty) { m_dirty = false; return true; }
+        return cleared;
+    }
 
     const bool down     = m_input->IsDown(VK_LBUTTON);
     const bool pressed  = m_input->IsPressed(VK_LBUTTON);

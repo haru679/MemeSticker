@@ -181,6 +181,14 @@ bool SurfaceManager::HitTest(int x, int y) const
 	return FindTopmostAt(x, y) >= 0;
 }
 
+// その座標でクリックを拾う最前面サーフェスのID（無ければ0）。
+// 重なり順を無視して操作されないよう、UI側の判定に使う。
+int SurfaceManager::TopmostIdAt(int x, int y) const
+{
+	const int idx = FindTopmostAt(x, y);
+	return idx >= 0 ? m_surfaces[idx].id : 0;
+}
+
 // フォーカス更新：クリック位置に矩形が重なる最前面サーフェスの持ち主を記録する。
 // ここでは OnHitTest（ピクセル透明判定）を使わず矩形だけで見る。理由は、
 // クリック透過のゲーム画面でも「その領域を触ったらキー入力の宛先にしたい」ため

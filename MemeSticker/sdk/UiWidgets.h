@@ -284,9 +284,9 @@ inline void UiDrawTextWrapped(const DrawContext* dc, const RECT& box, const char
 }
 
 // スクロールできることを示す細いバー。枠の右端に重ねて描く。
-//   total   … 全体の行数
-//   visible … 枠に入る行数
-//   scroll  … 今の先頭行
+// total   … 全体の行数
+// visible … 枠に入る行数
+// scroll  … 今の先頭行
 // 全部見えている時は何も描かない（出しっぱなしにしない）。
 inline void UiDrawScrollbar(const DrawContext* dc, const RECT& box, int width,
 	int scroll, int visible, int total, const UiStyle& st) {
