@@ -69,6 +69,7 @@ private:
 
     UiStyle  m_style;          // 色の設定（描画ヘルパへ渡す）
     UiList   m_list;
+    UiButton m_btnOpenDir;     // plugins フォルダをエクスプローラーで開く
     UiButton m_btnReload;      // ヘッダ右のリロード
 
     // 行ごとのボタン。項目数に合わせて作り直す（押下状態を行ごとに持つため）
