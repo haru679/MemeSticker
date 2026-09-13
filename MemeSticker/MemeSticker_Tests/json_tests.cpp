@@ -85,3 +85,67 @@ TEST(Json, SkipsArrays) {
     ASSERT_TRUE(js.Parse(R"({"list":[1,2,3],"after":"yes"})"));
     EXPECT_EQ(js.GetString("after"), "yes");
 }
+
+// --- 配列 -------------------------------------------------------------
+// ホットキー設定のように「同じ形の項目が並ぶ」データを読むために使う。
+// 要素はフラットなキー（hotkeys.0.id）で引き、個数は ArrayCount で取る。
+
+static const char* kHotkeyJson = R"({
+  "name": "Host",
+  "hotkeys": [
+    { "id": "quit",   "name": "終了",     "key": "Ctrl+Alt+Q" },
+    { "id": "toggle", "name": "表示切替", "key": "Ctrl+Alt+S" },
+    { "id": "reload", "name": "再読込",   "key": "" }
+  ],
+  "after": "yes"
+})";
+
+TEST(Json, ParsesObjectArray) {
+    Json js;
+    ASSERT_TRUE(js.Parse(kHotkeyJson));
+    EXPECT_EQ(js.ArrayCount("hotkeys"), 3);
+    EXPECT_EQ(js.GetString("hotkeys.0.id"), "quit");
+    EXPECT_EQ(js.GetString("hotkeys.1.key"), "Ctrl+Alt+S");
+}
+
+// 空文字は「割り当てを消した」状態を表すので、項目が無いのとは区別する
+TEST(Json, EmptyStringIsKeptAsValue) {
+    Json js;
+    ASSERT_TRUE(js.Parse(kHotkeyJson));
+    EXPECT_TRUE(js.Has("hotkeys.2.key"));
+    EXPECT_EQ(js.GetString("hotkeys.2.key"), "");
+}
+
+// 配列の後ろにあるキーも読める（読み飛ばしで終わらせない）
+TEST(Json, ContinuesAfterArray) {
+    Json js;
+    ASSERT_TRUE(js.Parse(kHotkeyJson));
+    EXPECT_EQ(js.GetString("after"), "yes");
+}
+
+TEST(Json, ParsesStringArray) {
+    Json js;
+    ASSERT_TRUE(js.Parse(R"({"tags":["game","tool"],"n":2})"));
+    EXPECT_EQ(js.ArrayCount("tags"), 2);
+    EXPECT_EQ(js.GetString("tags.0"), "game");
+    EXPECT_EQ(js.GetString("tags.1"), "tool");
+    EXPECT_EQ(js.GetInt("n"), 2);
+}
+
+TEST(Json, EmptyArrayCountsZero) {
+    Json js;
+    ASSERT_TRUE(js.Parse(R"({"x":[],"y":1})"));
+    EXPECT_EQ(js.ArrayCount("x"), 0);
+    EXPECT_EQ(js.GetInt("y"), 1);
+}
+
+TEST(Json, MissingArrayCountsZero) {
+    Json js;
+    ASSERT_TRUE(js.Parse(R"({"a":1})"));
+    EXPECT_EQ(js.ArrayCount("nothing"), 0);
+}
+
+TEST(Json, MalformedArray_DoesNotCrash) {
+    Json a; EXPECT_NO_THROW(a.Parse(R"({"x":[{"a":1},)"));
+    Json b; EXPECT_NO_THROW(b.Parse(R"({"x":[)"));
+}
