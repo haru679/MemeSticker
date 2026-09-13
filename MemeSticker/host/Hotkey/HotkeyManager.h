@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #include "Hotkey.h"
+#include <windows.h>
 
 struct HotkeyEntry {
 	int         owner = 0;        // プラグインID（1=基盤、2〜=DLL）
@@ -37,6 +38,13 @@ class HotkeyManager
 public:
 	// 一覧に追加する。同じ owner と id があれば上書きする。
 	void Add(const HotkeyEntry& e);
+
+	// hotkey.json を読んで一覧へ加える。ホストもプラグインも同じ形式。
+	// ファイルが無ければ何もしない（ホットキーを使わない＝走査の対象外）。
+	//   path  … hotkey.json の場所
+	//   owner … このファイルの持ち主（1=基盤、2〜=DLL）
+	// 戻り値：読み込んだ件数
+	int LoadFromFile(const std::wstring& path, int owner);
 
 	// 指定プラグインのぶんを全て取り除く（アンロード時に呼ぶ）。
 	void RemoveByOwner(int owner);

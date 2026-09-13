@@ -22,6 +22,7 @@
 #include "InputState.h"
 #include "FontManager.h"
 #include "Launcher.h"
+#include "HotkeyManager.h"
 #include <vector>
 
 #pragma comment(lib, "user32.lib")
@@ -29,20 +30,13 @@
 namespace {
 
 	const wchar_t* kClassName = L"MemeStickerHost";
-	const int      kHotkeyQuitId = 1;   // Ctrl+Alt+Q で終了
-	const int      kHotkeyToggleId = 2;   // Ctrl+Alt+S で表示/非表示トグル
-	const int      kHotkeyInteractId = 3;   // Ctrl+Alt+D で 対話/鑑賞（フックON/OFF）トグル
-	const int      kHotkeyReloadId = 4;   // Ctrl+Alt+R で plugins フォルダの再読み込み
-	const int      kHotkeyLauncherId = 5;   // Ctrl+Alt+L でランチャーの表示切替
-	const int      kHotkeyStashId = 6;   // Ctrl+Alt+H で退避／全部復帰
-	const int      kHotkeyRestoreOneId = 8;   // Ctrl+Alt+Shift+H で1つだけ復帰
-	const int      kHotkeyStopFocusId = 7;   // Ctrl+Alt+X でフォーカス中を停止
 
 	Renderer       g_renderer;
 	SurfaceManager g_surfaces;
 	RenderManager  g_renderManager;   // 描画の実体（台帳から分離）
 	PluginManager  g_pluginManager;
 	Launcher       g_launcher;               // プラグイン操作UI
+	HotkeyManager  g_hotkeys;                // ホットキーの一覧と判定
 	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
 	int            g_cursorX = 0, g_cursorY = 0;   // 最後のカーソル位置（UIのホバー判定用）
 	int            g_wheelNotches = 0;             // 貯めたホイール回転量。UIが読んだら main が消す
@@ -167,6 +161,26 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 		bool down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
 		bool up = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
 
+		// ホットキー判定。通常のタイピングを邪魔しないよう、修飾キーが1つも
+		// 押されていなければここで終える（比較を一切しない）。
+		// 一致した時だけ消費し、実際の処理はメインループへ回す（フック内で
+		// 重い処理をすると全アプリの入力が止まるため）。
+		if (down) {
+			int mods = 0;
+			if (GetAsyncKeyState(VK_CONTROL) & 0x8000) mods |= kHotkeyModCtrl;
+			if (GetAsyncKeyState(VK_MENU) & 0x8000)    mods |= kHotkeyModAlt;
+			if (GetAsyncKeyState(VK_SHIFT) & 0x8000)   mods |= kHotkeyModShift;
+
+			if (mods != kHotkeyModNone) {
+				const bool hit = g_hotkeys.OnKeyDown(mods, vk, [](int owner) {
+					// 基盤は常に有効。DLLは動作中のものだけ受け取る
+					return owner == MEMESTICKER_HOST_PLUGINID
+						|| g_pluginManager.IsRunning(owner);
+					});
+				if (hit) return 1;   // 消費して下へ流さない
+			}
+		}
+
 		if ((down || up) && vk >= 0 && vk < 256) {
 			// OSリピート除去：状態が変化した瞬間だけDLL/ホストに流す
 			static bool s_keyDown[256] = {};
@@ -211,6 +225,64 @@ void SetHook(bool enable, HINSTANCE hInst)
 //------------------------------------------------------------
 // ウィンドウプロシージャ
 //------------------------------------------------------------
+// ホットキーで発動した機能を実行する。
+// フックは「何が押されたか」を積むだけで、実際の処理はここ（メインループ）で行う。
+// 入力経路に重い処理を置かないための切り分け。
+void RunHotkey(const std::string& id)
+{
+	if (id == "quit") {
+		DestroyWindow(g_hWnd);
+	}
+	else if (id == "overlay") {
+		g_overlayVisible = !g_overlayVisible;
+		ShowWindow(g_hWnd, g_overlayVisible ? SW_SHOW : SW_HIDE);
+		// 非表示ポーズ：隠したら描画を止める（keepDrawingのサーフェスは残る）。
+		// ホスト自身の処理は止めない。
+		g_surfaces.SetHiddenPause(!g_overlayVisible);
+		g_needsRedraw = true;
+	}
+	else if (id == "interact") {
+		g_hookActive = !g_hookActive;           // 対話⇄鑑賞をトグル
+		SetHook(g_hookActive, GetModuleHandleW(nullptr));
+	}
+	else if (id == "reload") {
+		// plugins フォルダを再走査し、増減したDLLだけを反映する。
+		// 動作中のプラグインは触らないので、遊んでいる最中でも押せる。
+		g_pluginManager.Reload(g_pluginDir, g_surfaces, g_assets, g_audio);
+		g_launcher.Refresh();
+		g_needsRedraw = true;
+	}
+	else if (id == "launcher") {
+		g_launcher.SetVisible(!g_launcher.IsVisible());
+		g_needsRedraw = true;
+	}
+	else if (id == "stash") {
+		// フォーカス中があれば退避、無ければ退避した全部を戻す。
+		// 一括で戻す時はどれを触るか決まらないので、フォーカスは触らない。
+		const int fid = g_surfaces.FocusedPluginId();
+		if (fid != MEMESTICKER_NO_FOCUS && fid != MEMESTICKER_HOST_PLUGINID)
+			g_pluginManager.StashPlugin(fid);
+		else
+			g_pluginManager.RestoreAllStashed();
+		g_launcher.Refresh();
+		g_needsRedraw = true;
+	}
+	else if (id == "restore_one") {
+		// 1つだけ出して、そのまま触れるようにフォーカスも返す
+		g_pluginManager.RestoreLastStashed();
+		g_launcher.Refresh();
+		g_needsRedraw = true;
+	}
+	else if (id == "stop_focus") {
+		// もう触らないものを止める（退避と違い、進行状況は破棄される）
+		const int fid = g_surfaces.FocusedPluginId();
+		if (fid != MEMESTICKER_NO_FOCUS && fid != MEMESTICKER_HOST_PLUGINID)
+			g_pluginManager.StopPlugin(fid);
+		g_launcher.Refresh();
+		g_needsRedraw = true;
+	}
+}
+
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
 	switch (uMsg)
@@ -250,73 +322,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	// グローバルホットキー（フォーカス不要・常時受付）
 	//   Ctrl+Alt+Q: 終了 / Ctrl+Alt+S: 表示トグル / Ctrl+Alt+D: 対話-鑑賞トグル
 	//--------------------------------------------------------
-	case WM_HOTKEY:
-		switch (wParam)
-		{
-		case kHotkeyQuitId:                                          // Ctrl+Alt+Q
-			DestroyWindow(hWnd);
-			break;
-
-		case kHotkeyToggleId:                                        // Ctrl+Alt+S
-			g_overlayVisible = !g_overlayVisible;                    // 表示状態を反転
-			ShowWindow(hWnd, g_overlayVisible ? SW_SHOW : SW_HIDE);  // 反映
-			// 非表示ポーズ：隠したら描画を止める（keepDrawingのサーフェスは残る）。
-			// 内部計算の停止はプラグイン限定でDLL窓口後。ホスト自身は絶対止めない。
-			g_surfaces.SetHiddenPause(!g_overlayVisible);
-			g_needsRedraw = true;
-			break;
-		case kHotkeyInteractId:                     // Ctrl+Alt+D
-			g_hookActive = !g_hookActive;           // 対話⇄鑑賞をトグル
-			SetHook(g_hookActive, GetModuleHandleW(nullptr));
-			break;
-
-		case kHotkeyStashId:                        // Ctrl+Alt+H
-		{
-			// 作業の合間に触ったプラグインを引っ込める／まとめて出す。
-			// フォーカス中があれば退避、無ければ退避した全部を戻す。
-			// 一括で戻す時はどれを触るか決まらないので、フォーカスは触らない。
-			const int fid = g_surfaces.FocusedPluginId();
-			if (fid != MEMESTICKER_NO_FOCUS && fid != MEMESTICKER_HOST_PLUGINID)
-				g_pluginManager.StashPlugin(fid);
-			else
-				g_pluginManager.RestoreAllStashed();
-			g_launcher.Refresh();   // 一覧の表示状態を合わせる
-			g_needsRedraw = true;
-			break;
-		}
-
-		case kHotkeyRestoreOneId:                   // Ctrl+Alt+Shift+H
-			// 1つだけ出して、そのまま触れるようにフォーカスも返す
-			g_pluginManager.RestoreLastStashed();
-			g_launcher.Refresh();
-			g_needsRedraw = true;
-			break;
-
-		case kHotkeyStopFocusId:                    // Ctrl+Alt+X
-		{
-			// もう触らないものを止める（退避と違い、進行状況は破棄される）
-			const int fid = g_surfaces.FocusedPluginId();
-			if (fid != MEMESTICKER_NO_FOCUS && fid != MEMESTICKER_HOST_PLUGINID)
-				g_pluginManager.StopPlugin(fid);
-			g_launcher.Refresh();
-			g_needsRedraw = true;
-			break;
-		}
-
-		case kHotkeyLauncherId:                     // Ctrl+Alt+L
-			g_launcher.SetVisible(!g_launcher.IsVisible());
-			g_needsRedraw = true;
-			break;
-
-		case kHotkeyReloadId:                       // Ctrl+Alt+R
-			// plugins フォルダを再走査し、増減したDLLだけを反映する。
-			// 動作中のプラグインは触らないので、遊んでいる最中でも押せる。
-			g_pluginManager.Reload(g_pluginDir, g_surfaces, g_assets, g_audio);
-			g_needsRedraw = true;
-			break;
-		}
-		return 0;
-
 		//--------------------------------------------------------
 		// 画面解像度・モニタ構成の変更（WM_DISPLAYCHANGE）
 		//   基準モニタ矩形を取り直して台帳へ渡す。位置の真実は placement 側に
@@ -334,17 +339,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		g_needsRedraw = true;
 		return 0;
 	}
-
-	//------------------------------------------------------
-	// 通常キー入力（自ウィンドウにフォーカスがある時のみ届く）
-	//   ESC終了は保険。常駐時はフォーカスを持たないため確実ではない。
-	//   確実な終了はグローバルホットキー Ctrl+Alt+Q 側が担う。
-	//--------------------------------------------------------
-	case WM_KEYDOWN:
-		if (wParam == VK_ESCAPE) {
-			DestroyWindow(hWnd);
-		}
-		return 0;
 
 	case WM_DESTROY:
 		PostQuitMessage(0);
@@ -422,6 +416,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
 	g_pluginManager.LoadAll(g_pluginDir, g_surfaces, g_assets, g_audio);
 
+	// ホスト自身のホットキーを読む。プラグインのぶんは各DLLの hotkey.json から。
+	// ファイルが無ければホットキー無しとして扱う（判定の対象に入らない）。
+	g_hotkeys.LoadFromFile(dir + L"\\hotkey.json", MEMESTICKER_HOST_PLUGINID);
+
 	// 出力ウィンドウにサーフェス枚数を表示（デバッグ用）
 	wchar_t buf[64];
 	swprintf_s(buf, L"[MemeSticker] surfaces after load = %d\n", g_surfaces.Count());
@@ -436,14 +434,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	}
 
 	// --- グローバルホットキー登録（Ctrl+Alt+Q/S/D）
-	RegisterHotKey(hWnd, kHotkeyQuitId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Q');
-	RegisterHotKey(hWnd, kHotkeyToggleId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
-	RegisterHotKey(hWnd, kHotkeyInteractId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D');
-	RegisterHotKey(hWnd, kHotkeyReloadId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'R');
-	RegisterHotKey(hWnd, kHotkeyLauncherId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'L');
-	RegisterHotKey(hWnd, kHotkeyStashId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'H');
-	RegisterHotKey(hWnd, kHotkeyRestoreOneId, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'H');
-	RegisterHotKey(hWnd, kHotkeyStopFocusId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'X');
 
 	// === 右上：今フォーカス中のサーフェスのDLL名を表示（host所有・文字だけ）===
 	g_surfaces.CreateHostDraw(
@@ -506,6 +496,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		g_pluginManager.UpdateAll(deltaMs, g_surfaces.IsPaused());
 		// ホスト自身の入力状態も更新（ランチャー操作用。瞬間判定・リピートの基準更新）
 		// ランチャーのUI状態を更新（入力の瞬間フラグを消す前に読む）
+		// フックが積んだホットキーをここで実行する（入力経路に重い処理を置かない）
+		for (const HotkeyFired& f : g_hotkeys.TakeFired()) {
+			if (f.owner == MEMESTICKER_HOST_PLUGINID) RunHotkey(f.id);
+			// DLL 向けの通知は今後（OnHotkey 窓口）
+		}
+
 		if (g_launcher.Update()) g_needsRedraw = true;
 		g_wheelNotches = 0;   // このフレームで使い切る
 		g_hostInput.Update(deltaMs);
@@ -522,7 +518,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 	}
 
-	UnregisterHotKey(hWnd, kHotkeyQuitId);
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
 	g_pluginManager.UnloadAll();
 	g_font.Uninit();
