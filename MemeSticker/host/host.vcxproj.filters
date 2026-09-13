@@ -34,6 +34,9 @@
     <Filter Include="Launcher">
       <UniqueIdentifier>{d16a7237-1347-4612-8654-a9099ea257b2}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Hotkey">
+      <UniqueIdentifier>{a78fec3c-2592-4f9e-a5eb-b444cef22d86}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Asset\AssetManager.cpp">
@@ -68,6 +71,9 @@
     </ClCompile>
     <ClCompile Include="Launcher\Launcher.cpp">
       <Filter>Launcher</Filter>
+    </ClCompile>
+    <ClCompile Include="Hotkey\HotkeyManager.cpp">
+      <Filter>Hotkey</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -112,6 +118,9 @@
     </ClInclude>
     <ClInclude Include="Launcher\Launcher.h">
       <Filter>Launcher</Filter>
+    </ClInclude>
+    <ClInclude Include="Hotkey\HotkeyManager.h">
+      <Filter>Hotkey</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

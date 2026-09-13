@@ -43,7 +43,7 @@
       <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
       <WarningLevel>Level3</WarningLevel>
-      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Hotkey;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -61,7 +61,7 @@
       <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
       <WarningLevel>Level3</WarningLevel>
-      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Hotkey;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -78,7 +78,7 @@
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <WarningLevel>Level3</WarningLevel>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
-      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Hotkey;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -97,7 +97,7 @@
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <WarningLevel>Level3</WarningLevel>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
-      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)host\Core;$(SolutionDir)host\Surface;$(SolutionDir)host\Plugin;$(SolutionDir)host\Hotkey;$(SolutionDir)host\Asset;$(SolutionDir)host\Json;$(ProjectDir)Launcher;$(SolutionDir)host\External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -115,11 +115,13 @@
     <ClCompile Include="..\host\Asset\AudioManager.cpp" />
     <ClCompile Include="..\host\Asset\ImageDecoder.cpp" />
     <ClCompile Include="..\host\External\stb_image.cpp" />
+    <ClCompile Include="..\host\Hotkey\HotkeyManager.cpp" />
     <ClCompile Include="..\host\Launcher\Launcher.cpp" />
     <ClCompile Include="..\host\Plugin\PluginManager.cpp" />
     <ClCompile Include="..\host\Surface\SurfaceManager.cpp" />
     <ClCompile Include="anim_tests.cpp" />
     <ClCompile Include="asset_tests.cpp" />
+    <ClCompile Include="hotkey_tests.cpp" />
     <ClCompile Include="input_tests.cpp" />
     <ClCompile Include="json_tests.cpp" />
     <ClCompile Include="sprite_tests.cpp" />

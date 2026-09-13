@@ -1,0 +1,83 @@
+//============================================================
+// HotkeyManager — ホットキーの一覧を持ち、押されたキーが該当するか答える。
+//
+//   ・ホストも各プラグインも、同じ形式の hotkey.json で申告する
+//   ・「どの機能か」は owner（プラグインID）と id（機能名）の組で決まる
+//   ・判定はフックから呼ばれるので軽さを厳守する。実際の処理はメインループへ回す
+//
+//   停止中のプラグインのキーは既定で奪わない（押しても何も起きないのに
+//   他アプリでも使えない、という状態を作らないため）。起動用のホットキーが
+//   欲しい場合だけ whileStopped で明示する。
+//============================================================
+#pragma once
+#include <string>
+#include <vector>
+#include "Hotkey.h"
+
+struct HotkeyEntry {
+	int         owner = 0;        // プラグインID（1=基盤、2〜=DLL）
+	std::string id;               // 機能の識別子（DLL内で一意）
+	std::string name;             // 一覧に出す表示名
+	HotkeyCombo defaultCombo;     // 作者が決めた既定
+	HotkeyCombo combo;            // 今の割り当て（未割り当てなら vk==0）
+	bool        whileStopped = false;  // 持ち主が停止中でも受け取るか
+
+	// 設定の保存・参照に使う鍵。プラグインをまたいで一意になる。
+	std::string Key() const { return std::to_string(owner) + ":" + id; }
+};
+
+// 発動した機能。フックは「何が押されたか」だけを積み、処理はメインループが行う。
+struct HotkeyFired {
+	int         owner;
+	std::string id;
+};
+
+class HotkeyManager
+{
+public:
+	// 一覧に追加する。同じ owner と id があれば上書きする。
+	void Add(const HotkeyEntry& e);
+
+	// 指定プラグインのぶんを全て取り除く（アンロード時に呼ぶ）。
+	void RemoveByOwner(int owner);
+
+	// 押されたキーが該当するか調べ、するなら発動を積んで true を返す。
+	// true を返した時、呼び出し側はそのキーを消費する（下へ流さない）。
+	//   isRunning … その owner が今動いているかを答える関数
+	// ※ フックから呼ばれる。重い処理はここでやらない。
+	template <class IsRunningFn>
+	bool OnKeyDown(int mods, int vk, IsRunningFn isRunning) {
+		for (const HotkeyEntry& e : m_entries) {
+			if (!e.combo.IsAssigned()) continue;
+			if (e.combo.vk != vk || e.combo.mods != mods) continue;
+
+			// 停止中は既定で奪わない（whileStopped を立てた物だけ受ける）
+			if (!e.whileStopped && !isRunning(e.owner)) continue;
+
+			m_fired.push_back(HotkeyFired{ e.owner, e.id });
+			return true;
+		}
+		return false;
+	}
+
+	// 積まれた発動を取り出して空にする（メインループが毎フレーム呼ぶ）。
+	std::vector<HotkeyFired> TakeFired();
+
+	// 割り当ての変更。空の組み合わせを渡せば「割り当てを消す」になる。
+	bool SetCombo(int owner, const std::string& id, const HotkeyCombo& c);
+	// 既定に戻す
+	bool ResetCombo(int owner, const std::string& id);
+
+	// 同じ組み合わせを使っている項目が他にあるか（UIで警告を出すのに使う）。
+	// 自分自身は数えない。割り当て無しは衝突しない。
+	bool IsConflicting(int owner, const std::string& id) const;
+
+	const std::vector<HotkeyEntry>& Entries() const { return m_entries; }
+
+private:
+	HotkeyEntry* Find(int owner, const std::string& id);
+	const HotkeyEntry* Find(int owner, const std::string& id) const;
+
+	std::vector<HotkeyEntry> m_entries;
+	std::vector<HotkeyFired> m_fired;   // フックが積み、メインループが取り出す
+};

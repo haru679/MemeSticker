@@ -5,6 +5,7 @@
   </Configurations>
   <Folder Name="/SDK/">
     <File Path="sdk/AnimationPlayer.h" />
+    <File Path="sdk/Hotkey.h" />
     <File Path="sdk/InputState.h" />
     <File Path="sdk/Placement.h" />
     <File Path="sdk/Plugin.h" />
