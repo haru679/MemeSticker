@@ -204,30 +204,42 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 }
 
 //------------------------------------------------------------
-// マウス＋キーボードフックの登録/解除トグル（対話⇄鑑賞）
+// フックの登録・解除
+//   キーボードフックは常に生かす。ホットキーの判定を担っているので、
+//   これを切ると鑑賞モードから戻る手段まで失われる。
+//   鑑賞モードで切るのはマウスフックだけ（目的はマウス操作を奪わないこと）。
+//
+//   低レベルフックは処理が遅いとOSに黙って外されることがあり、ハンドルだけ
+//   残って「有効に見えるのに効かない」状態になる。付け直す時は必ず作り直す。
 //------------------------------------------------------------
-void SetHook(bool enable, HINSTANCE hInst)
+void SetKeyHook(bool enable, HINSTANCE hInst)
 {
-	if (enable && !g_mouseHook) {
-		g_mouseHook = SetWindowsHookExW(WH_MOUSE_LL, LowLevelMouseProc, hInst, 0);
-		g_keyHook = SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelKeyboardProc, hInst, 0);
-	}
-	else if (!enable && g_mouseHook) {
-		UnhookWindowsHookEx(g_mouseHook);
-		g_mouseHook = nullptr;
-		if (g_keyHook) { UnhookWindowsHookEx(g_keyHook); g_keyHook = nullptr; }
-		// フックを切る時、TRANSPARENTを付けた状態(全面素通し)に戻す
-		LONG_PTR ex = GetWindowLongPtrW(g_hWnd, GWL_EXSTYLE);
-		SetWindowLongPtrW(g_hWnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT);
-	}
+	if (g_keyHook) { UnhookWindowsHookEx(g_keyHook); g_keyHook = nullptr; }
+	if (!enable) return;
+
+	g_keyHook = SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelKeyboardProc, hInst, 0);
+	if (!g_keyHook)
+		OutputDebugStringW(L"[MemeSticker] キーボードフックの登録に失敗\n");
 }
 
-//------------------------------------------------------------
-// ウィンドウプロシージャ
-//------------------------------------------------------------
-// ホットキーで発動した機能を実行する。
-// フックは「何が押されたか」を積むだけで、実際の処理はここ（メインループ）で行う。
-// 入力経路に重い処理を置かないための切り分け。
+void SetHook(bool enable, HINSTANCE hInst)
+{
+	// 付け直す時は必ず作り直す（黙って外されていた場合に復帰するため）
+	if (g_mouseHook) { UnhookWindowsHookEx(g_mouseHook); g_mouseHook = nullptr; }
+
+	if (enable) {
+		g_mouseHook = SetWindowsHookExW(WH_MOUSE_LL, LowLevelMouseProc, hInst, 0);
+		if (!g_mouseHook)
+			OutputDebugStringW(L"[MemeSticker] マウスフックの登録に失敗\n");
+	}
+
+	// 透過スタイルは常に「全面素通し」へ戻す。
+	// 対話モードでは、この後マウスフックが図形の上で動的に外す。
+	// 鑑賞モードではフックが動かないので、素通しのまま保たれる。
+	const LONG_PTR ex = GetWindowLongPtrW(g_hWnd, GWL_EXSTYLE);
+	SetWindowLongPtrW(g_hWnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT);
+}
+
 void RunHotkey(const std::string& id)
 {
 	if (id == "quit") {
@@ -450,7 +462,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		g_hostInput, g_cursorX, g_cursorY, g_wheelNotches, g_pluginDir);
 
 	// マウスフックを起動（対話モードで開始）
-	SetHook(true, hInstance);
+	SetKeyHook(true, hInstance);   // ホットキー判定。鑑賞モードでも切らない
+	SetHook(true, hInstance);      // マウス（対話モードで開始）
 
 	ShowWindow(hWnd, SW_SHOW);
 
@@ -519,6 +532,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	}
 
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
+	if (g_keyHook)   UnhookWindowsHookEx(g_keyHook);
 	g_pluginManager.UnloadAll();
 	g_font.Uninit();
 	g_audio.Uninit();
