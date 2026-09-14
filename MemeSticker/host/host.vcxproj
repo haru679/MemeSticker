@@ -28,6 +28,7 @@
     <ClCompile Include="Core\RenderManager.cpp" />
     <ClCompile Include="External\stb_image.cpp" />
     <ClCompile Include="Hotkey\HotkeyManager.cpp" />
+    <ClCompile Include="Launcher\HotkeyPanel.cpp" />
     <ClCompile Include="Launcher\Launcher.cpp" />
     <ClCompile Include="Plugin\PluginManager.cpp" />
     <ClCompile Include="Surface\SurfaceManager.cpp" />
@@ -45,6 +46,7 @@
     <ClInclude Include="External\stb_image.h" />
     <ClInclude Include="Hotkey\HotkeyManager.h" />
     <ClInclude Include="Json\Json.h" />
+    <ClInclude Include="Launcher\HotkeyPanel.h" />
     <ClInclude Include="Launcher\Launcher.h" />
     <ClInclude Include="Plugin\PluginManager.h" />
     <ClInclude Include="Surface\SurfaceManager.h" />

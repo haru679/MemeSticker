@@ -23,6 +23,7 @@
 #include "FontManager.h"
 #include "Launcher.h"
 #include "HotkeyManager.h"
+#include "HotkeyPanel.h"
 #include <vector>
 
 #pragma comment(lib, "user32.lib")
@@ -37,6 +38,7 @@ namespace {
 	PluginManager  g_pluginManager;
 	Launcher       g_launcher;               // プラグイン操作UI
 	HotkeyManager  g_hotkeys;                // ホットキーの一覧と判定
+	HotkeyPanel    g_hotkeyPanel;            // キーコンフィグ画面
 	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
 	std::wstring   g_configDir;              // config フォルダ。ユーザーの変更差分を置く
 	int            g_cursorX = 0, g_cursorY = 0;   // 最後のカーソル位置（UIのホバー判定用）
@@ -162,6 +164,26 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 		bool down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
 		bool up = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
 
+		// キーコンフィグでキー待ち中なら、押されたキーをそこへ渡す。
+		// 既存の割り当てと重なっていても発動させたくないので、判定より先に見る。
+		if (down && g_hotkeyPanel.IsCapturing()) {
+			// 修飾キーは消費せず通す。ここで消すとOSが押下状態を記録せず、
+			// 続けて押した主キーの時に Ctrl/Alt が押されていない扱いになる。
+			const bool isMod =
+				(vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL ||
+				 vk == VK_MENU    || vk == VK_LMENU    || vk == VK_RMENU ||
+				 vk == VK_SHIFT   || vk == VK_LSHIFT   || vk == VK_RSHIFT);
+			if (!isMod) {
+				int mods = 0;
+				if (GetAsyncKeyState(VK_CONTROL) & 0x8000) mods |= kHotkeyModCtrl;
+				if (GetAsyncKeyState(VK_MENU) & 0x8000)    mods |= kHotkeyModAlt;
+				if (GetAsyncKeyState(VK_SHIFT) & 0x8000)   mods |= kHotkeyModShift;
+				g_hotkeyPanel.OnCaptureKey(mods, vk);
+				g_needsRedraw = true;
+				return 1;   // 主キーだけ消費して他へ流さない
+			}
+		}
+
 		// ホットキー判定。通常のタイピングを邪魔しないよう、修飾キーが1つも
 		// 押されていなければここで終える（比較を一切しない）。
 		// 一致した時だけ消費し、実際の処理はメインループへ回す（フック内で
@@ -263,6 +285,10 @@ void RunHotkey(const std::string& id)
 		// 動作中のプラグインは触らないので、遊んでいる最中でも押せる。
 		g_pluginManager.Reload(g_pluginDir, g_surfaces, g_assets, g_audio);
 		g_launcher.Refresh();
+		g_needsRedraw = true;
+	}
+	else if (id == "hotkeys") {
+		g_hotkeyPanel.SetVisible(!g_hotkeyPanel.IsVisible());
 		g_needsRedraw = true;
 	}
 	else if (id == "launcher") {
@@ -422,7 +448,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			return r->CreateTextureArray(rgba, w, h, 1);   // 1コマのテクスチャ
 		};
 		std::wstring fontPath = dir + L"\\assets\\NotoSansJP-VariableFont_wght.ttf";
-		if (!g_font.Init(fontPath, 28.0f, fontUpload, &g_renderer)) {
+		if (!g_font.Init(fontPath, 18.0f, fontUpload, &g_renderer)) {
 			OutputDebugStringW(L"[MemeSticker] font init 失敗（ttfのパス/名前を確認）\n");
 		}
 	}
@@ -467,6 +493,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// === ランチャー（プラグイン一覧・再読み込み）===
 	g_launcher.Create(g_surfaces, g_pluginManager, g_assets, g_audio,
 		g_hostInput, g_cursorX, g_cursorY, g_wheelNotches, g_pluginDir);
+
+	// === キーコンフィグ画面（既定では出さない。ホットキーで開く）===
+	g_hotkeyPanel.Create(g_surfaces, g_hotkeys, g_hostInput,
+		g_cursorX, g_cursorY, g_wheelNotches, g_configDir);
 
 	// マウスフックを起動（対話モードで開始）
 	SetKeyHook(true, hInstance);   // ホットキー判定。鑑賞モードでも切らない
@@ -523,6 +553,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 
 		if (g_launcher.Update()) g_needsRedraw = true;
+		if (g_hotkeyPanel.Update()) g_needsRedraw = true;
 		g_wheelNotches = 0;   // このフレームで使い切る
 		g_hostInput.Update(deltaMs);
 		// プラグインはアニメする前提で再描画を回す（DLLの動きを反映）
