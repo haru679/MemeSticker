@@ -185,3 +185,33 @@ TEST(HotkeyManager, AddReplacesSameId) {
     EXPECT_EQ(m.Entries().size(), 1u);
     EXPECT_EQ(HotkeyToString(m.Entries()[0].combo), "F12");
 }
+
+// --- 設定の保存（既定と変更差分を分けて持つ）---------------------------
+// hotkey.json は作者の既定で、触らない。変更したぶんだけ config に置く。
+// これにより「割り当てを消す」と「既定に戻す」を区別でき、DLLを更新しても
+// ユーザーの設定が残る。
+
+TEST(HotkeyManager, SetAndResetDistinguishesEmptyFromDefault) {
+    HotkeyManager m;
+    m.Add(MakeEntry(1, "quit", "Ctrl+Alt+Q"));
+
+    // 割り当てを消す（既定に戻したのではない）
+    m.SetCombo(1, "quit", HotkeyCombo{});
+    EXPECT_FALSE(m.Entries()[0].combo.IsAssigned());
+    EXPECT_TRUE(m.Entries()[0].defaultCombo.IsAssigned());   // 既定は残っている
+
+    // 既定に戻す
+    m.ResetCombo(1, "quit");
+    EXPECT_EQ(HotkeyToString(m.Entries()[0].combo), "Ctrl+Alt+Q");
+}
+
+// 消した割り当ては発動しない（消費もしない＝他アプリへ流れる）
+TEST(HotkeyManager, ClearedComboDoesNotFire) {
+    HotkeyManager m;
+    m.Add(MakeEntry(1, "quit", "Ctrl+Alt+Q"));
+    const HotkeyCombo q = HotkeyParse("Ctrl+Alt+Q");
+
+    m.SetCombo(1, "quit", HotkeyCombo{});
+    auto running = [](int) { return true; };
+    EXPECT_FALSE(m.OnKeyDown(q.mods, q.vk, running));
+}

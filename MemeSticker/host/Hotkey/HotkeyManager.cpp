@@ -60,6 +60,55 @@ int HotkeyManager::LoadFromFile(const std::wstring& path, int owner)
     return added;
 }
 
+// config を当てる。書かれている項目だけを上書きし、無い項目は既定のまま残す。
+int HotkeyManager::ApplyOverrides(const std::wstring& path, int owner)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return 0;                       // 変更されていない＝既定のまま
+
+    std::stringstream ss;
+    ss << f.rdbuf();
+
+    Json j;
+    j.Parse(ss.str());
+
+    const int n = j.ArrayCount("hotkeys");
+    int applied = 0;
+    for (int i = 0; i < n; ++i) {
+        const std::string p = "hotkeys." + std::to_string(i) + ".";
+        const std::string id = j.GetString(p + "id");
+        if (id.empty()) continue;
+
+        // "key" が空文字なら「割り当てを消した」。項目が無いのとは意味が違う。
+        if (SetCombo(owner, id, HotkeyParse(j.GetString(p + "key")))) ++applied;
+    }
+    return applied;
+}
+
+// 既定と違う項目だけを書き出す。全部が既定ならファイルを作らない。
+bool HotkeyManager::SaveOverrides(const std::wstring& path, int owner) const
+{
+    std::string body;
+    for (const HotkeyEntry& e : m_entries) {
+        if (e.owner != owner) continue;
+        if (e.combo == e.defaultCombo) continue;   // 既定のままなら書かない
+
+        if (!body.empty()) body += ",\n";
+        body += "    { \"id\": \"" + e.id + "\", \"key\": \""
+              + HotkeyToString(e.combo) + "\" }";
+    }
+
+    if (body.empty()) {
+        DeleteFileW(path.c_str());   // 全部既定に戻った＝差分は不要
+        return true;
+    }
+
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    if (!f) return false;
+    f << "{\n  \"hotkeys\": [\n" << body << "\n  ]\n}\n";
+    return true;
+}
+
 void HotkeyManager::RemoveByOwner(int owner)
 {
 	for (size_t i = 0; i < m_entries.size(); ) {

@@ -46,6 +46,14 @@ public:
 	// 戻り値：読み込んだ件数
 	int LoadFromFile(const std::wstring& path, int owner);
 
+	// 既定に対する「ユーザーの変更差分」を当てる／書き出す。
+	//   hotkey.json … 作者が決めた既定（読むだけ。触らない）
+	//   config      … 変更した項目だけを持つ（自動生成）
+	// 項目が無い＝既定のまま、"key" が空＝割り当てを消した、として区別する。
+	// 生のファイルを書き換えると既定が失われるので、必ずこの2枚で持つ。
+	int  ApplyOverrides(const std::wstring& path, int owner);
+	bool SaveOverrides(const std::wstring& path, int owner) const;
+
 	// 指定プラグインのぶんを全て取り除く（アンロード時に呼ぶ）。
 	void RemoveByOwner(int owner);
 

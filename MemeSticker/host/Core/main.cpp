@@ -38,6 +38,7 @@ namespace {
 	Launcher       g_launcher;               // プラグイン操作UI
 	HotkeyManager  g_hotkeys;                // ホットキーの一覧と判定
 	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
+	std::wstring   g_configDir;              // config フォルダ。ユーザーの変更差分を置く
 	int            g_cursorX = 0, g_cursorY = 0;   // 最後のカーソル位置（UIのホバー判定用）
 	int            g_wheelNotches = 0;             // 貯めたホイール回転量。UIが読んだら main が消す
 	// 画像台帳（常駐）。GPUアップロードは g_renderer に注入。
@@ -431,6 +432,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// ホスト自身のホットキーを読む。プラグインのぶんは各DLLの hotkey.json から。
 	// ファイルが無ければホットキー無しとして扱う（判定の対象に入らない）。
 	g_hotkeys.LoadFromFile(dir + L"\\hotkey.json", MEMESTICKER_HOST_PLUGINID);
+
+	// ユーザーが変更したぶんを当てる。config は自動生成で、フォルダごと
+	// コピーすれば設定を引き継げる（コピーしなければ初期状態から始まる）。
+	g_configDir = dir + L"\\config";
+	CreateDirectoryW(g_configDir.c_str(), nullptr);
+	g_hotkeys.ApplyOverrides(g_configDir + L"\\host_hotkey.json", MEMESTICKER_HOST_PLUGINID);
 
 	// 出力ウィンドウにサーフェス枚数を表示（デバッグ用）
 	wchar_t buf[64];
