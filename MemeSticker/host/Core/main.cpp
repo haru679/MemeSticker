@@ -474,8 +474,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// プラグイン由来のサーフェスが0枚＝基盤だけ生きている状態。
 	// 「基盤は動くがプラグインが来ていない」と切り分けるためのフォールバック表示。
 	if (g_surfaces.Count() == 0) {
-		g_surfaces.Create(Placement{ Anchor::BottomRight, 80, 80, 200, 150 },
-			0.30f, 0.55f, 1.00f, 0.80f);
 		OutputDebugStringW(L"[MemeSticker] no plugin surfaces; showing fallback\n");
 	}
 
