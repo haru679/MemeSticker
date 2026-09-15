@@ -90,6 +90,9 @@ public:
     // 全プラグインをロードの逆順でアンロード（所有サーフェス破棄→OnShutdown→FreeLibrary）。
     void UnloadAll();
 
+    // カーソル位置の供給元を差す。LoadAll より先に呼ぶこと。
+    void SetCursorSource(const int* x, const int* y) { m_cursorX = x; m_cursorY = y; }
+
 private:
     // ロード済み1件。self を安定アドレスにするため vector<unique_ptr> ではなく
     // 要素アドレスを固定したいので、下の m_plugins は再確保しない運用にする。
@@ -100,6 +103,8 @@ private:
         SurfaceManager* surfaces = nullptr; // CreateSurface 実体が使う
         AssetManager*   assets = nullptr;   // LoadImage 実体が使う
         AudioManager*   audio = nullptr;    // LoadSound/Play 実体が使う
+        const int* cursorX = nullptr;       // ホストが持つカーソル位置（読むだけ）
+        const int* cursorY = nullptr;
         bool keepUpdating = false;          // ポーズ中も更新を続けるか（内部計算）
         bool running = false;               // 今動いているか（OnInit 済みか）
         bool visible = true;                // 画面に出ているか（動作とは別）
@@ -121,6 +126,8 @@ private:
     static void ApiMoveSurface(void* host, int surfaceId, Placement placement);
     static int  ApiGetSurfaceRect(void* host, int surfaceId, Placement* out);
     static void ApiSetDraggable(void* host, int surfaceId, int draggable);
+    static int  ApiGetCursorLocal(void* host, int surfaceId, int* lx, int* ly);
+    static int  ApiIsTopmostAt(void* host, int surfaceId);
     static void ApiDestroySurface(void* host, int surfaceId);
     static int  ApiLoadImage(void* host, const char* utf8Path);
     static int  ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows);
@@ -156,4 +163,8 @@ private:
     // ショートカットで退避したプラグインID。後入れ先出しで戻す。
     std::vector<int> m_stashed;
     void ForgetStashed(int pluginId);   // 履歴から取り除く
+
+    // カーソル位置の供給元（ホストのフックが更新している変数を差す）。
+    const int* m_cursorX = nullptr;
+    const int* m_cursorY = nullptr;
 };

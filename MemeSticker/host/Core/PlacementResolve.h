@@ -74,6 +74,16 @@ constexpr Placement placementFromAbsolute(const RECT& abs, Anchor anchor, const 
 	return p;
 }
 
+// カーソルの絶対座標をサーフェスのローカル座標へ直す。
+// 戻り値は矩形の内側か（ピクセル単位は各サーフェスの OnHitTest の担当）。
+constexpr bool cursorToLocal(const Placement& p, const RECT& reference,
+	int cx, int cy, int& lx, int& ly) {
+	const RECT abs = resolveToAbsolute(p, reference);
+	lx = cx - (int)abs.left;
+	ly = cy - (int)abs.top;
+	return lx >= 0 && ly >= 0 && lx < p.w && ly < p.h;
+}
+
 // [コンパイル時チェック] 角・中央それぞれの計算が合っているか。違えばビルドを止める。
 // 右下アンカー(80,80)・幅280 → 右端は 1920-80 = 1840
 static_assert(resolveToAbsolute(Placement{ Anchor::BottomRight, 80, 80, 280, 180 },

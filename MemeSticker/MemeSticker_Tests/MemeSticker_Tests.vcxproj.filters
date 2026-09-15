@@ -34,6 +34,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="..\host\Hotkey\HotkeyManager.cpp" />
+    <ClCompile Include="cursor_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />

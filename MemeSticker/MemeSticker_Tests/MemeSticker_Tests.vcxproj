@@ -121,6 +121,7 @@
     <ClCompile Include="..\host\Surface\SurfaceManager.cpp" />
     <ClCompile Include="anim_tests.cpp" />
     <ClCompile Include="asset_tests.cpp" />
+    <ClCompile Include="cursor_tests.cpp" />
     <ClCompile Include="hotkey_tests.cpp" />
     <ClCompile Include="input_tests.cpp" />
     <ClCompile Include="json_tests.cpp" />

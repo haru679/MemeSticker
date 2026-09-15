@@ -3,6 +3,7 @@
 #include <fstream>
 #include <sstream>
 #include "SurfaceManager.h"
+#include "PlacementResolve.h"
 #include "AssetManager.h"
 #include "AudioManager.h"
 
@@ -58,6 +59,31 @@ void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
     Loaded* ld = (Loaded*)host;
     if (!ld || !ld->surfaces) return;
     ld->surfaces->SetDraggable(surfaceId, draggable != 0);
+}
+
+// Placement→絶対RECT の変換はホストの責務（DLLに逆変換を書かせない）。
+int PluginManager::ApiGetCursorLocal(void* host, int surfaceId, int* lx, int* ly)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->surfaces || !ld->cursorX || !ld->cursorY) return 0;
+
+    Placement pl{};
+    if (!ld->surfaces->GetPlacement(surfaceId, pl)) return 0;
+
+    int x = 0, y = 0;
+    const bool inside = cursorToLocal(pl, ld->surfaces->MonitorRect(),
+        *ld->cursorX, *ld->cursorY, x, y);
+    if (lx) *lx = x;
+    if (ly) *ly = y;
+    return inside ? 1 : 0;
+}
+
+// 台帳の判定をそのまま使うので、ランチャーとDLLが同じ規則で動く。
+int PluginManager::ApiIsTopmostAt(void* host, int surfaceId)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->surfaces || !ld->cursorX || !ld->cursorY) return 0;
+    return (ld->surfaces->TopmostIdAt(*ld->cursorX, *ld->cursorY) == surfaceId) ? 1 : 0;
 }
 
 // 画像ロード窓口の実体。UTF-8パスを受け、AssetManagerでロード→texIndexを返す。
@@ -154,6 +180,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->surfaces = &surfaces;
     ld->assets = &assets;
     ld->audio = &audio;
+    ld->cursorX = m_cursorX;
+    ld->cursorY = m_cursorY;
     // 識別IDを読込順で採番（基盤=1 の次、2から連番）。永続的な指定には name を使う。
     ld->pluginId = m_nextPluginId++;
 
@@ -203,6 +231,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.MoveSurface = &PluginManager::ApiMoveSurface;
     ld->api.GetSurfaceRect = &PluginManager::ApiGetSurfaceRect;
     ld->api.SetDraggable = &PluginManager::ApiSetDraggable;
+    ld->api.GetCursorLocal = &PluginManager::ApiGetCursorLocal;
+    ld->api.IsTopmostAt = &PluginManager::ApiIsTopmostAt;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;
     ld->api.LoadSprite = &PluginManager::ApiLoadSprite;

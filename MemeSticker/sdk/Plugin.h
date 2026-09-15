@@ -74,6 +74,13 @@ extern "C" {
         // CreateSurface の直後に呼ぶか、後から切り替えてもよい。
         void (*SetDraggable)(void* host, int surfaceId, int draggable);
 
+        // カーソル位置をサーフェスのローカル座標で返す。押下状態は OnKey→InputState 側。
+        // 戻り値：1=矩形の内側 / 0=外側または無効ID（lx,ly は外側でも書き込む）
+        int  (*GetCursorLocal)(void* host, int surfaceId, int* lx, int* ly);
+
+        // カーソル下の最前面が自分か。手前に重なっている間は操作を受けないために使う。
+        int  (*IsTopmostAt)(void* host, int surfaceId);
+
         // 自分が持つサーフェスを1枚消す（弾が消えた等の動的削除に使う）。
         void (*DestroySurface)(void* host, int surfaceId);
 

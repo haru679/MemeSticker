@@ -453,6 +453,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 	}
 	g_pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
+		g_pluginManager.SetCursorSource(&g_cursorX, &g_cursorY);
 	g_pluginManager.LoadAll(g_pluginDir, g_surfaces, g_assets, g_audio);
 
 	// ホスト自身のホットキーを読む。プラグインのぶんは各DLLの hotkey.json から。
