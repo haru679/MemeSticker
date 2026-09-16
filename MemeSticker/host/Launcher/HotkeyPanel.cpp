@@ -3,6 +3,7 @@
 #include "InputState.h"
 #include "PlacementResolve.h"
 #include <cstdio>
+#include <algorithm>
 
 namespace {
     const int kPad      = 16;
@@ -19,7 +20,12 @@ namespace {
 
     const int kPanelW = kPad + kNameW + kGap + kKeyW + kGap + kMiniW + kGap
                       + kMiniW + kGap + kScrollW + kPad;
-    const int kPanelH = kPad + kHeaderH + kGap + kRowH * kListRows + kPad;
+    // 一覧の下に詳細欄。選んだ行について、同じキーを持つ相手を並べる。
+    const int kDetailLines = 4;
+    const int kDetailH = 22 * kDetailLines;
+
+    const int kPanelH = kPad + kHeaderH + kGap + kRowH * kListRows
+                      + kGap + kDetailH + kPad;
 
     RECT HeaderRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kHeaderH }; }
     RECT SaveRect() {
@@ -29,6 +35,10 @@ namespace {
     RECT ListRect() {
         const LONG top = HeaderRect().bottom + kGap;
         return RECT{ kPad, top, kPanelW - kPad, top + (LONG)kRowH * kListRows };
+    }
+    RECT DetailRect() {
+        const LONG top = ListRect().bottom + kGap;
+        return RECT{ kPad, top, kPanelW - kPad, top + kDetailH };
     }
 }
 
@@ -47,6 +57,11 @@ HotkeyPanel::RowRects HotkeyPanel::RowLayout(int i) const
 void HotkeyPanel::ApplyRowRects()
 {
     for (size_t i = 0; i < m_rows.size(); ++i) {
+        if (m_rows[i].isHeader) {
+            // 見出しにボタンは無い。矩形を潰して当たらないようにする。
+            m_btnKey[i].rect = m_btnClear[i].rect = m_btnReset[i].rect = RECT{ 0, 0, 0, 0 };
+            continue;
+        }
         const RowRects r = RowLayout((int)i);
         m_btnKey[i].rect   = r.key;
         m_btnClear[i].rect = r.clear;
@@ -86,11 +101,73 @@ void HotkeyPanel::SetVisible(bool v)
     m_dirty = true;
 }
 
+// 一覧を組み直す。
+//
+// 並べる順は発火の順とは別に決める。発火は「基盤が先、あとは読込順」で
+// 説明できる規則である必要があるが、設定画面で欲しいのは探しやすさなので、
+// 基盤を先頭に固定した上でプラグインは表示名の A-Z 順に並べる
+// （読込順はランチャーの一覧で確認できる）。
+// 持ち主の変わり目には見出しを挟む。基盤は常にあるので見出しを付けない。
 void HotkeyPanel::RefreshRows()
 {
     m_rows.clear();
-    for (const HotkeyEntry& e : m_hotkeys->Entries())
-        m_rows.push_back(Row{ e.owner, e.id, e.name });
+
+    const auto& entries = m_hotkeys->Entries();
+    m_knownEntryCount = entries.size();
+
+    // 持ち主を集める。表示名は plugin.json の displayName、引けなければIDで代用
+    // （アンロード直後など、名前が取れない瞬間でも一覧を壊さない）。
+    struct Owner { int id; std::string disp; };
+    std::vector<Owner> owners;
+    for (const HotkeyEntry& e : entries) {
+        bool known = false;
+        for (const Owner& o : owners) if (o.id == e.owner) { known = true; break; }
+        if (known) continue;
+
+        Owner o;
+        o.id = e.owner;
+        if (e.owner != MEMESTICKER_HOST_PLUGINID) {
+            std::string name;
+            if (!m_ownerLookup || !m_ownerLookup(e.owner, o.disp, name) || o.disp.empty()) {
+                char tmp[32];
+                sprintf_s(tmp, "Plugin %d", e.owner);
+                o.disp = tmp;
+            }
+        }
+        owners.push_back(o);
+    }
+
+    // 基盤を先頭に固定し、残りを表示名の A-Z 順に。大文字小文字は区別しない。
+    std::sort(owners.begin(), owners.end(), [](const Owner& a, const Owner& b) {
+        if (a.id == MEMESTICKER_HOST_PLUGINID) return b.id != MEMESTICKER_HOST_PLUGINID;
+        if (b.id == MEMESTICKER_HOST_PLUGINID) return false;
+        const int c = _stricmp(a.disp.c_str(), b.disp.c_str());
+        if (c != 0) return c < 0;
+        return a.id < b.id;          // 同名なら読込順で安定させる
+        });
+
+    for (const Owner& o : owners) {
+        if (o.id != MEMESTICKER_HOST_PLUGINID) {
+            Row h;
+            h.owner = o.id;
+            h.name = o.disp;
+            h.isHeader = true;
+            m_rows.push_back(h);
+        }
+        // 持ち主の中は申告順のまま（作者が並べた順序を尊重する）
+        for (size_t i = 0; i < entries.size(); ++i) {
+            if (entries[i].owner != o.id) continue;
+            Row r;
+            r.owner = entries[i].owner;
+            r.id = entries[i].id;
+            r.name = entries[i].name;
+            r.entryIndex = (int)i;
+            m_rows.push_back(r);
+        }
+    }
+
+    // 行の位置が変わるので選択は外す（別の項目を指したままにしない）
+    m_selectedRow = -1;
 
     m_list.count = (int)m_rows.size();
     m_btnKey.assign(m_rows.size(), UiButton{});
@@ -101,12 +178,68 @@ void HotkeyPanel::RefreshRows()
     m_dirty = true;
 }
 
-// 変更を config へ保存する。基盤のぶんだけを書く
-//（プラグインのぶんは、そのプラグインの名前で別ファイルに分ける）。
-void HotkeyPanel::SaveIfHost(int owner)
+// 変更を config へ保存する。owner ごとに別ファイルへ分ける
+//（DLLを消せば設定も一緒に消せる、書き込みが競合しない、手で消せば既定に戻る）。
+// 一覧に出ている持ち主ぶんだけを書く。
+void HotkeyPanel::SaveAll()
 {
-    if (owner != MEMESTICKER_HOST_PLUGINID) return;
-    m_hotkeys->SaveOverrides(m_configDir + L"\\host_hotkey.json", owner);
+    int lastOwner = -1;
+    for (const Row& r : m_rows) {
+        if (r.owner == lastOwner) continue;
+        lastOwner = r.owner;
+
+        if (r.owner == MEMESTICKER_HOST_PLUGINID) {
+            m_hotkeys->SaveOverrides(m_configDir + L"\\host_hotkey.json", r.owner);
+            continue;
+        }
+        // プラグインは name をファイル名にする（displayName は変わり得るので使わない）
+        std::string disp, name;
+        if (!m_ownerLookup || !m_ownerLookup(r.owner, disp, name) || name.empty()) continue;
+
+        const int len = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), (int)name.size(),
+                                            nullptr, 0);
+        if (len <= 0) continue;
+        std::wstring wname((size_t)len, L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, name.c_str(), (int)name.size(), &wname[0], len);
+
+        m_hotkeys->SaveOverrides(m_configDir + L"\\" + wname + L"_hotkey.json", r.owner);
+    }
+}
+
+// 選んだ行と同じキーを持つ相手を並べた文。重なりが無ければ空。
+// 自分は含めない（見たいのは「誰と重なっているか」なので）。
+std::string HotkeyPanel::DetailText() const
+{
+    if (m_selectedRow < 0 || m_selectedRow >= (int)m_rows.size()) return std::string();
+    const Row& sel = m_rows[m_selectedRow];
+    if (sel.isHeader || sel.entryIndex < 0) return std::string();
+
+    const auto& entries = m_hotkeys->Entries();
+    const HotkeyCombo& mine = entries[sel.entryIndex].combo;
+    if (!mine.IsAssigned()) return std::string();
+
+    std::string body;
+    for (const HotkeyEntry& e : entries) {
+        if (e.owner == sel.owner && e.id == sel.id) continue;   // 自分は数えない
+        if (!e.combo.IsAssigned() || !(e.combo == mine)) continue;
+
+        std::string who = "基盤";
+        if (e.owner != MEMESTICKER_HOST_PLUGINID) {
+            std::string disp, name;
+            if (!m_ownerLookup || !m_ownerLookup(e.owner, disp, name) || disp.empty()) {
+                char tmp[32];
+                sprintf_s(tmp, "Plugin %d", e.owner);
+                disp = tmp;
+            }
+            who = disp;
+        }
+        if (!body.empty()) body += " / ";
+        body += who + ":" + e.name;
+        if (e.exclusive) body += "（専有）";
+    }
+    if (body.empty()) return std::string();
+
+    return HotkeyDisplayString(mine) + " を共有：" + body;
 }
 
 int HotkeyPanel::HitTest(const HitTestContext* hc)
@@ -149,6 +282,11 @@ bool HotkeyPanel::OnCaptureKey(int mods, int vk)
 
 bool HotkeyPanel::Update()
 {
+    // プラグインの抜き差しで項目が増減したら組み直す。閉じている時も追従させる
+    //（開いた瞬間に古い一覧が出ないように）。正確な更新は主に呼ぶ側の
+    //  RefreshRows() が行い、ここは取りこぼしの保険。
+    if (m_hotkeys->Entries().size() != m_knownEntryCount) RefreshRows();
+
     if (!m_visible) return false;
 
     Placement pl{};
@@ -188,7 +326,7 @@ bool HotkeyPanel::Update()
     // 保存：変更を config へ書き出す（全部既定に戻っていればファイルを消す）
     const bool prevSaveHover = m_btnSave.hovered;
     if (m_btnSave.Update(mx, my, down, pressed, released)) {
-        SaveIfHost(MEMESTICKER_HOST_PLUGINID);
+        SaveAll();
         m_unsaved = false;
         return true;
     }
@@ -201,6 +339,7 @@ bool HotkeyPanel::Update()
     ApplyRowRects();
     for (size_t i = 0; i < m_rows.size(); ++i) {
         if (!m_list.RowVisible((int)i)) continue;
+        if (m_rows[i].isHeader) continue;   // 見出しは押せない
 
         const bool hk = m_btnKey[i].hovered;
         const bool hc = m_btnClear[i].hovered;
@@ -229,6 +368,20 @@ bool HotkeyPanel::Update()
             || m_btnReset[i].hovered != hr) changed = true;
     }
 
+    // ボタン以外の場所を押したら、その行を詳細欄に出す（同じ場所でもう一度押すと外す）。
+    // ホバーとは別に残すので、カーソルを動かしても表示が消えたり切り替わったりしない。
+    if (pressed && m_list.hoveredRow >= 0
+        && m_list.hoveredRow < (int)m_rows.size()
+        && !m_rows[m_list.hoveredRow].isHeader) {
+        const RowRects rr = RowLayout(m_list.hoveredRow);
+        const bool onButton = UiHit(rr.key, mx, my) || UiHit(rr.clear, mx, my)
+                           || UiHit(rr.reset, mx, my);
+        if (!onButton) {
+            m_selectedRow = (m_selectedRow == m_list.hoveredRow) ? -1 : m_list.hoveredRow;
+            changed = true;
+        }
+    }
+
     if (m_dirty) { changed = true; m_dirty = false; }
     return changed;
 }
@@ -246,7 +399,7 @@ void HotkeyPanel::Draw(const DrawContext* dc)
     if (m_capturing)
         sprintf_s(buf, "Hotkeys - キーを押してください（Esc で取りやめ）");
     else
-        sprintf_s(buf, "Hotkeys (%d)", (int)m_rows.size());
+        sprintf_s(buf, "Hotkeys (%d)", (int)m_hotkeys->Entries().size());  // 見出しは数えない
     UiDrawTextIn(dc, HeaderRect(), buf, m_style.padX);
     UiDrawButton(dc, m_btnSave, m_unsaved ? "Save *" : "Save", m_style);
 
@@ -254,9 +407,25 @@ void HotkeyPanel::Draw(const DrawContext* dc)
 
     for (int i = 0; i < (int)m_rows.size(); ++i) {
         if (!m_list.RowVisible(i)) continue;
+
+        // 見出し：持ち主の区切り。文字だけ置いて、押せる物は何も描かない。
+        if (m_rows[i].isHeader) {
+            const RECT row = m_list.RowRect(i);
+            dc->FillRect(dc->impl, row, m_style.item.r, m_style.item.g,
+                m_style.item.b, m_style.item.a * 0.6f);
+            UiDrawTextClipped(dc, row, m_rows[i].name.c_str(), 8);
+            continue;
+        }
+
         const RowRects r = RowLayout(i);
 
-        if (i == m_list.hoveredRow) {
+        // 選択した行は残して光らせる。ホバーとは別なので、2箇所光ることがある。
+        if (i == m_selectedRow) {
+            const RECT row = m_list.RowRect(i);
+            dc->FillRect(dc->impl, row, m_style.itemActive.r, m_style.itemActive.g,
+                m_style.itemActive.b, m_style.itemActive.a);
+        }
+        else if (i == m_list.hoveredRow) {
             const RECT row = m_list.RowRect(i);
             dc->FillRect(dc->impl, row, m_style.itemHover.r, m_style.itemHover.g,
                 m_style.itemHover.b, m_style.itemHover.a);
@@ -270,23 +439,30 @@ void HotkeyPanel::Draw(const DrawContext* dc)
         const bool waiting = m_capturing
             && m_captureOwner == m_rows[i].owner && m_captureId == m_rows[i].id;
 
+        const int ei = m_rows[i].entryIndex;
+
         std::string label;
         if (waiting) {
             label = "...";
-        } else if (i < (int)entries.size()) {
-            label = HotkeyDisplayString(entries[i].combo);
+        } else if (ei >= 0 && ei < (int)entries.size()) {
+            label = HotkeyDisplayString(entries[ei].combo);
             if (label.empty()) label = "-";   // 割り当て無し
         }
 
-        // 衝突している割り当ては色を変えて知らせる
-        const bool conflict = (i < (int)entries.size())
-            && m_hotkeys->IsConflicting(m_rows[i].owner, m_rows[i].id);
+        // キーの重なりを知らせる。重なること自体は異常ではない（使う時だけ起動する
+        // DLL 同士など、意図して重ねる使い方がある）ので、ただ重なっているなら
+        // 印を足すだけに留め、exclusive で他を止めている側だけを赤くする。
+        // 「誰に止められているか」は文字数が入らないので出さない
+        // （ランチャーのような詳細欄を付ける時にそちらへ回す）。
+        const auto cf = (ei >= 0) ? m_hotkeys->Conflict(m_rows[i].owner, m_rows[i].id)
+                                  : HotkeyManager::HotkeyConflict{};
+        if (cf.shared && !waiting) label += " *";
 
         UiButton& kb = m_btnKey[i];
         const UiColor& c = kb.pressed || waiting ? m_style.itemActive
             : (kb.hovered ? m_style.itemHover : m_style.item);
-        if (conflict) dc->FillRect(dc->impl, kb.rect, 0.55f, 0.25f, 0.25f, 0.95f);
-        else          dc->FillRect(dc->impl, kb.rect, c.r, c.g, c.b, c.a);
+        if (cf.blocking) dc->FillRect(dc->impl, kb.rect, 0.55f, 0.25f, 0.25f, 0.95f);
+        else             dc->FillRect(dc->impl, kb.rect, c.r, c.g, c.b, c.a);
         UiDrawTextCentered(dc, kb.rect, label.c_str());
 
         UiDrawButton(dc, m_btnClear[i], "Clear", m_style);
@@ -295,4 +471,10 @@ void HotkeyPanel::Draw(const DrawContext* dc)
 
     UiDrawScrollbar(dc, m_list.rect, kScrollW,
         m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
+
+    // 詳細欄：選んだ行と同じキーを持つ相手。重なりが無ければ何も出さない
+    //（「衝突なし」とわざわざ言わない）。入りきらない分は見切れる。
+    const std::string detail = DetailText();
+    if (!detail.empty())
+        UiDrawTextWrapped(dc, DetailRect(), detail.c_str(), 4);
 }

@@ -285,6 +285,7 @@ void RunHotkey(const std::string& id)
 		// 動作中のプラグインは触らないので、遊んでいる最中でも押せる。
 		g_pluginManager.Reload(g_pluginDir, g_surfaces, g_assets, g_audio);
 		g_launcher.Refresh();
+		g_hotkeyPanel.RefreshRows();
 		g_needsRedraw = true;
 	}
 	else if (id == "hotkeys") {
@@ -453,19 +454,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 	}
 	g_pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
+
+	// 基盤のホットキーを先に読む。一覧の先頭＝発火も最優先になり、
+	// 後から入ったDLLが基盤のキーを止められない（逃げ道の担保）。
+	g_hotkeys.LoadFromFile(dir + L"\\hotkey.json", MEMESTICKER_HOST_PLUGINID);
+	g_hotkeys.ApplyOverrides(g_configDir + L"\\host_hotkey.json", MEMESTICKER_HOST_PLUGINID);
+
 	g_pluginManager.SetCursorSource(&g_cursorX, &g_cursorY);
 	g_pluginManager.SetHotkeys(&g_hotkeys, g_configDir); // プラグインのホットキーを読ませる
 	g_pluginManager.LoadAll(g_pluginDir, g_surfaces, g_assets, g_audio);
 
-	// ホスト自身のホットキーを読む。プラグインのぶんは各DLLの hotkey.json から。
-	// ファイルが無ければホットキー無しとして扱う（判定の対象に入らない）。
-	g_hotkeys.LoadFromFile(dir + L"\\hotkey.json", MEMESTICKER_HOST_PLUGINID);
-
-	// ユーザーが変更したぶんを当てる。config は自動生成で、フォルダごと
+	// ユーザーが変更したぶんを当てる。configは自動生成で、フォルダごと
 	// コピーすれば設定を引き継げる（コピーしなければ初期状態から始まる）。
 	g_configDir = dir + L"\\config";
 	CreateDirectoryW(g_configDir.c_str(), nullptr);
-	g_hotkeys.ApplyOverrides(g_configDir + L"\\host_hotkey.json", MEMESTICKER_HOST_PLUGINID);
 
 	// 出力ウィンドウにサーフェス枚数を表示（デバッグ用）
 	wchar_t buf[64];
@@ -497,6 +499,18 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// === キーコンフィグ画面（既定では出さない。ホットキーで開く）===
 	g_hotkeyPanel.Create(g_surfaces, g_hotkeys, g_hostInput,
 		g_cursorX, g_cursorY, g_wheelNotches, g_configDir);
+	// owner から表示名と name を引く手段を差す（見出しと config のファイル名に使う）
+	g_hotkeyPanel.SetOwnerLookup(
+		[](int owner, std::string& displayName, std::string& name) {
+			for (const auto& p : g_pluginManager.ListPlugins()) {
+				if (p.pluginId != owner) continue;
+				displayName = p.displayName;
+				name = p.name;
+				return true;
+			}
+			return false;
+		});
+	g_hotkeyPanel.RefreshRows();
 
 	// マウスフックを起動（対話モードで開始）
 	SetKeyHook(true, hInstance);   // ホットキー判定。鑑賞モードでも切らない
