@@ -9,6 +9,7 @@
 class SurfaceManager;
 class AssetManager;
 class AudioManager;
+class HotkeyManager;
 
 // プラグイン識別IDの定数は Plugin.h（kNoFocus / kHostPluginId / kFirstDllId）。
 
@@ -93,6 +94,17 @@ public:
     // カーソル位置の供給元を差す。LoadAll より先に呼ぶこと。
     void SetCursorSource(const int* x, const int* y) { m_cursorX = x; m_cursorY = y; }
 
+    // ホットキーの一覧と、ユーザー変更差分の置き場を差す。LoadAll より先に呼ぶこと。
+    // 差していなければプラグインのホットキーは読まない（無くても動く）。
+    void SetHotkeys(HotkeyManager* hotkeys, const std::wstring& configDir) {
+        m_hotkeys = hotkeys;
+        m_hotkeyConfigDir = configDir;
+    }
+
+    // 発動したホットキーをDLLへ通知する（メインループが TakeFired の結果を配る）。
+    // 宛先の決め方は DispatchKey と同じで、pluginId で引く。
+    void DispatchHotkey(int pluginId, const char* id);
+
 private:
     // ロード済み1件。self を安定アドレスにするため vector<unique_ptr> ではなく
     // 要素アドレスを固定したいので、下の m_plugins は再確保しない運用にする。
@@ -167,4 +179,8 @@ private:
     // カーソル位置の供給元（ホストのフックが更新している変数を差す）。
     const int* m_cursorX = nullptr;
     const int* m_cursorY = nullptr;
+
+    // ホットキーの一覧（所有はホスト側）と、変更差分の置き場。
+    HotkeyManager* m_hotkeys = nullptr;
+    std::wstring   m_hotkeyConfigDir;
 };

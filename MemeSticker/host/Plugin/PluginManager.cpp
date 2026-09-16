@@ -3,9 +3,10 @@
 #include <fstream>
 #include <sstream>
 #include "SurfaceManager.h"
-#include "PlacementResolve.h"
 #include "AssetManager.h"
 #include "AudioManager.h"
+#include "HotkeyManager.h"
+#include "PlacementResolve.h"
 
 // UTF-8パスを wstring 化し、相対パスなら baseDir 基準で絶対化する。
 // baseDir はそのDLLのフォルダ（素材はDLLに同梱＝DLLフォルダ基準で解決）。
@@ -54,13 +55,6 @@ int PluginManager::ApiGetSurfaceRect(void* host, int surfaceId, Placement* out)
     return ld->surfaces->GetPlacement(surfaceId, *out) ? 1 : 0;
 }
 
-void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
-{
-    Loaded* ld = (Loaded*)host;
-    if (!ld || !ld->surfaces) return;
-    ld->surfaces->SetDraggable(surfaceId, draggable != 0);
-}
-
 // Placement→絶対RECT の変換はホストの責務（DLLに逆変換を書かせない）。
 int PluginManager::ApiGetCursorLocal(void* host, int surfaceId, int* lx, int* ly)
 {
@@ -72,7 +66,7 @@ int PluginManager::ApiGetCursorLocal(void* host, int surfaceId, int* lx, int* ly
 
     int x = 0, y = 0;
     const bool inside = cursorToLocal(pl, ld->surfaces->MonitorRect(),
-        *ld->cursorX, *ld->cursorY, x, y);
+                                      *ld->cursorX, *ld->cursorY, x, y);
     if (lx) *lx = x;
     if (ly) *ly = y;
     return inside ? 1 : 0;
@@ -84,6 +78,13 @@ int PluginManager::ApiIsTopmostAt(void* host, int surfaceId)
     Loaded* ld = (Loaded*)host;
     if (!ld || !ld->surfaces || !ld->cursorX || !ld->cursorY) return 0;
     return (ld->surfaces->TopmostIdAt(*ld->cursorX, *ld->cursorY) == surfaceId) ? 1 : 0;
+}
+
+void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->surfaces) return;
+    ld->surfaces->SetDraggable(surfaceId, draggable != 0);
 }
 
 // 画像ロード窓口の実体。UTF-8パスを受け、AssetManagerでロード→texIndexを返す。
@@ -163,6 +164,17 @@ static bool ReadPluginJson(const std::wstring& dllPath, Json& out)
     return true;
 }
 
+// UTF-8 を wstring 化する（config のファイル名は name から作るため）。
+static std::wstring ToWide(const std::string& s)
+{
+    if (s.empty()) return std::wstring();
+    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+    if (len <= 0) return std::wstring();
+    std::wstring w((size_t)len, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], len);
+    return w;
+}
+
 void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio)
 {
     // plugin.json が無いDLLはプラグインとして扱わない（基盤は素通り）
@@ -180,7 +192,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->surfaces = &surfaces;
     ld->assets = &assets;
     ld->audio = &audio;
-    ld->cursorX = m_cursorX;
+    ld->cursorX = m_cursorX;            // 供給元は SetCursorSource で差す
     ld->cursorY = m_cursorY;
     // 識別IDを読込順で採番（基盤=1 の次、2から連番）。永続的な指定には name を使う。
     ld->pluginId = m_nextPluginId++;
@@ -240,6 +252,20 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.PlayBGM = &PluginManager::ApiPlayBGM;
     ld->api.StopBGM = &PluginManager::ApiStopBGM;
     ld->api.PlaySE = &PluginManager::ApiPlaySE;
+
+    // ホットキーを申告しているプラグインだけ hotkey.json を読む。
+    // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない
+    // （ファイルの有無でホットキーの有無が分かる＝中身を開かずに済む）。
+    // name が確定した後でないと config のファイル名が決まらないのでここで読む。
+    if (m_hotkeys) {
+        const int n = m_hotkeys->LoadFromFile(ld->dllDir + L"\\hotkey.json", ld->pluginId);
+        if (n > 0 && !m_hotkeyConfigDir.empty()) {
+            // 作者の既定に、ユーザーの変更差分を当てる（2枚持ちは基盤と同じ）
+            m_hotkeys->ApplyOverrides(
+                m_hotkeyConfigDir + L"\\" + ToWide(ld->name) + L"_hotkey.json",
+                ld->pluginId);
+        }
+    }
 
     // OnInit で窓口を渡す。プラグインはこの中で CreateSurface を呼ぶ。
     // autoStart が false なら認識だけして動かさない（ランチャーから起動できる）。
@@ -469,6 +495,9 @@ void PluginManager::UnloadOne(Loaded* ld)
 {
     if (!ld) return;
     ForgetStashed(ld->pluginId);
+    // 0) ホットキーを真っ先に解除する。片付けの途中で発動すると、OnShutdown 済みの
+    //    相手や FreeLibrary 後の関数を叩きに行くため、外すのは何よりも先。
+    if (m_hotkeys) m_hotkeys->RemoveByOwner(ld->pluginId);
     // 1) このプラグイン所有のサーフェスを先に全削除（描画・判定の呼び出しを止める）
     if (ld->surfaces) {
         ld->surfaces->DestroyByOwner(ld);
@@ -482,6 +511,20 @@ void PluginManager::UnloadOne(Loaded* ld)
     // 4) DLL 解放
     if (ld->dll) FreeLibrary(ld->dll);
     delete ld;
+}
+
+// 発動したホットキーを持ち主のDLLへ渡す。id は hotkey.json のものをそのまま渡し、
+// DLL 側が自分で分岐する（境界を渡るのは文字列だけ）。
+void PluginManager::DispatchHotkey(int pluginId, const char* id)
+{
+    if (!id) return;
+    for (Loaded* ld : m_plugins) {
+        if (ld->pluginId != pluginId) continue;
+        // 停止中には配らない（whileStopped のキーは起動用で、起動はホスト側の仕事）
+        if (!ld->running) return;
+        if (ld->plugin.OnHotkey) ld->plugin.OnHotkey(ld->plugin.self, id);
+        return;
+    }
 }
 
 void PluginManager::UnloadAll()

@@ -128,6 +128,11 @@ extern "C" {
         // 「押してる間/押した瞬間」等の状態は InputState.h（SDK）で各自構築する。
         void (*OnKey)(void* self, int vk, int down);
 
+        // ホットキーが押された。hotkey.json に書いた id がそのまま渡るので、
+        // DLL 側で分岐する（境界を渡るのは文字列だけ）。
+        // フォーカスに関係なく届く。停止中には配られない。
+        void (*OnHotkey)(void* self, const char* id);
+
         // 拡張スロット（任意・空でよい）。将来の追加機能を名前で差す入口。
         void* (*QueryInterface)(void* self, const char* featureName);
     };

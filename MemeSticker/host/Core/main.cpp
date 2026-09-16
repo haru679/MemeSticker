@@ -453,7 +453,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 	}
 	g_pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
-		g_pluginManager.SetCursorSource(&g_cursorX, &g_cursorY);
+	g_pluginManager.SetCursorSource(&g_cursorX, &g_cursorY);
+	g_pluginManager.SetHotkeys(&g_hotkeys, g_configDir); // プラグインのホットキーを読ませる
 	g_pluginManager.LoadAll(g_pluginDir, g_surfaces, g_assets, g_audio);
 
 	// ホスト自身のホットキーを読む。プラグインのぶんは各DLLの hotkey.json から。
@@ -548,8 +549,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// フックが積んだホットキーをここで実行する（入力経路に重い処理を置かない）
 		for (const HotkeyFired& f : g_hotkeys.TakeFired()) {
 			if (f.owner == MEMESTICKER_HOST_PLUGINID) RunHotkey(f.id);
-			// DLL 向けの通知は今後（OnHotkey 窓口）
+			else g_pluginManager.DispatchHotkey(f.owner, f.id.c_str());
 		}
+		
 
 		if (g_launcher.Update()) g_needsRedraw = true;
 		if (g_hotkeyPanel.Update()) g_needsRedraw = true;
