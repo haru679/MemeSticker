@@ -215,3 +215,144 @@ TEST(HotkeyManager, ClearedComboDoesNotFire) {
     auto running = [](int) { return true; };
     EXPECT_FALSE(m.OnKeyDown(q.mods, q.vk, running));
 }
+
+// --- 同じキーの重なり ---------------------------------------------------
+
+namespace {
+    // 指定した owner / id / キー / exclusive で1件足す
+    HotkeyEntry MakePtEntry(int owner, const char* id, const char* key,
+        bool exclusive = false, const char* name = nullptr) {
+        HotkeyEntry e;
+        e.owner = owner;
+        e.id = id;
+        e.name = name ? name : id;
+        e.defaultCombo = HotkeyParse(key);
+        e.combo = e.defaultCombo;
+        e.exclusive = exclusive;
+        return e;
+    }
+    const auto kPtAllRunning = [](int) { return true; };
+}
+
+// 既定は流す。同じキーを持つ項目が全部発動する（重ねるのはユーザーの自由）。
+TEST(HotkeyExclusive, SharedKeyFiresAll) {
+    HotkeyManager m;
+    m.Add(MakePtEntry(2, "a", "Ctrl+Alt+1"));
+    m.Add(MakePtEntry(3, "b", "Ctrl+Alt+1"));
+
+    const HotkeyCombo c = HotkeyParse("Ctrl+Alt+1");
+    EXPECT_TRUE(m.OnKeyDown(c.mods, c.vk, kPtAllRunning));
+    EXPECT_EQ(m.TakeFired().size(), 2u);
+}
+
+// exclusive を立てた項目に当たったら、そこから後ろへは流れない
+TEST(HotkeyExclusive, ExclusiveStopsLaterEntries) {
+    HotkeyManager m;
+    m.Add(MakePtEntry(2, "a", "Ctrl+Alt+1", true));
+    m.Add(MakePtEntry(3, "b", "Ctrl+Alt+1"));
+
+    const HotkeyCombo c = HotkeyParse("Ctrl+Alt+1");
+    EXPECT_TRUE(m.OnKeyDown(c.mods, c.vk, kPtAllRunning));
+    const auto fired = m.TakeFired();
+    ASSERT_EQ(fired.size(), 1u);
+    EXPECT_EQ(fired[0].owner, 2);
+}
+
+// 止める項目が後ろにあっても、前のものは既に発動している
+TEST(HotkeyExclusive, ExclusiveDoesNotStopEarlierEntries) {
+    HotkeyManager m;
+    m.Add(MakePtEntry(2, "a", "Ctrl+Alt+1"));
+    m.Add(MakePtEntry(3, "b", "Ctrl+Alt+1", true));
+
+    const HotkeyCombo c = HotkeyParse("Ctrl+Alt+1");
+    m.OnKeyDown(c.mods, c.vk, kPtAllRunning);
+    EXPECT_EQ(m.TakeFired().size(), 2u);
+}
+
+// 基盤は一覧の先頭にいるので、後から入ったDLLに止められない（逃げ道の担保）
+TEST(HotkeyExclusive, HostIsNeverBlockedByPlugin) {
+    HotkeyManager m;
+    m.Add(MakePtEntry(1, "quit", "Ctrl+Alt+Q"));          // 基盤
+    m.Add(MakePtEntry(5, "shoot", "Ctrl+Alt+Q", true));  // 後から入ったDLL
+
+    const HotkeyCombo c = HotkeyParse("Ctrl+Alt+Q");
+    m.OnKeyDown(c.mods, c.vk, kPtAllRunning);
+    const auto fired = m.TakeFired();
+    ASSERT_GE(fired.size(), 1u);
+    EXPECT_EQ(fired[0].owner, 1);
+
+    EXPECT_FALSE(m.Conflict(1, "quit").blocked);
+}
+
+// 停止中は既定で奪わない。止める項目が停止中なら、後ろへ流れる。
+TEST(HotkeyExclusive, StoppedExclusiveDoesNotStop) {
+    HotkeyManager m;
+    m.Add(MakePtEntry(2, "a", "Ctrl+Alt+1", true));
+    m.Add(MakePtEntry(3, "b", "Ctrl+Alt+1"));
+
+    const HotkeyCombo c = HotkeyParse("Ctrl+Alt+1");
+    m.OnKeyDown(c.mods, c.vk, [](int owner) { return owner != 2; });
+    const auto fired = m.TakeFired();
+    ASSERT_EQ(fired.size(), 1u);
+    EXPECT_EQ(fired[0].owner, 3);
+}
+
+// --- 表示用の情報 -------------------------------------------------------
+
+// 重なっているだけなら異常ではない。区別を付けるための shared だけが立つ。
+TEST(HotkeyConflict, SharedOnlyWhenNeitherIsExclusive) {
+    HotkeyManager m;
+    m.Add(MakePtEntry(2, "a", "Ctrl+Alt+1"));
+    m.Add(MakePtEntry(3, "b", "Ctrl+Alt+1"));
+
+    const auto r = m.Conflict(2, "a");
+    EXPECT_TRUE(r.shared);
+    EXPECT_FALSE(r.blocking);
+    EXPECT_FALSE(r.blocked);
+}
+
+// 止める側と、止められて発動しない側を区別する
+TEST(HotkeyConflict, IdentifiesBlockerAndBlocked) {
+    HotkeyManager m;
+    m.Add(MakePtEntry(2, "a", "Ctrl+Alt+1", true, "撃つ"));
+    m.Add(MakePtEntry(3, "b", "Ctrl+Alt+1"));
+
+    const auto blocker = m.Conflict(2, "a");
+    EXPECT_TRUE(blocker.blocking);
+    EXPECT_FALSE(blocker.blocked);
+
+    const auto victim = m.Conflict(3, "b");
+    EXPECT_TRUE(victim.blocked);
+    EXPECT_EQ(victim.blockedBy, "撃つ");
+}
+
+// 重なっていなければ、exclusive を立てても止める側にはならない
+TEST(HotkeyConflict, LoneExclusiveIsNotBlocking) {
+    HotkeyManager m;
+    m.Add(MakePtEntry(2, "a", "Ctrl+Alt+1", true));
+
+    const auto r = m.Conflict(2, "a");
+    EXPECT_FALSE(r.shared);
+    EXPECT_FALSE(r.blocking);
+}
+
+// 割り当てが無い項目は何とも重ならない
+TEST(HotkeyConflict, UnassignedNeverConflicts) {
+    HotkeyManager m;
+    m.Add(MakePtEntry(2, "a", ""));
+    m.Add(MakePtEntry(3, "b", ""));
+
+    EXPECT_FALSE(m.Conflict(2, "a").shared);
+    EXPECT_FALSE(m.IsConflicting(2, "a"));
+}
+
+// アンロードで持ち主ぶんが消えれば、重なりも解消する
+TEST(HotkeyConflict, ClearsAfterOwnerRemoved) {
+    HotkeyManager m;
+    m.Add(MakePtEntry(2, "a", "Ctrl+Alt+1"));
+    m.Add(MakePtEntry(3, "b", "Ctrl+Alt+1"));
+    ASSERT_TRUE(m.Conflict(2, "a").shared);
+
+    m.RemoveByOwner(3);
+    EXPECT_FALSE(m.Conflict(2, "a").shared);
+}

@@ -23,6 +23,12 @@ struct HotkeyEntry {
 	HotkeyCombo combo;            // 今の割り当て（未割り当てなら vk==0）
 	bool        whileStopped = false;  // 持ち主が停止中でも受け取るか
 
+	// このキーを自分だけのものにするか。既定は false ＝ 同じキーを持つ他の項目へ
+	// そのまま流す（重ねるのはユーザーの自由）。true を立てた項目はそこで止め、
+	// 後ろへは渡さない。「同時に鳴ると困る」と作者が判断した時だけ立てる。
+	// マウスフックの「素通しが既定、必要な時だけ横取り」と同じ向き。
+	bool        exclusive = false;
+
 	// 設定の保存・参照に使う鍵。プラグインをまたいで一意になる。
 	std::string Key() const { return std::to_string(owner) + ":" + id; }
 };
@@ -58,11 +64,18 @@ public:
 	void RemoveByOwner(int owner);
 
 	// 押されたキーが該当するか調べ、するなら発動を積んで true を返す。
-	// true を返した時、呼び出し側はそのキーを消費する（下へ流さない）。
+	// true を返した時、呼び出し側はそのキーを消費する（他アプリへ流さない）。
+	// 割り当てたキーだけを消費し、それ以外は完全に素通しする方針は変えない。
+	//
+	// 一覧の中では既定で「流す」。同じキーを持つ項目が複数あれば全部が発動する
+	// （重ねるのはユーザーの自由）。exclusive を立てた項目に当たった時点で
+	// そこで打ち切る。一覧は owner 順＝基盤が先頭なので、後から入った DLL が
+	// 基盤のキーを止めることは構造上できない（逃げ道が守られる）。
 	//   isRunning … その owner が今動いているかを答える関数
 	// ※ フックから呼ばれる。重い処理はここでやらない。
 	template <class IsRunningFn>
 	bool OnKeyDown(int mods, int vk, IsRunningFn isRunning) {
+		bool any = false;
 		for (const HotkeyEntry& e : m_entries) {
 			if (!e.combo.IsAssigned()) continue;
 			if (e.combo.vk != vk || e.combo.mods != mods) continue;
@@ -71,9 +84,10 @@ public:
 			if (!e.whileStopped && !isRunning(e.owner)) continue;
 
 			m_fired.push_back(HotkeyFired{ e.owner, e.id });
-			return true;
+			any = true;
+			if (e.exclusive) break;   // ここで止める
 		}
-		return false;
+		return any;
 	}
 
 	// 積まれた発動を取り出して空にする（メインループが毎フレーム呼ぶ）。
@@ -84,9 +98,20 @@ public:
 	// 既定に戻す
 	bool ResetCombo(int owner, const std::string& id);
 
-	// 同じ組み合わせを使っている項目が他にあるか（UIで警告を出すのに使う）。
-	// 自分自身は数えない。割り当て無しは衝突しない。
+	// 同じ組み合わせを使っている項目が他にあるか。自分自身は数えない。
+	// 割り当て無しは衝突しない。
 	bool IsConflicting(int owner, const std::string& id) const;
+
+	// 設定画面の表示に使う、キーの重なり具合。
+	// 重なっていること自体は異常ではない（意図的に重ねる使い方がある）ので、
+	// 「重なっている」と「実際に発動しない」を分けて答える。
+	struct HotkeyConflict {
+		bool        shared  = false;   // 同じキーの項目が他にもある（区別だけ付ける）
+		bool        blocking = false;  // 自分が止める側（exclusive で重なっている）
+		bool        blocked = false;   // 自分より前で止められていて発動しない
+		std::string blockedBy;         // 止めている項目の表示名（blocked の時）
+	};
+	HotkeyConflict Conflict(int owner, const std::string& id) const;
 
 	const std::vector<HotkeyEntry>& Entries() const { return m_entries; }
 

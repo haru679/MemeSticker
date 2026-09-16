@@ -76,7 +76,7 @@ public:
 		m_out += value ? "true" : "false";
 		return *this;
 	}
-
+		
 	// 出来上がった本文。末尾に改行を1つ付ける（テキストファイルの作法）。
 	std::string Result() const { return m_out + "\n"; }
 

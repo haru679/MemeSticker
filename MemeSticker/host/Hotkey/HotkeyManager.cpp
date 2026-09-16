@@ -53,6 +53,8 @@ int HotkeyManager::LoadFromFile(const std::wstring& path, int owner)
         e.defaultCombo = HotkeyParse(j.GetString(p + "key"));
         e.combo = e.defaultCombo;              // 設定の上書きは後で当てる
         e.whileStopped = j.GetBool(p + "whileStopped", false);
+        // 既定は流す。同時に鳴ると困る項目だけ作者が exclusive を立てる。
+        e.exclusive = j.GetBool(p + "exclusive", false);
 
         Add(e);
         ++added;
@@ -150,4 +152,29 @@ bool HotkeyManager::IsConflicting(int owner, const std::string& id) const
 		if (e.combo.IsAssigned() && e.combo == self->combo) return true;
 	}
 	return false;
+}
+
+// 重なり具合を答える。一覧の順（＝owner順、基盤が先頭）で前から見て、
+// 自分より前に「止める」項目があれば、自分はもう発動しない。
+HotkeyManager::HotkeyConflict HotkeyManager::Conflict(int owner, const std::string& id) const
+{
+	HotkeyConflict r;
+	const HotkeyEntry* self = Find(owner, id);
+	if (!self || !self->combo.IsAssigned()) return r;
+
+	bool reachedSelf = false;
+	for (const HotkeyEntry& e : m_entries) {
+		const bool isSelf = (e.owner == owner && e.id == id);
+		if (isSelf) { reachedSelf = true; continue; }
+		if (!e.combo.IsAssigned() || !(e.combo == self->combo)) continue;
+
+		r.shared = true;
+		// 自分より前にある「止める」項目 → 自分は発動しない
+		if (!reachedSelf && e.exclusive && r.blockedBy.empty()) {
+			r.blocked = true;
+			r.blockedBy = e.name;
+		}
+	}
+	if (r.shared && self->exclusive) r.blocking = true;
+	return r;
 }
