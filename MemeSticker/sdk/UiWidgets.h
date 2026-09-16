@@ -14,7 +14,8 @@
 #include <windows.h>
 #include <vector>
 #include <string>
-#include "Plugin.h"   // DrawContext（描画はこの窓口を通す）
+#include "Plugin.h"       // DrawContext（描画はこの窓口を通す）
+#include "InputState.h"  // CharFromVk（vk→文字。キー入力の解釈はそちらの担当）
 
 // 点が矩形の中か（ローカル座標）。ヒットテストと状態更新の両方から使う。
 inline bool UiHit(const RECT& r, int x, int y) {
@@ -107,6 +108,83 @@ struct UiList {
 	}
 };
 
+//------------------------------------------------------------
+// テキスト入力
+//   クリックで焦点が入り、外を押すと外れる。文字はキーから起こして挿入する。
+//   キャレットは点滅させない（点滅は再描画を呼び続けるので「変化が無ければ
+//   描かない」という作品の方針と合わない。位置が見えれば用は足りる）。
+//
+//   キャレットは「バイト位置」で持つ。UTF-8は1文字が複数バイトなので、
+//   移動と削除は文字単位に丸める（途中で切ると文字が壊れる）。
+//   今受けられるのは英数のみ（CharFromVk の範囲）。日本語はIME対応を
+//   入れる時に、文字を流し込む窓口を足せばこの構造のまま使える。
+//------------------------------------------------------------
+struct UiTextField {
+	RECT rect = {};
+	std::string text;
+	bool   hovered = false;
+	bool   focused = false;
+	size_t caret = 0;          // 挿入位置（バイト）
+	int    maxBytes = 64;      // 際限なく伸びないための上限
+
+	// 焦点の出入りだけを扱う。戻り値は状態が変わったか（再描画の判断に使う）。
+	bool Update(int mx, int my, bool down, bool pressed_, bool released) {
+		const bool hov = UiHit(rect, mx, my);
+		const bool changed = (hov != hovered);
+		hovered = hov;
+
+		if (pressed_ && hov != focused) {
+			focused = hov;
+			caret = text.size();
+			return true;
+		}
+		return changed;
+	}
+
+	// 継続バイト(10xxxxxx)を跨いで1文字ぶん動かす
+	void MoveCaret(int dir) {
+		if (dir < 0 && caret > 0) {
+			--caret;
+			while (caret > 0 && ((unsigned char)text[caret] & 0xC0) == 0x80) --caret;
+		}
+		else if (dir > 0 && caret < text.size()) {
+			++caret;
+			while (caret < text.size() && ((unsigned char)text[caret] & 0xC0) == 0x80) ++caret;
+		}
+	}
+
+	// 文字を挿し込む（IME対応時はここへ流し込めば同じ形で使える）
+	void Insert(char c) {
+		if ((int)text.size() >= maxBytes) return;
+		text.insert(caret, 1, c);
+		++caret;
+	}
+
+	void Backspace() {
+		const size_t end = caret;
+		MoveCaret(-1);
+		if (caret != end) text.erase(caret, end - caret);
+	}
+
+	// 戻り値 true = Enterで確定された。文字以外のキーはここで吸う。
+	bool HandleKey(int vk, bool shift) {
+		if (!focused) return false;
+		switch (vk) {
+		case VK_BACK:   Backspace();          return false;
+		case VK_LEFT:   MoveCaret(-1);        return false;
+		case VK_RIGHT:  MoveCaret(+1);        return false;
+		case VK_HOME:   caret = 0;            return false;
+		case VK_END:    caret = text.size();  return false;
+		case VK_RETURN: focused = false;      return true;
+		case VK_ESCAPE: focused = false;      return false;
+		default: break;
+		}
+		const char c = CharFromVk(vk, shift);
+		if (c) Insert(c);
+		return false;
+	}
+};
+
 //============================================================
 // 描画ヘルパ
 //   状態と判定だけでなく、「よくある見た目」もここに置いておく。
@@ -186,6 +264,21 @@ inline void UiDrawButton(const DrawContext* dc, const UiButton& b, const char* l
 	const UiColor& c = b.pressed ? st.itemActive : (b.hovered ? st.itemHover : st.item);
 	dc->FillRect(dc->impl, b.rect, c.r, c.g, c.b, c.a);
 	UiDrawTextCentered(dc, b.rect, label);
+}
+
+// テキスト入力（焦点で枠色が変わる＋キャレットを細い縦線で描く）
+inline void UiDrawTextField(const DrawContext* dc, const UiTextField& f, const UiStyle& st) {
+	const UiColor& c = f.focused ? st.itemActive : (f.hovered ? st.itemHover : st.item);
+	dc->FillRect(dc->impl, f.rect, c.r, c.g, c.b, c.a);
+	UiDrawTextClipped(dc, f.rect, f.text.c_str(), st.padX);
+
+	if (f.focused && dc->TextWidth) {
+		const std::string head = f.text.substr(0, f.caret);
+		const int x = (int)f.rect.left + st.padX + dc->TextWidth(dc->impl, head.c_str());
+		const int top = UiTextTop(dc, f.rect);
+		const int h = dc->TextHeight ? dc->TextHeight(dc->impl) : 16;
+		dc->FillRect(dc->impl, RECT{ x, top, x + 1, top + h }, 1, 1, 1, 0.9f);
+	}
 }
 
 // リストの1行（選択・ホバーで背景が変わる）。文字は呼ぶ側が用意する。

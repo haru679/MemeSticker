@@ -198,3 +198,87 @@ TEST(UiScrollbar, ThumbReachesBottomAtMaxScroll) {
     ASSERT_EQ(g_barRects.size(), 2u);
     EXPECT_EQ(g_barRects[1].bottom, 150);
 }
+
+// --- テキスト入力 -----------------------------------------------------
+
+TEST(UiTextField, ClickFocusesAndOutsideBlurs) {
+    UiTextField f; f.rect = RECT{ 0, 0, 200, 30 };
+    f.Update(10, 10, true, true, false);
+    EXPECT_TRUE(f.focused);
+    f.Update(500, 500, true, true, false);
+    EXPECT_FALSE(f.focused);
+}
+
+TEST(UiTextField, TypesAndBackspaces) {
+    UiTextField f; f.focused = true;
+    f.HandleKey('A', false);
+    f.HandleKey('B', true);
+    EXPECT_EQ(f.text, "aB");
+    f.HandleKey(VK_BACK, false);
+    EXPECT_EQ(f.text, "a");
+}
+
+// 上限を超えたら受けない（際限なく伸びない）
+TEST(UiTextField, RespectsMaxBytes) {
+    UiTextField f; f.focused = true; f.maxBytes = 3;
+    for (int i = 0; i < 10; ++i) f.HandleKey('A', false);
+    EXPECT_EQ(f.text.size(), 3u);
+}
+
+// UTF-8は1文字が複数バイト。1回の削除で1文字ぶん消える
+// （今は英数しか入らないが、IME対応で流し込む時に効く）
+TEST(UiTextField, BackspaceDeletesWholeUtf8Char) {
+    UiTextField f;
+    f.text = u8"\u3042\u3044";
+    f.caret = f.text.size();
+    f.Backspace();
+    EXPECT_EQ(f.text, u8"\u3042");
+}
+
+TEST(UiTextField, CaretMovesByCharNotByte) {
+    UiTextField f; f.text = u8"\u3042a"; f.caret = f.text.size();
+    f.MoveCaret(-1);
+    EXPECT_EQ(f.caret, 3u);            // 'a' の手前＝3バイト目
+    f.MoveCaret(-1);
+    EXPECT_EQ(f.caret, 0u);
+}
+
+// キャレット位置に差し込まれる（末尾追記だけではない）
+TEST(UiTextField, InsertsAtCaret) {
+    UiTextField f; f.focused = true;
+    f.text = "ac"; f.caret = 1;
+    f.HandleKey('B', false);
+    EXPECT_EQ(f.text, "abc");
+    EXPECT_EQ(f.caret, 2u);
+}
+
+TEST(UiTextField, EnterConfirmsAndBlurs) {
+    UiTextField f; f.focused = true;
+    EXPECT_TRUE(f.HandleKey(VK_RETURN, false));
+    EXPECT_FALSE(f.focused);
+}
+
+// 焦点が無ければ何も起きない（他のUIへ流れる入力を横取りしない）
+TEST(UiTextField, IgnoresKeysWhenUnfocused) {
+    UiTextField f;
+    f.HandleKey('A', false);
+    EXPECT_TRUE(f.text.empty());
+}
+
+// --- vk→文字 ---------------------------------------------------------
+
+TEST(CharFromVk, LettersRespectShift) {
+    EXPECT_EQ(CharFromVk('A', false), 'a');
+    EXPECT_EQ(CharFromVk('A', true), 'A');
+}
+
+// Shift+数字は配列で記号が変わるので拾わない
+TEST(CharFromVk, DigitsOnlyWithoutShift) {
+    EXPECT_EQ(CharFromVk('1', false), '1');
+    EXPECT_EQ(CharFromVk('1', true), 0);
+}
+
+TEST(CharFromVk, NonCharacterKeysReturnZero) {
+    EXPECT_EQ(CharFromVk(VK_F1, false), 0);
+    EXPECT_EQ(CharFromVk(VK_RETURN, false), 0);
+}

@@ -7,6 +7,8 @@
     <File Path="sdk/AnimationPlayer.h" />
     <File Path="sdk/Hotkey.h" />
     <File Path="sdk/InputState.h" />
+    <File Path="sdk/Json.h" />
+    <File Path="sdk/JsonWriter.h" />
     <File Path="sdk/Placement.h" />
     <File Path="sdk/Plugin.h" />
     <File Path="sdk/UiWidgets.h" />

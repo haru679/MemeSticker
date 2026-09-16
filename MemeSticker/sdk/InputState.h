@@ -123,3 +123,19 @@ private:
 	double m_heldMs[kKeyCount]   = {};   // 押し続けている累積時間（リピート用）
 	int    m_repeatCount[kKeyCount] = {}; // これまでにリピート発火した回数
 };
+
+//------------------------------------------------------------
+// 仮想キーコード → 文字（0 = 文字ではない）
+//   基盤がDLLへ配るのは OnKey(vk) だけで WM_CHAR は無いため、
+//   「打たれた文字」が要る側（タイピング判定・テキスト入力）はここで起こす。
+//   英数直接入力のみ。日本語はIME対応を入れる時に別経路で流し込む。
+//   記号は配列で刻印が変わるので拾わない（ホットキーと同じ理由）。
+//   windows.h に依存させないため、仮想キーコードは数値で書く。
+//------------------------------------------------------------
+inline char CharFromVk(int vk, bool shift) {
+	if (vk >= 'A' && vk <= 'Z') return shift ? (char)vk : (char)(vk - 'A' + 'a');
+	if (vk >= '0' && vk <= '9') return shift ? 0 : (char)vk;
+	if (vk == 0x20) return ' ';                 // VK_SPACE
+	if (vk == 0xBD) return shift ? '_' : '-';   // VK_OEM_MINUS（伸ばし棒／アンダースコア）
+	return 0;
+}

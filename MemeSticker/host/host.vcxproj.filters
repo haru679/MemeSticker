@@ -25,9 +25,6 @@
     <Filter Include="Asset">
       <UniqueIdentifier>{673ab0fa-5bc7-45c3-9a0f-83098ba6f870}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Json">
-      <UniqueIdentifier>{6ecdbe6d-db0a-4507-90e2-12e30b5dc435}</UniqueIdentifier>
-    </Filter>
     <Filter Include="External">
       <UniqueIdentifier>{390d4434-f7e1-412b-a236-c4a444b2e3c6}</UniqueIdentifier>
     </Filter>
@@ -109,9 +106,6 @@
     </ClInclude>
     <ClInclude Include="External\stb_image.h">
       <Filter>External</Filter>
-    </ClInclude>
-    <ClInclude Include="Json\Json.h">
-      <Filter>Json</Filter>
     </ClInclude>
     <ClInclude Include="Plugin\PluginManager.h">
       <Filter>Plugin</Filter>
