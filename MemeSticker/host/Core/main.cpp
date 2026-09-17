@@ -12,6 +12,8 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <string>
+#include <vector>
+#include <commdlg.h>
 #include "Renderer.h"
 #include "SurfaceManager.h"
 #include "RenderManager.h"
@@ -24,9 +26,9 @@
 #include "Launcher.h"
 #include "HotkeyManager.h"
 #include "HotkeyPanel.h"
-#include <vector>
 
 #pragma comment(lib, "user32.lib")
+#pragma comment(lib, "comdlg32.lib")
 
 namespace {
 
@@ -53,6 +55,9 @@ namespace {
 	bool           g_needsRedraw = true;    // ダーティフラグ（変化があった時だけ描画）
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 	bool           g_cursorVisible = true;    // カーソルの表示状態
+	// モーダルなダイアログを出している間は true。
+	// この間はフックでクリックを横取りしない（ダイアログが操作できなくなるため）。
+	bool g_modalOpen = false;
 
 	// フォーカス中プラグインの表示名。DLLの名前は plugin.json 由来なので
 	// PluginManager に問い合わせる（ロード順に依存しない）。
@@ -159,6 +164,10 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 //------------------------------------------------------------
 LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 {
+	// ダイアログを出している間は判定もせず素通し。
+	// 「割り当てた物だけ横取りし、それ以外は完全に素通し」の考え方の延長。
+	if (g_modalOpen) return CallNextHookEx(nullptr, nCode, wParam, lParam);
+
 	if (nCode == HC_ACTION) {
 		KBDLLHOOKSTRUCT* kb = (KBDLLHOOKSTRUCT*)lParam;
 		int  vk = (int)kb->vkCode;
@@ -528,6 +537,51 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_pluginManager.SetCursorVisibilitySink([](bool visible) {
 		g_cursorVisible = visible;
 		SetCursor(visible ? LoadCursor(nullptr, IDC_ARROW) : nullptr);
+		});
+
+	// ファイル選択はホストが出す。オーバーレイを持ち主にして手前へ出し、
+	// 開いている間はクリックの横取りを止める。
+	g_pluginManager.SetFileDialogSink(
+		[](const std::string& filter, std::string& outPath) -> bool {
+			// "説明|*.png;*.jpg" を Win32 の \0 区切りへ組み直す。
+			// 空なら「すべてのファイル」。
+			std::wstring wfilter;
+			{
+				const std::string src = filter.empty()
+					? std::string("All files|*.*") : filter;
+				const int len = MultiByteToWideChar(CP_UTF8, 0, src.c_str(),
+					(int)src.size(), nullptr, 0);
+				std::wstring w((size_t)len, L'\0');
+				MultiByteToWideChar(CP_UTF8, 0, src.c_str(), (int)src.size(),
+					&w[0], len);
+				for (wchar_t ch : w) wfilter += (ch == L'|') ? L'\0' : ch;
+				wfilter += L'\0';
+				wfilter += L'\0';
+			}
+
+			wchar_t buf[MAX_PATH] = {};
+			OPENFILENAMEW ofn = {};
+			ofn.lStructSize = sizeof(ofn);
+			ofn.hwndOwner = g_hWnd;          // 最前面のオーバーレイより手前に出す
+			ofn.lpstrFilter = wfilter.c_str();
+			ofn.lpstrFile = buf;
+			ofn.nMaxFile = MAX_PATH;
+			ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+			g_modalOpen = true;
+			const BOOL ok = GetOpenFileNameW(&ofn);
+			g_modalOpen = false;
+			g_needsRedraw = true;            // ダイアログが被っていた分を描き直す
+
+			if (!ok) return false;
+
+			const int n = WideCharToMultiByte(CP_UTF8, 0, buf, -1,
+				nullptr, 0, nullptr, nullptr);
+			if (n <= 0) return false;
+			std::string utf8((size_t)n - 1, '\0');
+			WideCharToMultiByte(CP_UTF8, 0, buf, -1, &utf8[0], n, nullptr, nullptr);
+			outPath = utf8;
+			return true;
 		});
 
 	// マウスフックを起動（対話モードで開始）

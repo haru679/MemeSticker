@@ -106,6 +106,24 @@ void PluginManager::ApiRequestStop(void* host)
     ld->manager->m_pendingStops.push_back(ld->pluginId);
 }
 
+// ファイル選択の申請。実際にダイアログを出すのはホストのウィンドウ側。
+// DLLに出させると、最前面のオーバーレイの裏に隠れる／フックがクリックを
+// 横取りする、の2つで操作できなくなる。
+int PluginManager::ApiOpenFileDialog(void* host, const char* filter,
+                                     char* out, int outSize)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !out || outSize <= 0) return 0;
+    if (!ld->manager->m_openFileDialog) return 0;
+
+    std::string path;
+    if (!ld->manager->m_openFileDialog(filter ? filter : "", path)) return 0;
+    if ((int)path.size() + 1 > outSize) return 0;   // 入らないなら渡さない
+
+    memcpy(out, path.c_str(), path.size() + 1);
+    return 1;
+}
+
 // カーソルの表示／非表示の申請。実際に消すのはホストのウィンドウ側。
 void PluginManager::ApiSetCursorVisible(void* host, int visible)
 {
@@ -306,6 +324,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.GetScreenSize = &PluginManager::ApiGetScreenSize;
     ld->api.RequestStop = &PluginManager::ApiRequestStop;
     ld->api.SetCursorVisible = &PluginManager::ApiSetCursorVisible;
+    ld->api.OpenFileDialog = &PluginManager::ApiOpenFileDialog;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;
     ld->api.LoadSprite = &PluginManager::ApiLoadSprite;

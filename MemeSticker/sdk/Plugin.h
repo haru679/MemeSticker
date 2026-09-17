@@ -97,6 +97,13 @@ extern "C" {
         // 申請したプラグインが止まったら基盤が自動で戻す（消したまま行方不明にしない）。
         void (*SetCursorVisible)(void* host, int visible);
 
+        // ファイルを選ばせる。選ばれたパスを out にUTF-8で書く。
+        // filter は "説明|*.png;*.jpg" の形（複数なら | で続ける）。
+        // ダイアログを出すのはホストの仕事。オーバーレイより手前に出し、
+        // 開いている間はクリックの横取りを止めるため。
+        // 戻り値：1=選ばれた / 0=取り消し
+        int (*OpenFileDialog)(void* host, const char* filter, char* out, int outSize);
+
         // 画像をロードして描画用の番号(texIndex)をもらう。utf8Path はUTF-8。
         // 戻り値=texIndex（0=失敗）。OnDrawの dc->DrawImage に渡して使う。
         // 同じパスは二重ロードされない（ホストが番号を使い回す）。

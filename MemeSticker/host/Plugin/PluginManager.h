@@ -113,6 +113,13 @@ public:
     // 画面側が取り直すきっかけを毎回手で書かずに済むようにする。
     void SetOnChanged(std::function<void()> fn) { m_onChanged = std::move(fn); }
 
+    // ファイル選択ダイアログを出す手段を差す（ホストのウィンドウ側の仕事）。
+    // 戻り値 true のとき outPath に選ばれたパスがUTF-8で入る。
+    void SetFileDialogSink(std::function<bool(const std::string& filter,
+                                              std::string& outPath)> fn) {
+        m_openFileDialog = std::move(fn);
+    }
+
     // カーソルの表示／非表示を実際に行う手段を差す（ホストのウィンドウ側の仕事）。
     void SetCursorVisibilitySink(std::function<void(bool)> fn) {
         m_setCursorVisible = std::move(fn);
@@ -166,6 +173,7 @@ private:
     static void ApiGetScreenSize(void* host, int* w, int* h);
     static void ApiRequestStop(void* host);
     static void ApiSetCursorVisible(void* host, int visible);
+    static int  ApiOpenFileDialog(void* host, const char* filter, char* out, int outSize);
     static void ApiDestroySurface(void* host, int surfaceId);
     static int  ApiLoadImage(void* host, const char* utf8Path);
     static int  ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows);
@@ -215,6 +223,7 @@ private:
 
     std::function<void()> m_onChanged;
     std::function<void(bool)> m_setCursorVisible;
+    std::function<bool(const std::string&, std::string&)> m_openFileDialog;
 
     // カーソルを消したプラグイン（0=誰も消していない）。
     // そのプラグインが止まったら戻す。消したまま行方不明にしないため。
