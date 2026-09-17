@@ -72,6 +72,14 @@ int PluginManager::ApiGetCursorLocal(void* host, int surfaceId, int* lx, int* ly
     return inside ? 1 : 0;
 }
 
+// このフレームに溜まったホイール回転量。ホストが使い切るまでの間だけ有効。
+int PluginManager::ApiGetWheel(void* host)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->wheel) return 0;
+    return *ld->wheel;
+}
+
 // 台帳の判定をそのまま使うので、ランチャーとDLLが同じ規則で動く。
 int PluginManager::ApiIsTopmostAt(void* host, int surfaceId)
 {
@@ -104,6 +112,37 @@ void PluginManager::ApiRequestStop(void* host)
     if (!ld->manager) return;
     for (int id : ld->manager->m_pendingStops) if (id == ld->pluginId) return;
     ld->manager->m_pendingStops.push_back(ld->pluginId);
+}
+
+// 読み込んだ画像の元の大きさ。倍率の基準にするため、DLLからも引けるようにする。
+int PluginManager::ApiGetImageSize(void* host, int texIndex, int* w, int* h)
+{
+    Loaded* ld = (Loaded*)host;
+    if (w) *w = 0;
+    if (h) *h = 0;
+    if (!ld || !ld->assets || texIndex <= 0) return 0;
+
+    int tw = 0, th = 0;
+    if (!ld->assets->SizeOfGpuId(texIndex, tw, th)) return 0;
+    if (tw <= 0 || th <= 0) return 0;
+
+    if (w) *w = tw;
+    if (h) *h = th;
+    return 1;
+}
+
+// このプラグインのフォルダ。DLLが自前のデータを読み書きするのに要る。
+// 相対パスのままだとプロセスのカレントディレクトリ基準になってしまうため。
+int PluginManager::ApiGetPluginDir(void* host, char* out, int outSize)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !out || outSize <= 0) return 0;
+
+    const int n = WideCharToMultiByte(CP_UTF8, 0, ld->dllDir.c_str(), -1,
+                                      nullptr, 0, nullptr, nullptr);
+    if (n <= 0 || n > outSize) return 0;
+    WideCharToMultiByte(CP_UTF8, 0, ld->dllDir.c_str(), -1, out, n, nullptr, nullptr);
+    return 1;
 }
 
 // ファイル選択の申請。実際にダイアログを出すのはホストのウィンドウ側。
@@ -264,6 +303,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->assets = &assets;
     ld->audio = &audio;
     ld->manager = this;                 // RequestStop でここへ戻ってくる
+    ld->wheel = m_wheel;                // 供給元は SetWheelSource で差す
     ld->cursorX = m_cursorX;            // 供給元は SetCursorSource で差す
     ld->cursorY = m_cursorY;
     // 識別IDを読込順で採番（基盤=1 の次、2から連番）。永続的な指定には name を使う。
@@ -321,10 +361,13 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.SetDraggable = &PluginManager::ApiSetDraggable;
     ld->api.GetCursorLocal = &PluginManager::ApiGetCursorLocal;
     ld->api.IsTopmostAt = &PluginManager::ApiIsTopmostAt;
+    ld->api.GetWheel = &PluginManager::ApiGetWheel;
     ld->api.GetScreenSize = &PluginManager::ApiGetScreenSize;
     ld->api.RequestStop = &PluginManager::ApiRequestStop;
     ld->api.SetCursorVisible = &PluginManager::ApiSetCursorVisible;
     ld->api.OpenFileDialog = &PluginManager::ApiOpenFileDialog;
+    ld->api.GetPluginDir = &PluginManager::ApiGetPluginDir;
+    ld->api.GetImageSize = &PluginManager::ApiGetImageSize;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;
     ld->api.LoadSprite = &PluginManager::ApiLoadSprite;
@@ -602,7 +645,7 @@ void PluginManager::UnloadOne(Loaded* ld)
 
 // 発動したホットキーを持ち主のDLLへ渡す。id は hotkey.json のものをそのまま渡し、
 // DLL 側が自分で分岐する（境界を渡るのは文字列だけ）。
-void PluginManager::DispatchHotkey(int pluginId, const char* id)
+void PluginManager::DispatchHotkey(int pluginId, const char* id, bool deliverOnStart)
 {
     if (!id) return;
     for (Loaded* ld : m_plugins) {
@@ -610,7 +653,10 @@ void PluginManager::DispatchHotkey(int pluginId, const char* id)
 
         // 停止中なら起動するだけ。単発で終わる種類のDLLは常駐せず、
         // 使う時だけ立ち上げて、終わったら自分で RequestStop する運用になる。
-        if (!ld->running) { StartPlugin(pluginId); return; }
+        if (!ld->running) {
+            if (!StartPlugin(pluginId)) return;
+            if (!deliverOnStart) return;   // 既定は起動だけ（OnInit と二重に効かせない）
+        }
 
         if (ld->plugin.OnHotkey) ld->plugin.OnHotkey(ld->plugin.self, id);
         return;

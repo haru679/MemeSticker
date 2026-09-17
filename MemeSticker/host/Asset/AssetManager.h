@@ -70,6 +70,10 @@ public:
 	// アニメ情報の取得（無効ハンドルは frameCount=1 / 空 相当）。
 	int  FrameCountOf(int handle) const;
 	std::vector<int> DelaysOf(int handle) const;
+	// GPU識別子(texIndex)から元の大きさを引く。
+	// DLLへ渡しているのはhandleではなくgpuIdなので、そちら向けの入口を用意する。
+	bool SizeOfGpuId(int gpuId, int& w, int& h) const;
+	
 
 private:
 	// 1アセットの記録。静止画・GIF・スプライトを同じ形で管理する。

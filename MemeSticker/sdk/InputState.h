@@ -137,5 +137,6 @@ inline char CharFromVk(int vk, bool shift) {
 	if (vk >= '0' && vk <= '9') return shift ? 0 : (char)vk;
 	if (vk == 0x20) return ' ';                 // VK_SPACE
 	if (vk == 0xBD) return shift ? '_' : '-';   // VK_OEM_MINUS（伸ばし棒／アンダースコア）
+	if (vk == 0xBE) return shift ? 0 : '.';     // VK_OEM_PERIOD（小数点）
 	return 0;
 }

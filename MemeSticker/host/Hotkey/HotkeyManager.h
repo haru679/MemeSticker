@@ -29,6 +29,11 @@ struct HotkeyEntry {
 	// マウスフックの「素通しが既定、必要な時だけ横取り」と同じ向き。
 	bool        exclusive = false;
 
+	// 停止中に押されて基盤が起動した時、その起動直後にも通知を配るか。
+	// 既定は配らない（起動すれば OnInit が走るので二重に効く）。
+	// 「押したら立ち上がって、そのまま開く」を出したい項目だけ立てる。
+	bool        deliverOnStart = false;
+
 	// 設定の保存・参照に使う鍵。プラグインをまたいで一意になる。
 	std::string Key() const { return std::to_string(owner) + ":" + id; }
 };
@@ -37,6 +42,7 @@ struct HotkeyEntry {
 struct HotkeyFired {
 	int         owner;
 	std::string id;
+	bool        deliverOnStart = false;   // 起動直後にも配るか（申告どおり運ぶ）
 };
 
 class HotkeyManager
@@ -83,7 +89,7 @@ public:
 			// 停止中は既定で奪わない（whileStopped を立てた物だけ受ける）
 			if (!e.whileStopped && !isRunning(e.owner)) continue;
 
-			m_fired.push_back(HotkeyFired{ e.owner, e.id });
+			m_fired.push_back(HotkeyFired{ e.owner, e.id, e.deliverOnStart });
 			any = true;
 			if (e.exclusive) break;   // ここで止める
 		}

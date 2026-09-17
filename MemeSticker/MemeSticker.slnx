@@ -19,5 +19,6 @@
   <Project Path="plugins/HelloSurface2/HelloSurface2.vcxproj" Id="05b1b921-ad54-4dea-83b5-2498295c4415" />
   <Project Path="plugins/SkeletonPlugin/SkeletonPlugin.vcxproj" Id="44e06449-8eb3-49de-8b7a-762aaa2e92f3" />
   <Project Path="plugins/SniperPlugin/SniperPlugin.vcxproj" Id="771cbee9-8434-46d8-9cd6-5168fd17c837" />
+  <Project Path="plugins/StickerPlugin/StickerPlugin.vcxproj" Id="5d1c1e31-61e5-4679-815f-9a06a9140807" />
   <Project Path="plugins/WordShot/WordShot.vcxproj" Id="1725bed8-b9be-424d-a36e-73f1a6443be7" />
 </Solution>

@@ -55,6 +55,7 @@ int HotkeyManager::LoadFromFile(const std::wstring& path, int owner)
         e.whileStopped = j.GetBool(p + "whileStopped", false);
         // 既定は流す。同時に鳴ると困る項目だけ作者が exclusive を立てる。
         e.exclusive = j.GetBool(p + "exclusive", false);
+        e.deliverOnStart = j.GetBool(p + "deliverOnStart", false);
 
         Add(e);
         ++added;

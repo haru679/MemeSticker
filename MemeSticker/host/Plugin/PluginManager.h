@@ -95,6 +95,9 @@ public:
     // カーソル位置の供給元を差す。LoadAll より先に呼ぶこと。
     void SetCursorSource(const int* x, const int* y) { m_cursorX = x; m_cursorY = y; }
 
+    // ホイール回転量の供給元を差す。LoadAll より先に呼ぶこと。
+    void SetWheelSource(const int* w) { m_wheel = w; }
+
     // ホットキーの一覧と、ユーザー変更差分の置き場を差す。LoadAll より先に呼ぶこと。
     // 差していなければプラグインのホットキーは読まない（無くても動く）。
     void SetHotkeys(HotkeyManager* hotkeys, const std::wstring& configDir) {
@@ -106,7 +109,9 @@ public:
     // 宛先の決め方は DispatchKey と同じで、pluginId で引く。
     // 停止中のプラグインに来た場合は起動するだけで、通知は配らない
     //（起動すれば OnInit が走るので、そこへ通知まで配ると二重に効いてしまう）。
-    void DispatchHotkey(int pluginId, const char* id);
+    // deliverOnStart が立っていれば、停止中から起動した直後にも通知を配る
+    //（「押したら立ち上がって、そのまま開く」を1回の操作で済ませる）。
+    void DispatchHotkey(int pluginId, const char* id, bool deliverOnStart = false);
 
     // 一覧の内容が変わった時に呼ばれる。ロード・アンロード・起動・停止で発火する。
     // ホットキー経由の起動など、操作した本人以外の理由でも変わるため、
@@ -141,6 +146,7 @@ private:
         AssetManager*   assets = nullptr;   // LoadImage 実体が使う
         AudioManager*   audio = nullptr;    // LoadSound/Play 実体が使う
         PluginManager*  manager = nullptr;  // 自分を管理している側（RequestStop 用）
+        const int* wheel = nullptr;         // このフレームのホイール回転量（読むだけ）
         const int* cursorX = nullptr;       // ホストが持つカーソル位置（読むだけ）
         const int* cursorY = nullptr;
         bool running = false;               // 今動いているか（OnInit 済みか）
@@ -170,10 +176,13 @@ private:
     static void ApiSetDraggable(void* host, int surfaceId, int draggable);
     static int  ApiGetCursorLocal(void* host, int surfaceId, int* lx, int* ly);
     static int  ApiIsTopmostAt(void* host, int surfaceId);
+    static int  ApiGetWheel(void* host);
     static void ApiGetScreenSize(void* host, int* w, int* h);
     static void ApiRequestStop(void* host);
     static void ApiSetCursorVisible(void* host, int visible);
     static int  ApiOpenFileDialog(void* host, const char* filter, char* out, int outSize);
+    static int  ApiGetPluginDir(void* host, char* out, int outSize);
+    static int  ApiGetImageSize(void* host, int texIndex, int* w, int* h);
     static void ApiDestroySurface(void* host, int surfaceId);
     static int  ApiLoadImage(void* host, const char* utf8Path);
     static int  ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows);
@@ -211,6 +220,7 @@ private:
     void ForgetStashed(int pluginId);   // 履歴から取り除く
 
     // カーソル位置の供給元（ホストのフックが更新している変数を差す）。
+    const int* m_wheel = nullptr;
     const int* m_cursorX = nullptr;
     const int* m_cursorY = nullptr;
 

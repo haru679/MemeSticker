@@ -69,6 +69,24 @@ public:
 		return std::stoi(v);
 	}
 
+	// 小数として取得。数字として読めなければ def
+	float GetFloat(const std::string& key, float def = 0.0f) const {
+		auto it = m_values.find(key);
+		if (it == m_values.end()) return def;
+		const std::string& v = it->second;
+		if (v.empty()) return def;
+
+		size_t p = (v[0] == '-') ? 1 : 0;
+		bool dot = false, digit = false;
+		for (size_t k = p; k < v.size(); ++k) {
+			if (v[k] == '.') { if (dot) return def; dot = true; continue; }
+			if (v[k] < '0' || v[k] > '9') return def;
+			digit = true;
+		}
+		if (!digit) return def;
+		return std::stof(v);
+	}
+
 	// 配列の要素数（無ければ0）。要素は key.0.xxx / key.1.xxx で引く。
 	int ArrayCount(const std::string& key) const {
 		auto it = m_values.find(key + kCountSuffix);

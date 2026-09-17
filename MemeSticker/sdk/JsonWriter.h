@@ -21,10 +21,12 @@
 //     std::string s = w.Result();
 //
 //   配列の中では key を渡さない（渡しても無視される）。
+//   純粋な文字列処理のため Windows 非依存。GoogleTestで単体検証できる。
 //============================================================
 #pragma once
 #include <string>
 #include <vector>
+#include <cstdio>
 
 class JsonWriter
 {
@@ -71,12 +73,21 @@ public:
 		return *this;
 	}
 
+	// 小数。倍率など、整数では足りないもの向け。桁は落として短く書く。
+	JsonWriter& Num(const char* key, float value) {
+		Prefix(key);
+		char buf[32];
+		sprintf_s(buf, "%.4g", (double)value);
+		m_out += buf;
+		return *this;
+	}
+
 	JsonWriter& Bool(const char* key, bool value) {
 		Prefix(key);
 		m_out += value ? "true" : "false";
 		return *this;
 	}
-		
+
 	// 出来上がった本文。末尾に改行を1つ付ける（テキストファイルの作法）。
 	std::string Result() const { return m_out + "\n"; }
 

@@ -475,6 +475,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_hotkeys.ApplyOverrides(g_configDir + L"\\host_hotkey.json", MEMESTICKER_HOST_PLUGINID);
 
 	g_pluginManager.SetCursorSource(&g_cursorX, &g_cursorY);
+	g_pluginManager.SetWheelSource(&g_wheelNotches);
 	g_pluginManager.SetHotkeys(&g_hotkeys, g_configDir); // プラグインのホットキーを読ませる
 	g_pluginManager.LoadAll(g_pluginDir, g_surfaces, g_assets, g_audio);
 
@@ -635,7 +636,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// フックが積んだホットキーをここで実行する（入力経路に重い処理を置かない）
 		for (const HotkeyFired& f : g_hotkeys.TakeFired()) {
 			if (f.owner == MEMESTICKER_HOST_PLUGINID) RunHotkey(f.id);
-			else g_pluginManager.DispatchHotkey(f.owner, f.id.c_str());
+			else g_pluginManager.DispatchHotkey(f.owner, f.id.c_str(), f.deliverOnStart);
 		}
 		
 		// 自分から停止を申し出たプラグインをここで片付ける

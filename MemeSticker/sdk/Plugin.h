@@ -90,6 +90,10 @@ extern "C" {
         // 戻り値：1=矩形の内側 / 0=外側または無効ID（lx,ly は外側でも書き込む）
         int  (*GetCursorLocal)(void* host, int surfaceId, int* lx, int* ly);
 
+        // このフレームに溜まったホイールの回転量（奥へ回すと正）。
+        // カーソル位置と同様に、DLLは必要な時に取りに来る。
+        int (*GetWheel)(void* host);
+
         // カーソル下の最前面が自分か。手前に重なっている間は操作を受けないために使う。
         int  (*IsTopmostAt)(void* host, int surfaceId);
 
@@ -103,6 +107,15 @@ extern "C" {
         // 開いている間はクリックの横取りを止めるため。
         // 戻り値：1=選ばれた / 0=取り消し
         int (*OpenFileDialog)(void* host, const char* filter, char* out, int outSize);
+
+        // このプラグインのフォルダ（plugin.json がある場所）をUTF-8で得る。
+        // DLLが自前のデータを読み書きするのに使う。末尾に \ は付かない。
+        // 戻り値：1=取れた / 0=入りきらない
+        int (*GetPluginDir)(void* host, char* out, int outSize);
+
+        // 読み込んだ画像の元の大きさ。倍率の基準にする。
+        // 戻り値：1=取れた / 0=無効なテクスチャ
+        int (*GetImageSize)(void* host, int texIndex, int* w, int* h);
 
         // 画像をロードして描画用の番号(texIndex)をもらう。utf8Path はUTF-8。
         // 戻り値=texIndex（0=失敗）。OnDrawの dc->DrawImage に渡して使う。

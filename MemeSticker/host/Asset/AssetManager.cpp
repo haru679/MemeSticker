@@ -166,6 +166,7 @@ int AssetManager::GpuIdOf(int handle) const
 	return e ? e->gpuId : 0;   // 無効なら0
 }
 
+
 int AssetManager::WidthOf(int handle) const
 {
 	for (const Entry& e : m_entries)
@@ -178,6 +179,17 @@ int AssetManager::HeightOf(int handle) const
 	for (const Entry& e : m_entries)
 		if (e.handle == handle) return e.height;
 	return 0;
+}
+
+bool AssetManager::SizeOfGpuId(int gpuId, int& w, int& h) const
+{
+	for (const Entry& e : m_entries) {
+		if (e.gpuId != gpuId) continue;
+		w = e.width;
+		h = e.height;
+		return true;
+	}
+	return false;
 }
 
 int AssetManager::FrameCountOf(int handle) const
