@@ -93,6 +93,10 @@ extern "C" {
         // カーソル下の最前面が自分か。手前に重なっている間は操作を受けないために使う。
         int  (*IsTopmostAt)(void* host, int surfaceId);
 
+        // カーソルの表示／非表示を申請する。全画面を覆って自前の照準を描くDLL向け。
+        // 申請したプラグインが止まったら基盤が自動で戻す（消したまま行方不明にしない）。
+        void (*SetCursorVisible)(void* host, int visible);
+
         // 画像をロードして描画用の番号(texIndex)をもらう。utf8Path はUTF-8。
         // 戻り値=texIndex（0=失敗）。OnDrawの dc->DrawImage に渡して使う。
         // 同じパスは二重ロードされない（ホストが番号を使い回す）。

@@ -106,6 +106,33 @@ void PluginManager::ApiRequestStop(void* host)
     ld->manager->m_pendingStops.push_back(ld->pluginId);
 }
 
+// カーソルの表示／非表示の申請。実際に消すのはホストのウィンドウ側。
+void PluginManager::ApiSetCursorVisible(void* host, int visible)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager) return;
+    PluginManager* m = ld->manager;
+    if (!m->m_setCursorVisible) return;
+
+    if (visible) {
+        if (m->m_cursorHiddenBy != ld->pluginId) return;   // 消した本人だけが戻せる
+        m->m_cursorHiddenBy = 0;
+        m->m_setCursorVisible(true);
+    }
+    else {
+        m->m_cursorHiddenBy = ld->pluginId;
+        m->m_setCursorVisible(false);
+    }
+}
+
+// 消した本人が止まったら戻す。消し忘れやクラッシュでカーソルを失わないため。
+void PluginManager::RestoreCursorIfOwnedBy(int pluginId)
+{
+    if (m_cursorHiddenBy != pluginId) return;
+    m_cursorHiddenBy = 0;
+    if (m_setCursorVisible) m_setCursorVisible(true);
+}
+
 void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
 {
     Loaded* ld = (Loaded*)host;
@@ -278,6 +305,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.IsTopmostAt = &PluginManager::ApiIsTopmostAt;
     ld->api.GetScreenSize = &PluginManager::ApiGetScreenSize;
     ld->api.RequestStop = &PluginManager::ApiRequestStop;
+    ld->api.SetCursorVisible = &PluginManager::ApiSetCursorVisible;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;
     ld->api.LoadSprite = &PluginManager::ApiLoadSprite;
@@ -375,6 +403,7 @@ bool PluginManager::StopPlugin(int pluginId)
     for (Loaded* ld : m_plugins) {
         if (ld->pluginId != pluginId) continue;
         if (!ld->running) return false;
+        RestoreCursorIfOwnedBy(pluginId);
         if (ld->surfaces) {
             ld->surfaces->DestroyByOwner(ld);
             if (ld->surfaces->FocusedPluginId() == ld->pluginId)
@@ -535,6 +564,7 @@ void PluginManager::UnloadOne(Loaded* ld)
     // 0) ホットキーを真っ先に解除する。片付けの途中で発動すると、OnShutdown 済みの
     //    相手や FreeLibrary 後の関数を叩きに行くため、外すのは何よりも先。
     if (m_hotkeys) m_hotkeys->RemoveByOwner(ld->pluginId);
+    RestoreCursorIfOwnedBy(ld->pluginId);
     NotifyChanged();
     // 1) このプラグイン所有のサーフェスを先に全削除（描画・判定の呼び出しを止める）
     if (ld->surfaces) {

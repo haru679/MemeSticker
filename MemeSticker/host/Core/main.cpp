@@ -52,6 +52,7 @@ namespace {
 	FontManager    g_font;                   // 文字描画（DirectWrite、ホストもDLLも使う）
 	bool           g_needsRedraw = true;    // ダーティフラグ（変化があった時だけ描画）
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
+	bool           g_cursorVisible = true;    // カーソルの表示状態
 
 	// フォーカス中プラグインの表示名。DLLの名前は plugin.json 由来なので
 	// PluginManager に問い合わせる（ロード順に依存しない）。
@@ -358,6 +359,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		return 0;
 	}
 
+	case WM_SETCURSOR:
+		if (!g_cursorVisible) { SetCursor(nullptr); return TRUE; }
+		break;
+
 	//--------------------------------------------------------
 	// グローバルホットキー（フォーカス不要・常時受付）
 	//   Ctrl+Alt+Q: 終了 / Ctrl+Alt+S: 表示トグル / Ctrl+Alt+D: 対話-鑑賞トグル
@@ -517,6 +522,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		g_launcher.Refresh();
 		g_hotkeyPanel.RefreshRows();
 		g_needsRedraw = true;
+		});
+
+	// カーソルの表示／非表示はホストのウィンドウの仕事。DLLは申請するだけ。
+	g_pluginManager.SetCursorVisibilitySink([](bool visible) {
+		g_cursorVisible = visible;
+		SetCursor(visible ? LoadCursor(nullptr, IDC_ARROW) : nullptr);
 		});
 
 	// マウスフックを起動（対話モードで開始）

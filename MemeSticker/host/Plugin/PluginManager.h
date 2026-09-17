@@ -113,6 +113,11 @@ public:
     // 画面側が取り直すきっかけを毎回手で書かずに済むようにする。
     void SetOnChanged(std::function<void()> fn) { m_onChanged = std::move(fn); }
 
+    // カーソルの表示／非表示を実際に行う手段を差す（ホストのウィンドウ側の仕事）。
+    void SetCursorVisibilitySink(std::function<void(bool)> fn) {
+        m_setCursorVisible = std::move(fn);
+    }
+
     // RequestStop で予約された停止を実行する。フレームの切れ目で呼ぶこと。
     // OnHotkey / OnUpdate の中から直接止めると、呼んでいる最中に OnShutdown と
     // FreeLibrary が走るため、予約しておいて安全な場所で片付ける。
@@ -160,6 +165,7 @@ private:
     static int  ApiIsTopmostAt(void* host, int surfaceId);
     static void ApiGetScreenSize(void* host, int* w, int* h);
     static void ApiRequestStop(void* host);
+    static void ApiSetCursorVisible(void* host, int visible);
     static void ApiDestroySurface(void* host, int surfaceId);
     static int  ApiLoadImage(void* host, const char* utf8Path);
     static int  ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows);
@@ -208,5 +214,11 @@ private:
     std::vector<int> m_pendingStops;
 
     std::function<void()> m_onChanged;
+    std::function<void(bool)> m_setCursorVisible;
+
+    // カーソルを消したプラグイン（0=誰も消していない）。
+    // そのプラグインが止まったら戻す。消したまま行方不明にしないため。
+    int  m_cursorHiddenBy = 0;
+    void RestoreCursorIfOwnedBy(int pluginId);
     void NotifyChanged() { if (m_onChanged) m_onChanged(); }
 };
