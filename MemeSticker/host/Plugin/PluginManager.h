@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <vector>
+#include <functional>
 #include <string>
 #include <utility>
 #include "Plugin.h"
@@ -103,7 +104,19 @@ public:
 
     // 発動したホットキーをDLLへ通知する（メインループが TakeFired の結果を配る）。
     // 宛先の決め方は DispatchKey と同じで、pluginId で引く。
+    // 停止中のプラグインに来た場合は起動するだけで、通知は配らない
+    //（起動すれば OnInit が走るので、そこへ通知まで配ると二重に効いてしまう）。
     void DispatchHotkey(int pluginId, const char* id);
+
+    // 一覧の内容が変わった時に呼ばれる。ロード・アンロード・起動・停止で発火する。
+    // ホットキー経由の起動など、操作した本人以外の理由でも変わるため、
+    // 画面側が取り直すきっかけを毎回手で書かずに済むようにする。
+    void SetOnChanged(std::function<void()> fn) { m_onChanged = std::move(fn); }
+
+    // RequestStop で予約された停止を実行する。フレームの切れ目で呼ぶこと。
+    // OnHotkey / OnUpdate の中から直接止めると、呼んでいる最中に OnShutdown と
+    // FreeLibrary が走るため、予約しておいて安全な場所で片付ける。
+    void ProcessPendingStops();
 
 private:
     // ロード済み1件。self を安定アドレスにするため vector<unique_ptr> ではなく
@@ -115,9 +128,9 @@ private:
         SurfaceManager* surfaces = nullptr; // CreateSurface 実体が使う
         AssetManager*   assets = nullptr;   // LoadImage 実体が使う
         AudioManager*   audio = nullptr;    // LoadSound/Play 実体が使う
+        PluginManager*  manager = nullptr;  // 自分を管理している側（RequestStop 用）
         const int* cursorX = nullptr;       // ホストが持つカーソル位置（読むだけ）
         const int* cursorY = nullptr;
-        bool keepUpdating = false;          // ポーズ中も更新を続けるか（内部計算）
         bool running = false;               // 今動いているか（OnInit 済みか）
         bool visible = true;                // 画面に出ているか（動作とは別）
         int  iconAsset = 0;                 // plugin.json の icon を読んだもの（0=無し）
@@ -130,7 +143,12 @@ private:
         std::string author;         // 作者（表示のみ。識別には使わない）
         std::string version;        // バージョン（文字列。比較はしない＝表示のみ）
         std::string description;   // 説明
-        bool autoStart = true;     // 起動時に自動で開始するか（defaults）
+        // defaults（plugin.json の defaults 配下。ランチャーから変更できる範囲）
+        bool autoStart    = true;  // 起動時に自動で開始するか
+        bool focusOnStart = false; // 起動したらフォーカスを取るか
+        // ポーズ中も更新を続けるか。ポーズの仕組み自体がまだ無いので json からは
+        // 読まない（項目だけ先に置いてある）。
+        bool keepUpdating = false;
     };
 
     // 窓口の実体（C関数）。host トークンから Loaded を復元する。
@@ -140,6 +158,8 @@ private:
     static void ApiSetDraggable(void* host, int surfaceId, int draggable);
     static int  ApiGetCursorLocal(void* host, int surfaceId, int* lx, int* ly);
     static int  ApiIsTopmostAt(void* host, int surfaceId);
+    static void ApiGetScreenSize(void* host, int* w, int* h);
+    static void ApiRequestStop(void* host);
     static void ApiDestroySurface(void* host, int surfaceId);
     static int  ApiLoadImage(void* host, const char* utf8Path);
     static int  ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows);
@@ -183,4 +203,10 @@ private:
     // ホットキーの一覧（所有はホスト側）と、変更差分の置き場。
     HotkeyManager* m_hotkeys = nullptr;
     std::wstring   m_hotkeyConfigDir;
+
+    // 自分から停止を申し出たプラグイン。フレームの切れ目でまとめて片付ける。
+    std::vector<int> m_pendingStops;
+
+    std::function<void()> m_onChanged;
+    void NotifyChanged() { if (m_onChanged) m_onChanged(); }
 };

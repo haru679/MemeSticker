@@ -510,7 +510,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			}
 			return false;
 		});
-	g_hotkeyPanel.RefreshRows();
+	
+	// 一覧が変わったら画面側を取り直す。ランチャーのボタン以外（ホットキーでの
+	// 起動、DLL自身の RequestStop）でも状態が変わるため、通知で追従させる。
+	g_pluginManager.SetOnChanged([]() {
+		g_launcher.Refresh();
+		g_hotkeyPanel.RefreshRows();
+		g_needsRedraw = true;
+		});
 
 	// マウスフックを起動（対話モードで開始）
 	SetKeyHook(true, hInstance);   // ホットキー判定。鑑賞モードでも切らない
@@ -566,6 +573,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			else g_pluginManager.DispatchHotkey(f.owner, f.id.c_str());
 		}
 		
+		// 自分から停止を申し出たプラグインをここで片付ける
+		g_pluginManager.ProcessPendingStops();
 
 		if (g_launcher.Update()) g_needsRedraw = true;
 		if (g_hotkeyPanel.Update()) g_needsRedraw = true;

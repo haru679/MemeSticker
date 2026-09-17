@@ -80,6 +80,32 @@ int PluginManager::ApiIsTopmostAt(void* host, int surfaceId)
     return (ld->surfaces->TopmostIdAt(*ld->cursorX, *ld->cursorY) == surfaceId) ? 1 : 0;
 }
 
+// オーバーレイが覆っている範囲。全画面サーフェスの大きさをDLLが決めるのに使う。
+void PluginManager::ApiGetScreenSize(void* host, int* w, int* h)
+{
+    Loaded* ld = (Loaded*)host;
+    if (w) *w = 0;
+    if (h) *h = 0;
+    if (!ld || !ld->surfaces) return;
+
+    const RECT r = ld->surfaces->MonitorRect();
+    if (w) *w = (int)(r.right - r.left);
+    if (h) *h = (int)(r.bottom - r.top);
+}
+
+// 自分から停止を申し出る。単発で終わる種類のDLLが、仕事を終えたら常駐から
+// 降りるための窓口。ここでは予約するだけで、実際に止めるのはフレームの切れ目
+//（呼び出しの最中に OnShutdown と FreeLibrary を走らせないため）。
+void PluginManager::ApiRequestStop(void* host)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld) return;
+
+    if (!ld->manager) return;
+    for (int id : ld->manager->m_pendingStops) if (id == ld->pluginId) return;
+    ld->manager->m_pendingStops.push_back(ld->pluginId);
+}
+
 void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
 {
     Loaded* ld = (Loaded*)host;
@@ -192,6 +218,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->surfaces = &surfaces;
     ld->assets = &assets;
     ld->audio = &audio;
+    ld->manager = this;                 // RequestStop でここへ戻ってくる
     ld->cursorX = m_cursorX;            // 供給元は SetCursorSource で差す
     ld->cursorY = m_cursorY;
     // 識別IDを読込順で採番（基盤=1 の次、2から連番）。永続的な指定には name を使う。
@@ -203,7 +230,11 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->author      = meta.GetString("author");
     ld->version     = meta.GetString("version");
     ld->description = meta.GetString("description");
-    ld->autoStart   = meta.GetBool("defaults.autoStart", true);
+    // defaults。ランチャーから変更できるのはこの配下だけ。
+    ld->autoStart    = meta.GetBool("defaults.autoStart", true);
+    // 起動と同時に操作させたいDLL（ホットキーで呼ぶ単発ものなど）は立てる。
+    // 立てないと、最初の1クリックがフォーカスを取るだけで消費される。
+    ld->focusOnStart = meta.GetBool("defaults.focusOnStart", false);
     if (ld->name.empty()) {
         size_t slash = path.find_last_of(L"\\/");
         std::wstring file = (slash != std::wstring::npos) ? path.substr(slash + 1) : path;
@@ -245,6 +276,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.SetDraggable = &PluginManager::ApiSetDraggable;
     ld->api.GetCursorLocal = &PluginManager::ApiGetCursorLocal;
     ld->api.IsTopmostAt = &PluginManager::ApiIsTopmostAt;
+    ld->api.GetScreenSize = &PluginManager::ApiGetScreenSize;
+    ld->api.RequestStop = &PluginManager::ApiRequestStop;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;
     ld->api.LoadSprite = &PluginManager::ApiLoadSprite;
@@ -350,6 +383,7 @@ bool PluginManager::StopPlugin(int pluginId)
         if (ld->plugin.OnShutdown) ld->plugin.OnShutdown(ld->plugin.self);
         ld->running = false;
         ForgetStashed(pluginId);
+        NotifyChanged();
         return true;
     }
     return false;
@@ -363,6 +397,9 @@ bool PluginManager::StartPlugin(int pluginId)
         if (ld->plugin.OnInit) ld->plugin.OnInit(ld->plugin.self, &ld->api);
         ld->running = true;
         ld->visible = true;   // 起動したら見える状態から始める
+        // 申告があればフォーカスも渡す。OnInit でサーフェスを作った後に呼ぶ。
+        if (ld->focusOnStart && ld->surfaces) ld->surfaces->SetFocus(ld->pluginId);
+        NotifyChanged();
         return true;
     }
     return false;
@@ -498,6 +535,7 @@ void PluginManager::UnloadOne(Loaded* ld)
     // 0) ホットキーを真っ先に解除する。片付けの途中で発動すると、OnShutdown 済みの
     //    相手や FreeLibrary 後の関数を叩きに行くため、外すのは何よりも先。
     if (m_hotkeys) m_hotkeys->RemoveByOwner(ld->pluginId);
+    NotifyChanged();
     // 1) このプラグイン所有のサーフェスを先に全削除（描画・判定の呼び出しを止める）
     if (ld->surfaces) {
         ld->surfaces->DestroyByOwner(ld);
@@ -520,11 +558,25 @@ void PluginManager::DispatchHotkey(int pluginId, const char* id)
     if (!id) return;
     for (Loaded* ld : m_plugins) {
         if (ld->pluginId != pluginId) continue;
-        // 停止中には配らない（whileStopped のキーは起動用で、起動はホスト側の仕事）
-        if (!ld->running) return;
+
+        // 停止中なら起動するだけ。単発で終わる種類のDLLは常駐せず、
+        // 使う時だけ立ち上げて、終わったら自分で RequestStop する運用になる。
+        if (!ld->running) { StartPlugin(pluginId); return; }
+
         if (ld->plugin.OnHotkey) ld->plugin.OnHotkey(ld->plugin.self, id);
         return;
     }
+}
+
+// 予約された停止をまとめて実行する。フレームの切れ目で呼ぶ。
+// 一覧への通知は StopPlugin の中から出るので、ここでは何もしない。
+void PluginManager::ProcessPendingStops()
+{
+    if (m_pendingStops.empty()) return;
+
+    std::vector<int> ids;
+    ids.swap(m_pendingStops);       // 停止中にまた積まれても取りこぼさない
+    for (int id : ids) StopPlugin(id);
 }
 
 void PluginManager::UnloadAll()

@@ -74,15 +74,24 @@ extern "C" {
         // CreateSurface の直後に呼ぶか、後から切り替えてもよい。
         void (*SetDraggable)(void* host, int surfaceId, int draggable);
 
+        // 自分が持つサーフェスを1枚消す（弾が消えた等の動的削除に使う）。
+        void (*DestroySurface)(void* host, int surfaceId);
+
+        // オーバーレイが覆っている範囲の大きさ。全画面サーフェスを作る時に使う。
+        // 画面サイズを各DLLがベタ書きすると、環境が変わった時に覆えない帯が出る。
+        void (*GetScreenSize)(void* host, int* w, int* h);
+
+        // 自分から停止を申し出る。単発で終わる種類のDLLが、仕事を終えたら
+        // 常駐から降りるための窓口。実際に止まるのはフレームの切れ目
+        //（呼び出しの最中に OnShutdown と FreeLibrary を走らせないため）。
+        void (*RequestStop)(void* host);
+
         // カーソル位置をサーフェスのローカル座標で返す。押下状態は OnKey→InputState 側。
         // 戻り値：1=矩形の内側 / 0=外側または無効ID（lx,ly は外側でも書き込む）
         int  (*GetCursorLocal)(void* host, int surfaceId, int* lx, int* ly);
 
         // カーソル下の最前面が自分か。手前に重なっている間は操作を受けないために使う。
         int  (*IsTopmostAt)(void* host, int surfaceId);
-
-        // 自分が持つサーフェスを1枚消す（弾が消えた等の動的削除に使う）。
-        void (*DestroySurface)(void* host, int surfaceId);
 
         // 画像をロードして描画用の番号(texIndex)をもらう。utf8Path はUTF-8。
         // 戻り値=texIndex（0=失敗）。OnDrawの dc->DrawImage に渡して使う。
