@@ -611,9 +611,14 @@ void PluginManager::ProcessPendingStops()
 
 void PluginManager::UnloadAll()
 {
-    // ロードの逆順で片付ける
-    for (auto it = m_plugins.rbegin(); it != m_plugins.rend(); ++it) UnloadOne(*it);
-    m_plugins.clear();
+    // ロードの逆順で、配列から外してから片付ける。
+    // 先に全部片付けてから clear すると、2個目以降の片付けで出る通知が
+    // 既に delete した要素を指したまま読まれる（解放済みの文字列を読んで落ちる）。
+    while (!m_plugins.empty()) {
+        Loaded* ld = m_plugins.back();
+        m_plugins.pop_back();
+        UnloadOne(ld);
+    }
 }
 
 bool PluginManager::IsLoadedName(const std::string& name) const
@@ -675,8 +680,10 @@ void PluginManager::Reload(const std::wstring& pluginDir, SurfaceManager& surfac
             if (f.first == ld->name) { stillThere = true; break; }
 
         if (stillThere) { ++i; continue; }
+        // 配列から外してから片付ける（片付けの途中で出る通知に、
+        // これから消すものを見せない）。IDは振り直さない。
+        m_plugins.erase(m_plugins.begin() + i);
         UnloadOne(ld);
-        m_plugins.erase(m_plugins.begin() + i);   // 詰めるのは配列だけ。IDは振り直さない
     }
 
     // 2) 新しく増えたものを読む
