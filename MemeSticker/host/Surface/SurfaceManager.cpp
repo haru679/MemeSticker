@@ -145,6 +145,26 @@ void SurfaceManager::SetDraggable(int id, bool draggable)
 }
 
 //------------------------------------------------------------
+bool SurfaceManager::BringToFront(int id, int requiredPluginId)
+{
+	int i = -1;
+	for (size_t k = 0; k < m_surfaces.size(); ++k)
+		if (m_surfaces[k].id == id) { i = (int)k; break; }
+	if (i < 0) return false;
+	if (m_surfaces[i].pluginId != requiredPluginId) return false;   // 他人の物は動かさない
+	if (i == (int)m_surfaces.size() - 1) return true;               // 既に手前
+
+	Surface s = m_surfaces[i];
+	m_surfaces.erase(m_surfaces.begin() + i);
+	m_surfaces.push_back(s);                    // 末尾＝最後に描画＝一番手前
+
+	// ドラッグ中の添字は並びで動くので追従させる（掴んでいる物が入れ替わらないように）
+	if (m_dragIndex == i)      m_dragIndex = (int)m_surfaces.size() - 1;
+	else if (m_dragIndex > i)  --m_dragIndex;
+	return true;
+}
+
+//------------------------------------------------------------
 int SurfaceManager::FindTopmostAt(int x, int y) const
 {
 	// 手前から線形探索。サーフェスは少数想定のため十分（カーソル移動時のみ呼ばれる）。
@@ -216,12 +236,11 @@ bool SurfaceManager::BeginDrag(int x, int y)
 	// クリック判定(FindTopmostAt)には当たっても、位置は基盤に触らせない。
 	if (!m_surfaces[idx].draggable) return false;
 
-	// 掴んだサーフェスを最前面へ（末尾＝最後に描画＝一番手前）
-	Surface grabbed = m_surfaces[idx];
-	m_surfaces.erase(m_surfaces.begin() + idx);
-	m_surfaces.push_back(grabbed);              // 掴んだものを最前面へ
+	// 掴んだサーフェスを最前面へ。ホットキーで前に出すのと同じ処理を通す。
+	BringToFront(m_surfaces[idx].id, m_surfaces[idx].pluginId);
 	m_dragIndex = (int)m_surfaces.size() - 1;
 
+	const Surface& grabbed = m_surfaces[m_dragIndex];
 	RECT abs = resolveToAbsolute(grabbed.placement, m_monitorRect);  // ← 掴み位置は絶対で計算
 	m_dragGrab.x = x - abs.left;
 	m_dragGrab.y = y - abs.top;

@@ -190,6 +190,14 @@ void PluginManager::RestoreCursorIfOwnedBy(int pluginId)
     if (m_setCursorVisible) m_setCursorVisible(true);
 }
 
+// 自分のサーフェスだけを前に出せる。持ち主の照合は台帳がやる。
+void PluginManager::ApiBringToFront(void* host, int surfaceId)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->surfaces) return;
+    ld->surfaces->BringToFront(surfaceId, ld->pluginId);
+}
+
 void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
 {
     Loaded* ld = (Loaded*)host;
@@ -359,6 +367,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.MoveSurface = &PluginManager::ApiMoveSurface;
     ld->api.GetSurfaceRect = &PluginManager::ApiGetSurfaceRect;
     ld->api.SetDraggable = &PluginManager::ApiSetDraggable;
+    ld->api.BringToFront = &PluginManager::ApiBringToFront;
     ld->api.GetCursorLocal = &PluginManager::ApiGetCursorLocal;
     ld->api.IsTopmostAt = &PluginManager::ApiIsTopmostAt;
     ld->api.GetWheel = &PluginManager::ApiGetWheel;

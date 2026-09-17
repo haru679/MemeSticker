@@ -492,6 +492,8 @@ static void Sticker_OnHotkey(void* self, const char* id) {
 	StickerState* st = (StickerState*)self;
 	if (!id) return;
 	st->panelVisible = !st->panelVisible;
+	if (st->panelVisible && st->host->BringToFront)
+		st->host->BringToFront(st->host->host, st->panelHostId);
 }
 
 static void Sticker_OnKey(void* self, int vk, int down) {

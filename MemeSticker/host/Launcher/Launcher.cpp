@@ -176,6 +176,7 @@ void Launcher::Create(SurfaceManager& surfaces, PluginManager& plugins,
 void Launcher::SetVisible(bool v)
 {
     m_visible = v;
+    m_surfaces->BringToFront(m_surfaceId, MEMESTICKER_HOST_PLUGINID); // 出す時は最前面へ。奥に隠れていると、キーが効いても操作できないため。
     m_dirty = true;
 }
 

@@ -170,6 +170,14 @@ public:
 	// ID指定で「基盤のマウスで動かせるか」を切り替える（全面透過ゲーム等で false に）。
 	void SetDraggable(int id, bool draggable);
 
+	// 指定サーフェスを一番手前へ（台帳の並びを動かすだけ）。
+	// 持ち主が requiredPluginId と違えば何もしない（他人の物は動かせない）。
+	// 生成順＝描画順という規則は変えず、並び自体を変えることで対応する。
+	// フォーカスには触らない。「見えること」と「入力の宛先」は別の軸で、
+	// ホットキーで出す時に頼んでいるのは前者だけ
+	//（キーが効いても画面が奥にあって触れなければ逃げ道にならない）。
+	bool BringToFront(int id, int requiredPluginId);
+
 	// 現在のサーフェス枚数（プラグイン0枚時のフォールバック判定などに使う）
 	int Count() const { return (int)m_surfaces.size(); }
 

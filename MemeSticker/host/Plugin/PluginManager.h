@@ -174,6 +174,7 @@ private:
     static void ApiMoveSurface(void* host, int surfaceId, Placement placement);
     static int  ApiGetSurfaceRect(void* host, int surfaceId, Placement* out);
     static void ApiSetDraggable(void* host, int surfaceId, int draggable);
+    static void ApiBringToFront(void* host, int surfaceId);
     static int  ApiGetCursorLocal(void* host, int surfaceId, int* lx, int* ly);
     static int  ApiIsTopmostAt(void* host, int surfaceId);
     static int  ApiGetWheel(void* host);

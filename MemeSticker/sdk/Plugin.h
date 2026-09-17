@@ -74,6 +74,11 @@ extern "C" {
         // CreateSurface の直後に呼ぶか、後から切り替えてもよい。
         void (*SetDraggable)(void* host, int surfaceId, int draggable);
 
+        // 自分のサーフェスを一番手前へ。ホットキーで出す画面が、既にある物の
+        // 奥に隠れて触れなくなるのを防ぐ（キーが効いても操作できなければ
+        // 逃げ道にならない）。フォーカスは動かさない。
+        void (*BringToFront)(void* host, int surfaceId);
+
         // 自分が持つサーフェスを1枚消す（弾が消えた等の動的削除に使う）。
         void (*DestroySurface)(void* host, int surfaceId);
 
