@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 #include <commdlg.h>
+#include <atomic>
+#include <thread>
 #include "Renderer.h"
 #include "SurfaceManager.h"
 #include "RenderManager.h"
@@ -58,6 +60,16 @@ namespace {
 	// モーダルなダイアログを出している間は true。
 	// この間はフックでクリックを横取りしない（ダイアログが操作できなくなるため）。
 	bool g_modalOpen = false;
+
+	// メインループを毎ループカウント。監視はこれが止まっているかだけを見る。
+	std::atomic<unsigned> g_heartbeat{ 0 };
+	// 監視を終わらせる合図（正常終了時に立てる）。
+	std::atomic<bool>     g_watchdogQuit{ false };
+
+	namespace {
+		// 何秒止まったら呼び出すか。短いと重い処理を誤検知するので長めに取る。
+		const int  kWatchdogTimeoutSec = 10;
+	}
 
 	// フォーカス中プラグインの表示名。DLLの名前は plugin.json 由来なので
 	// PluginManager に問い合わせる（ロード順に依存しない）。
@@ -591,6 +603,43 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	ShowWindow(hWnd, SW_SHOW);
 
+	// メインループを監視。メインスレッドが固まっても、こちらは別スレッドなので動き続ける。
+	std::thread watchdog([]() {
+		unsigned last = g_heartbeat.load();
+		int stalled = 0;
+		bool asked = false;      // 一度断られたら二度と聞かない（毎秒出ると邪魔）
+
+		while (!g_watchdogQuit.load()) {
+			Sleep(1000);
+			if (g_watchdogQuit.load()) break;
+
+			const unsigned now = g_heartbeat.load();
+			if (now != last) { last = now; stalled = 0; continue; }
+
+			// ダイアログを出している間はメインループが止まるのが正常。
+			// ここを数えると必ず誤爆する。
+			if (g_modalOpen) { stalled = 0; continue; }
+
+			if (++stalled < kWatchdogTimeoutSec || asked) continue;
+			asked = true;
+
+			// カーソルを消したまま固まっている場合があるので、先に戻す
+			// （見えないと「はい」を押せない）。
+			while (ShowCursor(TRUE) < 0) {}
+
+			// 所有者は指定しない。メインスレッドのウィンドウを持ち主にすると、
+			// 固まっている相手を待つことになる。最前面のオーバーレイに
+			// 隠れないよう TOPMOST を付ける。
+			const int r = MessageBoxW(nullptr,
+				L"MemeSticker が応答していません。\n"
+				L"プラグインが停止している可能性があります。終了しますか？",
+				L"MemeSticker",
+				MB_YESNO | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+
+			if (r == IDYES) TerminateProcess(GetCurrentProcess(), 1);
+		}
+		});
+
 	//--------------------------------------------------------
 	// メインループ：イベント駆動 + ダーティフラグ
 	//   何も起きていない間は MsgWaitForMultipleObjectsEx で完全に眠る。
@@ -604,6 +653,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	bool running = true;
 	while (running)
 	{
+		// 生きている印。番人はこれが進んでいるかだけを見る。
+		g_heartbeat.fetch_add(1);
+
 		// 【応急処置】アニメがある間は待たずに毎フレーム回す。
 		// 本来のダーティ制御（隠れたら休止等）は AssetManager 整理後に見直す。
 		// 今はアニメ中の再描画がマウスイベント依存でカクつく問題を潰すのが目的。
@@ -659,6 +711,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 	}
 
+	// 監視を止めてから片付ける
+	g_watchdogQuit.store(true);
+	
+	if (watchdog.joinable()) watchdog.join();
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
 	if (g_keyHook)   UnhookWindowsHookEx(g_keyHook);
 	g_pluginManager.UnloadAll();
