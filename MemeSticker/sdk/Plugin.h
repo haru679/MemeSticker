@@ -122,6 +122,14 @@ extern "C" {
         // 戻り値：1=取れた / 0=無効なテクスチャ
         int (*GetImageSize)(void* host, int texIndex, int* w, int* h);
 
+        // 画像のコマ情報。frameCount が 1 なら静止画。
+        // delaysMs には各コマの表示時間(ms)を先頭から maxDelays 個まで書く
+        // （コマ遅延を持たない形式では触らない）。どちらも nullptr でよい。
+        // 再生位置はDLLが持つ。基盤は事実を答えるだけで進めない。
+        // 戻り値：1=取れた / 0=無効なテクスチャ
+        int (*GetImageFrames)(void* host, int texIndex, int* frameCount,
+                              int* delaysMs, int maxDelays);
+
         // 画像ファイルの大きさだけを調べる（ロードはしない）。utf8Path はUTF-8。
         // ヘッダしか読まないので、大きさを知りたいだけの場面はこちらが軽い。
         // 戻り値：1=取れた / 0=読めない

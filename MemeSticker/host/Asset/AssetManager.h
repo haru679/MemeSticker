@@ -78,6 +78,10 @@ public:
 	// GPU識別子(texIndex)から元の大きさを引く。
 	// DLLへ渡しているのはhandleではなくgpuIdなので、そちら向けの入口を用意する。
 	bool SizeOfGpuId(int gpuId, int& w, int& h) const;
+
+	// GPU識別子(texIndex)からコマ情報を引く。delays は空のこともある
+	// （コマ遅延を持たない形式）。SizeOfGpuId と同じくgpuId向けの入口。
+	bool FramesOfGpuId(int gpuId, int& frameCount, std::vector<int>& delays) const;
 	
 
 private:

@@ -185,6 +185,8 @@ private:
     static int  ApiGetPluginDir(void* host, char* out, int outSize);
     static int  ApiGetImageSize(void* host, int texIndex, int* w, int* h);
     static int  ApiGetImageFileInfo(void* host, const char* utf8Path, int* w, int* h);
+    static int  ApiGetImageFrames(void* host, int texIndex, int* frameCount,
+                                  int* delaysMs, int maxDelays);
     static void ApiDestroySurface(void* host, int surfaceId);
     static int  ApiLoadImage(void* host, const char* utf8Path);
     static int  ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows);

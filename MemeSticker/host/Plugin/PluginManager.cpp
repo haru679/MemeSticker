@@ -131,6 +131,26 @@ int PluginManager::ApiGetImageSize(void* host, int texIndex, int* w, int* h)
     return 1;
 }
 
+// 画像のコマ情報。再生位置はDLLが持つので、ここは事実を答えるだけ。
+int PluginManager::ApiGetImageFrames(void* host, int texIndex, int* frameCount,
+                                     int* delaysMs, int maxDelays)
+{
+    Loaded* ld = (Loaded*)host;
+    if (frameCount) *frameCount = 1;
+    if (!ld || !ld->assets || texIndex <= 0) return 0;
+
+    int n = 1;
+    std::vector<int> delays;
+    if (!ld->assets->FramesOfGpuId(texIndex, n, delays)) return 0;
+
+    if (frameCount) *frameCount = n;
+    if (delaysMs && maxDelays > 0) {
+        const int count = (int)delays.size() < maxDelays ? (int)delays.size() : maxDelays;
+        for (int i = 0; i < count; ++i) delaysMs[i] = delays[i];
+    }
+    return 1;
+}
+
 // 画像ファイルの大きさだけを調べる。ロードも台帳への登録も行わない。
 int PluginManager::ApiGetImageFileInfo(void* host, const char* utf8Path, int* w, int* h)
 {
@@ -397,6 +417,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.GetPluginDir = &PluginManager::ApiGetPluginDir;
     ld->api.GetImageSize = &PluginManager::ApiGetImageSize;
     ld->api.GetImageFileInfo = &PluginManager::ApiGetImageFileInfo;
+    ld->api.GetImageFrames = &PluginManager::ApiGetImageFrames;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;
     ld->api.LoadSprite = &PluginManager::ApiLoadSprite;

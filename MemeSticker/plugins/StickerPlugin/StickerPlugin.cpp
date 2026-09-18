@@ -16,6 +16,7 @@
 #include "Plugin.h"
 #include "InputState.h"
 #include "UiWidgets.h"
+#include "AnimationPlayer.h"
 #include "Json.h"
 #include "JsonWriter.h"
 #include <windows.h>
@@ -27,6 +28,11 @@ namespace {
 	const int kPanel = 0;          // パネルのサーフェス番号（貼る物は 1 以降）
 	const int kPanelW = 360;
 	const int kPanelH = 510;
+
+	// コマ情報の受け取り上限。これを超えるコマ数の画像は先頭ぶんだけ再生する。
+	const int kMaxFrames = 256;
+	// 遅延が入っていないコマに使う既定値（0のままだと進まないため）。
+	const int kFallbackDelayMs = 100;
 
 	// 触り方。ステッカーごとに持つ。
 	enum Interact { kNoTouch = 0, kClickOnly = 1, kDraggable = 2 };
@@ -127,6 +133,11 @@ struct Sticker {
 	int   interact = kDraggable;
 	int   tex = 0;           // 読み込み済みテクスチャ
 	int   srcW = 0, srcH = 0;// 元の解像度
+
+	// コマ情報。1なら静止画。delays は各コマの表示時間(ms)。
+	// GIFはコマごとに長さが違うので、均等割りにせず実際の値をそのまま使う。
+	int   frameCount = 1;
+	std::vector<int> delays;
 };
 
 // 貼られたもの（実体）。同じステッカーを何枚でも貼れる。
@@ -135,6 +146,9 @@ struct Placed {
 	int   localId = 0;       // このDLLの中でのサーフェス番号
 	int   hostId = 0;
 	float scale = 1.0f;      // 配置ごとの倍率（素材の倍率にさらに掛ける）
+
+	// 再生位置は貼ったものが各自持つ。同じステッカーを2枚貼れば別々に進む。
+	double elapsedMs = 0.0;
 };
 
 struct StickerState {
@@ -311,6 +325,19 @@ static void PlaceSticker(StickerState* st, int index, int x, int y, float scale)
 		s.tex = st->host->LoadImage(st->host->host, rel.c_str());
 		if (s.tex > 0 && (s.srcW <= 0 || s.srcH <= 0) && st->host->GetImageSize)
 			st->host->GetImageSize(st->host->host, s.tex, &s.srcW, &s.srcH);
+
+		// コマ情報を控える。静止画なら frameCount=1 で以降は何もしない。
+		if (s.tex > 0 && st->host->GetImageFrames) {
+			int n = 1;
+			int buf[kMaxFrames] = {};
+			if (st->host->GetImageFrames(st->host->host, s.tex, &n, buf, kMaxFrames)) {
+				s.frameCount = n;
+				s.delays.clear();
+				const int take = (n < kMaxFrames) ? n : kMaxFrames;
+				for (int i = 0; i < take; ++i)
+					s.delays.push_back(buf[i] > 0 ? buf[i] : kFallbackDelayMs);
+			}
+		}
 	}
 
 	// 表示サイズ ＝ 元解像度 × 素材の倍率 × 配置の倍率
@@ -541,6 +568,12 @@ static float CurrentScale(StickerState* st) {
 
 static void Sticker_OnUpdate(void* self, double deltaMs) {
 	StickerState* st = (StickerState*)self;
+
+	// 貼ってあるものの再生位置を進める。コマ番号の計算は描く時に行う。
+	for (Placed& p : st->placed) {
+		if (p.stickerIndex < 0) continue;
+		if (st->stickers[p.stickerIndex].frameCount > 1) p.elapsedMs += deltaMs;
+	}
 	if (!st->panelVisible) { st->input.Update(deltaMs); return; }
 
 	int mx = 0, my = 0;
@@ -670,8 +703,11 @@ static void Sticker_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 		if (p.localId != surfaceId) continue;
 		const Sticker& s = st->stickers[p.stickerIndex];
 		if (s.tex > 0 && dc->DrawImage) {
+			// 静止画は常に0コマ目。アニメは経過時間からコマを引く。
+			const int frame = (s.frameCount > 1)
+				? FrameAt(p.elapsedMs, s.delays, 1.0, true) : 0;
 			dc->DrawImage(dc->impl,
-				Placement{ Anchor::TopLeft, 0, 0, dc->width, dc->height }, s.tex, 0);
+				Placement{ Anchor::TopLeft, 0, 0, dc->width, dc->height }, s.tex, frame);
 		}
 		else {
 			dc->FillRect(dc->impl, RECT{ 0, 0, dc->width, dc->height },

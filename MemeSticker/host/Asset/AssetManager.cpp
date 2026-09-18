@@ -206,6 +206,17 @@ bool AssetManager::QueryImageSize(const std::wstring& path, int& w, int& h)
 	return ok != 0;
 }
 
+bool AssetManager::FramesOfGpuId(int gpuId, int& frameCount, std::vector<int>& delays) const
+{
+	for (const Entry& e : m_entries) {
+		if (e.gpuId != gpuId) continue;
+		frameCount = e.frameCount;
+		delays = e.delays;
+		return true;
+	}
+	return false;
+}
+
 int AssetManager::FrameCountOf(int handle) const
 {
 	const Entry* e = Find(handle);
