@@ -378,3 +378,7 @@ int MemeStickerCreatePlugin(IPlugin* out) {
 	out->QueryInterface = nullptr;
 	return 0;
 }
+
+// sdkのverを答える。ホストはこれを見て、合わないDLLは読み込まない。
+extern "C" __declspec(dllexport)
+const char* MemeStickerAbiVersion() { return MEMESTICKER_ABI_VERSION; }

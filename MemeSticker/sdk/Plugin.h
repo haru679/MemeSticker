@@ -11,6 +11,17 @@
 //   0   = フォーカス無し（どこも触っていない）
 //   1   = 基盤（固定。基盤はDLLでないのでダミーID）
 //   2〜 = 各DLL（読み込んだ順の連番）
+// Plugin.hのver。HostApi / IPlugin の並びや引数を変えたらここを上げる。
+// 関数テーブルは「何番目か」で位置が決まるので、並びが変わった古いDLLは
+// 別の関数を呼んで落ちる。合わない版のDLLはホストが読み込まない。
+// 窓口を精査している間は変更が多いため、prealpha のうちは互換を取らない。
+#define MEMESTICKER_ABI_VERSION "v0.1-prealpha"
+
+// DLLが自分のPlugin.hのverを答える関数。実体は各DLLの.cppがdllexportで定義する。
+// HostApiの並びとは無関係に名前で引くので、varそのものはずれない。
+typedef const char* (*GetAbiVersionFn)();
+#define MEMESTICKER_ABI_NAME "MemeStickerAbiVersion"
+
 #define MEMESTICKER_NO_FOCUS      0
 #define MEMESTICKER_HOST_PLUGINID 1
 #define MEMESTICKER_FIRST_DLL_ID  2

@@ -6,6 +6,7 @@
 #include "AssetManager.h"
 #include "AudioManager.h"
 #include "HotkeyManager.h"
+#include <cstring>     // 版の比較（strcmp）
 #include "PlacementResolve.h"
 
 // UTF-8パスを wstring 化し、相対パスなら baseDir 基準で絶対化する。
@@ -340,6 +341,15 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
 
     HMODULE dll = LoadLibraryW(path.c_str());
     if (!dll) { OutputDebugStringW((L"[MemeSticker] LoadLibrary failed: " + path + L"\n").c_str()); return; }
+
+    // 入口を引く前に版を確かめる。並びがずれたDLLを呼ぶと、別の関数を
+    // 実行して落ちる（原因が追いにくい壊れ方をする）ので、読まずに見送る。
+    auto abi = (GetAbiVersionFn)GetProcAddress(dll, MEMESTICKER_ABI_NAME);
+    if (!abi || strcmp(abi(), MEMESTICKER_ABI_VERSION) != 0) {
+        OutputDebugStringW((L"[MemeSticker] ABI mismatch, skipped: " + path + L"\n").c_str());
+        FreeLibrary(dll);
+        return;
+    }
 
     auto create = (CreatePluginFn)GetProcAddress(dll, MEMESTICKER_ENTRY_NAME);
     if (!create) { OutputDebugStringW(L"[MemeSticker] entry not found\n"); FreeLibrary(dll); return; }
