@@ -122,6 +122,11 @@ extern "C" {
         // 戻り値：1=取れた / 0=無効なテクスチャ
         int (*GetImageSize)(void* host, int texIndex, int* w, int* h);
 
+        // 画像ファイルの大きさだけを調べる（ロードはしない）。utf8Path はUTF-8。
+        // ヘッダしか読まないので、大きさを知りたいだけの場面はこちらが軽い。
+        // 戻り値：1=取れた / 0=読めない
+        int (*GetImageFileInfo)(void* host, const char* utf8Path, int* w, int* h);
+
         // 画像をロードして描画用の番号(texIndex)をもらう。utf8Path はUTF-8。
         // 戻り値=texIndex（0=失敗）。OnDrawの dc->DrawImage に渡して使う。
         // 同じパスは二重ロードされない（ホストが番号を使い回す）。

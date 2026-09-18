@@ -67,6 +67,11 @@ public:
 	int  WidthOf(int handle) const;
 	int  HeightOf(int handle) const;
 
+	// ファイルのヘッダだけを読んで大きさを調べる（デコードもGPU化もしない）。
+	// 台帳には登録せず、二重ロード防止の対象にもならない。
+	// 幅と高さしか要らない場面のための入口。
+	static bool QueryImageSize(const std::wstring& path, int& w, int& h);
+
 	// アニメ情報の取得（無効ハンドルは frameCount=1 / 空 相当）。
 	int  FrameCountOf(int handle) const;
 	std::vector<int> DelaysOf(int handle) const;

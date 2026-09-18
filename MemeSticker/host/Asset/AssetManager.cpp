@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <fstream>
 #include <windows.h>   // WideCharToMultiByte（identityのUTF-8化用）
+#include <cstdio>      // QueryImageSize のファイル読み
+#include "stb_image.h" // QueryImageSize（ヘッダだけ読む stbi_info）
 
 // wstring → UTF-8 string（台帳のidentity用。パスを壊さない正しい変換）
 static std::string ToUtf8(const std::wstring& w)
@@ -190,6 +192,18 @@ bool AssetManager::SizeOfGpuId(int gpuId, int& w, int& h) const
 		return true;
 	}
 	return false;
+}
+
+// ヘッダだけを読んで大きさを返す。台帳には触れない（静的関数）。
+bool AssetManager::QueryImageSize(const std::wstring& path, int& w, int& h)
+{
+	FILE* f = nullptr;
+	if (_wfopen_s(&f, path.c_str(), L"rb") != 0 || !f) return false;
+
+	int comp = 0;
+	const int ok = stbi_info_from_file(f, &w, &h, &comp);
+	fclose(f);
+	return ok != 0;
 }
 
 int AssetManager::FrameCountOf(int handle) const

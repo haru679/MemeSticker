@@ -131,6 +131,25 @@ int PluginManager::ApiGetImageSize(void* host, int texIndex, int* w, int* h)
     return 1;
 }
 
+// 画像ファイルの大きさだけを調べる。ロードも台帳への登録も行わない。
+int PluginManager::ApiGetImageFileInfo(void* host, const char* utf8Path, int* w, int* h)
+{
+    Loaded* ld = (Loaded*)host;
+    if (w) *w = 0;
+    if (h) *h = 0;
+    if (!ld || !utf8Path) return 0;
+
+    const std::wstring wpath = ResolveAssetPath(utf8Path, ld->dllDir);
+    if (wpath.empty()) return 0;
+
+    int tw = 0, th = 0;
+    if (!AssetManager::QueryImageSize(wpath, tw, th)) return 0;
+
+    if (w) *w = tw;
+    if (h) *h = th;
+    return 1;
+}
+
 // このプラグインのフォルダ。DLLが自前のデータを読み書きするのに要る。
 // 相対パスのままだとプロセスのカレントディレクトリ基準になってしまうため。
 int PluginManager::ApiGetPluginDir(void* host, char* out, int outSize)
@@ -377,6 +396,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.OpenFileDialog = &PluginManager::ApiOpenFileDialog;
     ld->api.GetPluginDir = &PluginManager::ApiGetPluginDir;
     ld->api.GetImageSize = &PluginManager::ApiGetImageSize;
+    ld->api.GetImageFileInfo = &PluginManager::ApiGetImageFileInfo;
     ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
     ld->api.LoadImage = &PluginManager::ApiLoadImage;
     ld->api.LoadSprite = &PluginManager::ApiLoadSprite;

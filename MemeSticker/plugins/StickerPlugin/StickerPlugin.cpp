@@ -190,13 +190,9 @@ static bool LoadSticker(StickerState* st, const std::string& name) {
 	s.interact = j.GetInt("interact", kDraggable);
 	if (s.image.empty()) return false;
 
-	// 画像はホストに読ませる（パスはプラグインフォルダ基準）
-	if (st->host->LoadImage) {
-		const std::string rel = "stickers\\" + s.name + "\\" + s.image;
-		s.tex = st->host->LoadImage(st->host->host, rel.c_str());
-	}
-	if (s.tex > 0 && st->host->GetImageSize)
-		st->host->GetImageSize(st->host->host, s.tex, &s.srcW, &s.srcH);
+	s.srcW = j.GetInt("srcW", 0);
+	s.srcH = j.GetInt("srcH", 0);
+	s.tex = 0;        // 実際に貼るまで読まない（起動時に全部読むと固まる）
 
 	st->stickers.push_back(s);
 	return true;
@@ -236,12 +232,13 @@ static void PickImage(StickerState* st) {
 	st->nameField.text = BaseName(st->pickedPath);
 	st->nameField.caret = st->nameField.text.size();
 
-	// 元の解像度を知るため、下見として読む。倍率の基準になる。
+	// 倍率の基準にする元の解像度だけを調べる。ここで本読み込みすると、
+	// コマ数の多い画像ぶんの展開と転送が丸ごと走る。しかもこの下見は
+	// 作成後に使われない（写した先を改めて読むため）。
 	st->pickedTex = 0; st->pickedW = st->pickedH = 0;
-	if (st->host->LoadImage)
-		st->pickedTex = st->host->LoadImage(st->host->host, st->pickedPath.c_str());
-	if (st->pickedTex > 0 && st->host->GetImageSize)
-		st->host->GetImageSize(st->host->host, st->pickedTex, &st->pickedW, &st->pickedH);
+	if (st->host->GetImageFileInfo)
+		st->host->GetImageFileInfo(st->host->host, st->pickedPath.c_str(),
+			&st->pickedW, &st->pickedH);
 
 	st->message = st->pickedW > 0 ? "読み込みました" : "画像を読めませんでした";
 }
@@ -279,16 +276,16 @@ static void CreateSticker(StickerState* st, float scale) {
 	w.Str(nullptr, s.image);        // 差分や重ね絵が増えてもここに足すだけ
 	w.EndArray();
 	w.Num("scale", s.scale);
+	w.Int("srcW", st->pickedW);     // 起動時に画像を開かずに大きさが分かるように
+	w.Int("srcH", st->pickedH);
 	w.Int("interact", s.interact);
 	w.EndObject();
 	WriteTextFile(StickerDir(st, name) + "\\sticker.json", w.Result());
 
-	if (st->host->LoadImage) {
-		const std::string rel = "stickers\\" + s.name + "\\" + s.image;
-		s.tex = st->host->LoadImage(st->host->host, rel.c_str());
-	}
-	if (s.tex > 0 && st->host->GetImageSize)
-		st->host->GetImageSize(st->host->host, s.tex, &s.srcW, &s.srcH);
+	// 画像はここでは読まない。一覧に出すのに要るのは名前と大きさだけ。
+	s.srcW = st->pickedW;
+	s.srcH = st->pickedH;
+	s.tex = 0;
 
 	st->stickers.push_back(s);
 	st->list.count = (int)st->stickers.size();
@@ -305,7 +302,16 @@ static void CreateSticker(StickerState* st, float scale) {
 
 static void PlaceSticker(StickerState* st, int index, int x, int y, float scale) {
 	if (index < 0 || index >= (int)st->stickers.size()) return;
-	const Sticker& s = st->stickers[index];
+	Sticker& s = st->stickers[index];
+
+	// 画像は貼る時に初めて読む。二重ロードはホストが防ぐので、
+	// 同じステッカーを何枚貼っても転送は1回で済む。
+	if (s.tex == 0 && st->host->LoadImage) {
+		const std::string rel = "stickers\\" + s.name + "\\" + s.image;
+		s.tex = st->host->LoadImage(st->host->host, rel.c_str());
+		if (s.tex > 0 && (s.srcW <= 0 || s.srcH <= 0) && st->host->GetImageSize)
+			st->host->GetImageSize(st->host->host, s.tex, &s.srcW, &s.srcH);
+	}
 
 	// 表示サイズ ＝ 元解像度 × 素材の倍率 × 配置の倍率
 	const float k = s.scale * scale;
