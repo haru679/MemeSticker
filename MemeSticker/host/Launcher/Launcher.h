@@ -63,6 +63,9 @@ private:
     int             m_defaultIcon = 0;   // アイコン未設定のDLL用（exe隣から読む）
 
     int  m_surfaceId = 0;      // ランチャー本体のサーフェス
+    // 読み込めなかったものも一覧に出すか。既定は出さない
+    // （操作できないものが普段の一覧に混ざらないようにする）。
+    bool m_showRejected = false;
     bool m_visible = true;
     bool m_dirty = true;       // 表示内容が変わったか（再描画の判定）
 
@@ -82,6 +85,7 @@ private:
     UiList   m_list;
     UiButton m_btnOpenDir;     // plugins フォルダをエクスプローラーで開く
     UiButton m_btnReload;      // ヘッダ右のリロード
+    UiButton m_btnShowRejected; // 読み込めなかったものを一覧に出すかの切替
 
     // 行ごとのボタン。項目数に合わせて作り直す（押下状態を行ごとに持つため）
     std::vector<UiButton> m_btnVis;     // 表示／非表示のトグル

@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 #include "Plugin.h"
+#include "Json.h"
 
 class SurfaceManager;
 class AssetManager;
@@ -86,8 +87,12 @@ public:
         int  iconAsset;            // アイコンのアセットハンドル（0=既定アイコン）
         bool running;              // 今動いているか（一覧の表示に使う）
         bool visible;              // 画面に出ているか（停止とは別の軸）
+        bool valid = true;         // 読み込めたか。false は操作できない（pluginId=0）
+        std::string reason;        // 読み込めなかった理由（valid=false の時だけ）
     };
-    std::vector<PluginInfo> ListPlugins() const;
+    // 一覧を返す。includeRejected を立てると、読み込めなかったものを後ろに続ける。
+    // 既定で返さないのは、操作できないものが普段の一覧に混ざらないようにするため。
+    std::vector<PluginInfo> ListPlugins(bool includeRejected = false) const;
 
     // 全プラグインをロードの逆順でアンロード（所有サーフェス破棄→OnShutdown→FreeLibrary）。
     void UnloadAll();
@@ -212,6 +217,17 @@ private:
 
     // name が既にロード済みか
     bool IsLoadedName(const std::string& name) const;
+
+    // 置かれているのに読み込めなかったもの。理由を添えて覚え、一覧に出す。
+    // 動かす対象ではないので Loaded とは分ける（DLLも窓口も持たない）。
+    struct Rejected {
+        std::string  name;          // plugin.json の name（読めていれば）
+        std::string  displayName;   // 表示名。無ければ name、それも無ければファイル名
+        std::wstring path;          // どのDLLか
+        std::string  reason;        // 一覧の詳細に出す文
+    };
+    std::vector<Rejected> m_rejected;
+    void AddRejected(const std::wstring& path, const Json& meta, const char* reason);
 
     std::vector<Loaded*> m_plugins;   // ポインタ保持＝アドレス安定（トークンに使うため）
 

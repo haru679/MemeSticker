@@ -308,7 +308,9 @@ static std::string ToUtf8(const std::wstring& w)
 // このDLLの隣にある plugin.json を読む。
 // 「plugin.json があるDLLだけをプラグインとして扱う」という判定に使う。
 // 依存ライブラリDLLを同梱しても誤ってロードしない、という区分のため。
-static bool ReadPluginJson(const std::wstring& dllPath, Json& out)
+// plugin.json を読む。戻り値はファイルがあったか（無い＝ただのDLL）。
+// parseOk には中身が読めたかを書く（あるのに壊れている、を区別するため）。
+static bool ReadPluginJson(const std::wstring& dllPath, Json& out, bool* parseOk = nullptr)
 {
     size_t slash = dllPath.find_last_of(L"\\/");
     std::wstring dir = (slash != std::wstring::npos) ? dllPath.substr(0, slash) : L".";
@@ -318,7 +320,8 @@ static bool ReadPluginJson(const std::wstring& dllPath, Json& out)
     if (!f) return false;                       // 無い＝ただのDLL
     std::stringstream ss;
     ss << f.rdbuf();
-    out.Parse(ss.str());                        // 壊れていても読めた分は使う
+    const bool ok = out.Parse(ss.str());        // 壊れていても読めた分は使う
+    if (parseOk) *parseOk = ok;
     return true;
 }
 
@@ -333,14 +336,44 @@ static std::wstring ToWide(const std::string& s)
     return w;
 }
 
+// 読み込めなかったものを控える。理由はそのまま一覧の詳細に出す。
+void PluginManager::AddRejected(const std::wstring& path, const Json& meta, const char* reason)
+{
+    Rejected r;
+    r.path = path;
+    r.name = meta.GetString("name");
+    r.displayName = meta.GetString("displayName");
+
+    if (r.name.empty()) {
+        size_t slash = path.find_last_of(L"\\/");
+        std::wstring file = (slash != std::wstring::npos) ? path.substr(slash + 1) : path;
+        size_t dot = file.find_last_of(L'.');
+        if (dot != std::wstring::npos) file = file.substr(0, dot);
+        r.name = ToUtf8(file);
+    }
+    if (r.displayName.empty()) r.displayName = r.name;
+    r.reason = reason ? reason : "";
+    m_rejected.push_back(std::move(r));
+}
+
 void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio)
 {
-    // plugin.json が無いDLLはプラグインとして扱わない（基盤は素通り）
+    // plugin.json が無いDLLはプラグインとして扱わない（基盤は素通り）。
+    // 依存ライブラリを同梱できるようにするための規則なので、一覧にも出さない。
     Json meta;
-    if (!ReadPluginJson(path, meta)) return;
+    bool parseOk = true;
+    if (!ReadPluginJson(path, meta, &parseOk)) return;
+
+    // plugin.json はあるのに読めない＝プラグインのつもりで置かれている。
+    // 直せば動くので、理由を添えて一覧に出す。
+    if (!parseOk) { AddRejected(path, meta, "plugin.json が読めません"); return; }
 
     HMODULE dll = LoadLibraryW(path.c_str());
-    if (!dll) { OutputDebugStringW((L"[MemeSticker] LoadLibrary failed: " + path + L"\n").c_str()); return; }
+    if (!dll) {
+        OutputDebugStringW((L"[MemeSticker] LoadLibrary failed: " + path + L"\n").c_str());
+        AddRejected(path, meta, "DLLを読み込めません");
+        return;
+    }
 
     // 入口を引く前に版を確かめる。並びがずれたDLLを呼ぶと、別の関数を
     // 実行して落ちる（原因が追いにくい壊れ方をする）ので、読まずに見送る。
@@ -348,10 +381,12 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     if (!abi || strcmp(abi(), MEMESTICKER_ABI_VERSION) != 0) {
         OutputDebugStringW((L"[MemeSticker] ABI mismatch, skipped: " + path + L"\n").c_str());
         FreeLibrary(dll);
+        AddRejected(path, meta, "SDKの版が違います（作り直しが要ります）");
         return;
     }
 
     auto create = (CreatePluginFn)GetProcAddress(dll, MEMESTICKER_ENTRY_NAME);
+    // 入口が無い＝プラグインとして成立していない。直しようがないので一覧には出さない。
     if (!create) { OutputDebugStringW(L"[MemeSticker] entry not found\n"); FreeLibrary(dll); return; }
 
     Loaded* ld = new Loaded();          // アドレス固定のため new（vector 再確保に影響されない）
@@ -398,6 +433,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     // name は永続的な識別子なので、重複は作者側の設定ミスとして扱う。
     if (IsLoadedName(ld->name)) {
         OutputDebugStringW((L"[MemeSticker] duplicate plugin name: " + path + L"\n").c_str());
+        AddRejected(path, meta, "同じ名前のプラグインが既にあります");
         FreeLibrary(dll); delete ld; return;
     }
     // DLLのフォルダを記録（素材の相対パスはこのフォルダ基準で解決する）
@@ -493,6 +529,10 @@ void PluginManager::LoadFolderRecursive(const std::wstring& dir, SurfaceManager&
 void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio)
 {
     // plugins\ 以下を丸ごと再帰探索。深さ無制限。
+    // 読み込めなかったものの記録は、走査のたびに作り直す
+    //（直して置き直せば一覧から消える）。
+    m_rejected.clear();
+
     LoadFolderRecursive(pluginDir, surfaces, assets, audio);
 }
 
@@ -667,14 +707,30 @@ std::string PluginManager::DisplayNameOf(int pluginId) const
     return std::string();
 }
 
-std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins() const
+std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins(bool includeRejected) const
 {
     std::vector<PluginInfo> out;
-    out.reserve(m_plugins.size());
+    out.reserve(m_plugins.size() + (includeRejected ? m_rejected.size() : 0));
     for (const Loaded* ld : m_plugins)
         out.push_back(PluginInfo{ ld->pluginId, ld->name, ld->displayName,
             ld->author, ld->version, ld->description, ld->iconAsset,
             ld->running, ld->visible });
+
+    // 読み込めなかったものは後ろに続ける。pluginId は 0 で、操作の宛先にならない。
+    if (includeRejected) {
+        for (const Rejected& r : m_rejected) {
+            PluginInfo info{};
+            info.pluginId = 0;
+            info.name = r.name;
+            info.displayName = r.displayName;
+            info.iconAsset = 0;
+            info.running = false;
+            info.visible = false;
+            info.valid = false;
+            info.reason = r.reason;
+            out.push_back(std::move(info));
+        }
+    }
     return out;
 }
 
@@ -793,6 +849,9 @@ void PluginManager::ScanFolderRecursive(const std::wstring& dir,
 void PluginManager::Reload(const std::wstring& pluginDir, SurfaceManager& surfaces,
     AssetManager& assets, AudioManager& audio)
 {
+    // 読み込めなかったものの記録は、走査のたびに作り直す
+    m_rejected.clear();
+
     // 今フォルダにあるもの（name → パス）
     std::vector<std::pair<std::string, std::wstring>> found;
     ScanFolderRecursive(pluginDir, found);

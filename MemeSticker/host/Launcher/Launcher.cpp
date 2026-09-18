@@ -28,6 +28,7 @@ namespace {
     const int kBtnW    = 68;    // 起動／終了
     const int kReloadW = 90;
     const int kOpenDirW = 90;   // plugins フォルダを開く
+    const int kRejectW  = 130;  // 読込失敗の表示切替
 
     // パネル幅は行の中身から決める（余りが出ないように）
     const int kPanelW = kPad + kVisW + kGap + kIconW + kGap + kNameW + kGap
@@ -50,6 +51,10 @@ namespace {
     RECT OpenDirRect() {
         RECT r = ReloadRect();
         return RECT{ r.left - kGap - kOpenDirW, r.top, r.left - kGap, r.bottom };
+    }
+    RECT ShowRejectedRect() {
+        RECT r = OpenDirRect();
+        return RECT{ r.left - kGap - kRejectW, r.top, r.left - kGap, r.bottom };
     }
     RECT ListRect() {
         LONG top = HeaderRect().bottom + kGap;
@@ -109,6 +114,11 @@ RECT Launcher::DescRect() const
 void Launcher::ApplyRowRects()
 {
     for (size_t i = 0; i < m_items.size(); ++i) {
+        // 読み込めなかった行は操作できない。矩形を潰して当たらないようにする。
+        if (!m_items[i].valid) {
+            m_btnVis[i].rect = m_btnStart[i].rect = m_btnStop[i].rect = RECT{ 0, 0, 0, 0 };
+            continue;
+        }
         const RowRects r = RowLayout((int)i);
         m_btnVis[i].rect   = r.vis;
         m_btnStart[i].rect = r.start;
@@ -128,6 +138,7 @@ bool Launcher::ClearHoverStates()
     };
     clear(m_btnReload);
     clear(m_btnOpenDir);
+    clear(m_btnShowRejected);
     for (auto& b : m_btnVis)   clear(b);
     for (auto& b : m_btnStart) clear(b);
     for (auto& b : m_btnStop)  clear(b);
@@ -155,6 +166,7 @@ void Launcher::Create(SurfaceManager& surfaces, PluginManager& plugins,
     m_list.rowHeight = kRowH;
     m_btnReload.rect = ReloadRect();
     m_btnOpenDir.rect = OpenDirRect();
+    m_btnShowRejected.rect = ShowRejectedRect();
 
     // アイコン未設定のDLL用に、基盤側の既定アイコンを読んでおく。
     // plugins フォルダの親＝exe のある場所を基準にする（起動時の作業フォルダに依存させない）。
@@ -182,7 +194,7 @@ void Launcher::SetVisible(bool v)
 
 void Launcher::RefreshList()
 {
-    m_items = m_plugins->ListPlugins();
+    m_items = m_plugins->ListPlugins(m_showRejected);
     m_list.count = (int)m_items.size();
     if (m_list.selected >= m_list.count) m_list.selected = -1;
 
@@ -261,6 +273,7 @@ bool Launcher::Update()
     ApplyRowRects();
     for (size_t i = 0; i < m_items.size(); ++i) {
         if (!m_list.RowVisible((int)i)) continue;
+        if (!m_items[i].valid) continue;   // 読み込めなかった行は押せない
 
         const int id = m_items[i].pluginId;
         const bool hv = m_btnVis[i].hovered, hs = m_btnStart[i].hovered, hx = m_btnStop[i].hovered;
@@ -284,6 +297,15 @@ bool Launcher::Update()
         if (m_btnVis[i].hovered != hv || m_btnStart[i].hovered != hs
             || m_btnStop[i].hovered != hx) changed = true;
     }
+
+    // 読込失敗の表示切替。普段は正常なものだけを見せ、困った時だけ出す。
+    const bool prevRejHover = m_btnShowRejected.hovered;
+    if (m_btnShowRejected.Update(mx, my, down, pressed, released)) {
+        m_showRejected = !m_showRejected;
+        RefreshList();
+        return true;   // 一覧を作り直したので、このフレームはここで終える
+    }
+    if (m_btnShowRejected.hovered != prevRejHover) changed = true;
 
     // plugins フォルダを開く（DLLを入れる場所をすぐ出せるように）
     const bool prevOpenHover = m_btnOpenDir.hovered;
@@ -324,6 +346,8 @@ void Launcher::Draw(const DrawContext* dc)
     UiDrawTextIn(dc, HeaderRect(), buf, m_style.padX);
     UiDrawButton(dc, m_btnOpenDir, "Folder", m_style);
     UiDrawButton(dc, m_btnReload, "Reload", m_style);
+    UiDrawButton(dc, m_btnShowRejected,
+        m_showRejected ? "読込失敗を隠す" : "読込失敗も表示", m_style);
 
     // 一覧：[表示][アイコン] 名前 [状態][起動][終了]。見えている行だけ描く。
     for (int i = 0; i < (int)m_items.size(); ++i) {
@@ -339,6 +363,16 @@ void Launcher::Draw(const DrawContext* dc)
         else if (i == m_list.hoveredRow)
             dc->FillRect(dc->impl, row, m_style.itemHover.r, m_style.itemHover.g,
                 m_style.itemHover.b, m_style.itemHover.a);
+
+        // 読み込めなかった行：操作できるものを何も描かず、行も薄くする。
+        // 押せる物が無いこと自体で「これは動かない」と分かるようにする。
+        if (!it.valid) {
+            dc->FillRect(dc->impl, row, m_style.item.r, m_style.item.g,
+                m_style.item.b, m_style.item.a * 0.35f);
+            UiDrawTextClipped(dc, r.name, it.displayName.c_str(), 4);
+            UiDrawTextCentered(dc, r.status, "!");
+            continue;
+        }
 
         // 表示トグル（押せるので背景あり）
         UiDrawButton(dc, m_btnVis[i], it.visible ? kMarkShown : kMarkHidden, m_style);
@@ -389,11 +423,18 @@ void Launcher::Draw(const DrawContext* dc)
             sprintf_s(buf, "v%s", it.version.empty() ? "-" : it.version.c_str());
         UiDrawTextClipped(dc, line2, buf, 0);
 
-        // 説明：折り返した行を、スクロール位置から枠に入るぶんだけ描く
-        if (!it.description.empty()) {
+        // 説明：折り返した行を、スクロール位置から枠に入るぶんだけ描く。
+        // 読み込めなかったものは、その理由を先頭の1行として差し込む
+        {
             const int maxW = (int)(descBox.right - descBox.left);
             const int rows = lh > 0 ? (int)(descBox.bottom - descBox.top) / lh : 1;
-            const auto lines = UiWrapText(dc, it.description.c_str(), maxW, 64);
+
+            std::vector<std::string> lines;
+            if (!it.valid) lines.push_back(it.reason);
+            if (!it.description.empty()) {
+                const auto wrapped = UiWrapText(dc, it.description.c_str(), maxW, 64);
+                lines.insert(lines.end(), wrapped.begin(), wrapped.end());
+            }
             m_descLines = (int)lines.size();
 
             for (int k = 0; k < rows; ++k) {
@@ -404,8 +445,6 @@ void Launcher::Draw(const DrawContext* dc)
             }
             // 説明のスクロールバー
             UiDrawScrollbar(dc, descBox, kScrollW, m_descScroll, rows, m_descLines, m_style);
-        } else {
-            m_descLines = 0;
         }
     }
 }
