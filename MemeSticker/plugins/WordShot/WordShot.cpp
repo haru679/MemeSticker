@@ -18,10 +18,19 @@
 namespace {
 	const int kStage = 0;   // 全面ステージのサーフェス番号
 
-	// ステージ全体を画面上のどこに置くか（左上に他サーフェスが密集するため右下へ）。
+	// ステージの世界座標の広さ（旧作の 1280x720 をそのまま使う）。
+	const int kWorldW = 1280;
+	const int kWorldH = 720;
+
+	// ステージ全体を画面上のどこに置くか（左上に他サーフェスが密集するため右下寄せ）。
 	// 世界座標（物理・当たり判定）はそのままで、表示とヒットテストだけこの分ずらす。
-	const int kOriginX = 600;
-	const int kOriginY = 350;
+	// 画面から はみ出さないよう、実際の画面サイズから決める（後で Init が入れる）。
+	int gOriginX = 0;
+	int gOriginY = 0;
+
+	// 右下寄せの理想値。画面が狭ければ収まる位置まで戻す。
+	const int kOriginWantX = 600;
+	const int kOriginWantY = 350;
 
 	// --- プレイエリア（旧作の座標を踏襲。1280x720想定の中の矩形）---
 	const int kLeftWall  = 160;
@@ -30,7 +39,9 @@ namespace {
 	const int kFloor     = 630;
 
 	// --- プレイヤー ---
-	const int kPPixel = 32;              // プレイヤーの大きさ
+	const int kPPixel = 32;              // プレイヤーの当たり判定の大きさ
+	const int kPDrawW = 48;              // 見た目の大きさ（判定より少し大きく見せる）
+	const int kPDrawH = 48;
 	const float kGravity = 0.5f;
 	const float kMinJump = -3.0f;        // 最小ジャンプ初速
 	const float kMaxJump = -3.5f;        // 最大ジャンプ初速
@@ -87,7 +98,8 @@ struct BossRushState {
 	Player player;
 	int bossX = 0, bossY = 300;
 	int bossHP = kBossInitHP;
-	int bossTex = 0;   // ボスの画像テクスチャ
+	int bossTex = 0;     // ボスの画像テクスチャ
+	int playerTex = 0;   // プレイヤーの画像テクスチャ
 
 	int HP = 3;
 	int spellmiss = 3;
@@ -117,7 +129,22 @@ static void Boss_OnInit(void* self, const HostApi* host) {
 	BossRushState* st = (BossRushState*)self;
 	st->host = host;
 
-	// 全面透過サーフェス1枚。画面サイズぶん（とりあえず1280x720想定で確保）。
+	// 画面サイズは基盤に聞く。ベタ書きすると、ずらした分がサーフェスの外へ出てしまう
+	//（描画は切れるのに判定だけ残る、というズレの原因になっていた）。
+	if (st->host->GetScreenSize)
+		st->host->GetScreenSize(st->host->host, &st->screenW, &st->screenH);
+	if (st->screenW <= 0) st->screenW = 1920;
+	if (st->screenH <= 0) st->screenH = 1080;
+
+	// 右下寄せにしたいが、画面からはみ出さない範囲に収める。
+	gOriginX = st->screenW - kWorldW;
+	if (gOriginX > kOriginWantX) gOriginX = kOriginWantX;
+	if (gOriginX < 0) gOriginX = 0;
+	gOriginY = st->screenH - kWorldH;
+	if (gOriginY > kOriginWantY) gOriginY = kOriginWantY;
+	if (gOriginY < 0) gOriginY = 0;
+
+	// 全面透過サーフェス1枚。ずらした分まで含めて画面全体を覆う。
 	st->hostSurfaceId = st->host->CreateSurface(st->host->host, kStage,
 		Placement{ Anchor::TopLeft, 0, 0, st->screenW, st->screenH });
 	// 基盤のマウスで動かされないようにする（ゲーム座標はDLL内で完結）
@@ -127,9 +154,10 @@ static void Boss_OnInit(void* self, const HostApi* host) {
 	st->bossX = ((kRightWall - kLeftWall) / 2 + kLeftWall) - kBossW / 2;
 	st->bossY = 300;
 
-	// ボスの画像（assets はこのDLLのフォルダ基準）
+	// 画像（assets はこのDLLのフォルダ基準）。読めなければ矩形で代替する。
 	if (st->host->LoadImage) {
 		st->bossTex = st->host->LoadImage(st->host->host, "assets\\syamojineko.png");
+		st->playerTex = st->host->LoadImage(st->host->host, "assets\\魔法使い32ドット.png");
 	}
 
 	pickWord(st);
@@ -278,19 +306,19 @@ static void Boss_OnKey(void* self, int vk, int down) {
 // 矩形をローカル座標で塗るヘルパ（ステージ原点オフセットを足して表示）
 static void fill(const DrawContext* dc, int x, int y, int w, int h,
 	float r, float g, float b, float a) {
-	RECT rc = { kOriginX + x, kOriginY + y, kOriginX + x + w, kOriginY + y + h };
+	RECT rc = { gOriginX + x, gOriginY + y, gOriginX + x + w, gOriginY + y + h };
 	dc->FillRect(dc->impl, rc, r, g, b, a);
 }
 
 // 文字をステージ原点オフセット込みで描くヘルパ
 static void text(const DrawContext* dc, const char* s, int x, int y) {
-	if (dc->DrawText) dc->DrawText(dc->impl, s, kOriginX + x, kOriginY + y);
+	if (dc->DrawText) dc->DrawText(dc->impl, s, gOriginX + x, gOriginY + y);
 }
 
 // 画像をステージ原点オフセット込みで描くヘルパ（frame=0）
 static void image(const DrawContext* dc, int tex, int x, int y, int w, int h) {
 	if (tex > 0 && dc->DrawImage)
-		dc->DrawImage(dc->impl, Placement{ Anchor::TopLeft, kOriginX + x, kOriginY + y, w, h }, tex, 0);
+		dc->DrawImage(dc->impl, Placement{ Anchor::TopLeft, gOriginX + x, gOriginY + y, w, h }, tex, 0);
 }
 
 static void Boss_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
@@ -322,9 +350,17 @@ static void Boss_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 		}
 	}
 
-	// --- プレイヤー ---
+	// --- プレイヤー。画像があれば画像、無ければ矩形 ---
+	// 見た目は判定より少し大きく、足元を判定の下端に合わせる
+	//（当たり判定と絵が別物でよい、というのは基盤と同じ考え方）。
 	const Player& p = st->player;
-	fill(dc, p.x, p.y, kPPixel, kPPixel, 0.2f, 0.6f, 0.9f, 1.0f);
+	if (st->playerTex > 0) {
+		image(dc, st->playerTex,
+			p.x + (kPPixel - kPDrawW) / 2, p.y + kPPixel - kPDrawH, kPDrawW, kPDrawH);
+	}
+	else {
+		fill(dc, p.x, p.y, kPPixel, kPPixel, 0.2f, 0.6f, 0.9f, 1.0f);
+	}
 
 	// --- タイピング表示（日本語＋ローマ字。色が無いので括弧で進行を示す）---
 	if (st->bossHP > 0) {
@@ -356,8 +392,8 @@ static void Boss_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 // プレイエリア内なら不透明（フォーカス＆キー入力対象）、外は透明（デスクトップ素通し）。
 static int Boss_OnHitTest(void* self, int surfaceId, const HitTestContext* hc) {
 	// 表示は原点オフセット分ずらしているので、判定も同じ分ずらして比べる
-	int lx = hc->lx - kOriginX;
-	int ly = hc->ly - kOriginY;
+	int lx = hc->lx - gOriginX;
+	int ly = hc->ly - gOriginY;
 	if (lx >= kLeftWall - 20 && lx <= kRightWall + 20 &&
 		ly >= kCeiling - 20 && ly <= kFloor + 20) {
 		return 1;   // プレイエリア：フォーカスを取る
