@@ -28,6 +28,7 @@
 #include "Launcher.h"
 #include "HotkeyManager.h"
 #include "HotkeyPanel.h"
+#include "StatusPanel.h"
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -43,6 +44,7 @@ namespace {
 	Launcher       g_launcher;               // プラグイン操作UI
 	HotkeyManager  g_hotkeys;                // ホットキーの一覧と判定
 	HotkeyPanel    g_hotkeyPanel;            // キーコンフィグ画面
+	StatusPanel    g_statusPanel;            // 状態表示（フォーカス等）
 	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
 	std::wstring   g_configDir;              // config フォルダ。ユーザーの変更差分を置く
 	int            g_cursorX = 0, g_cursorY = 0;   // 最後のカーソル位置（UIのホバー判定用）
@@ -69,15 +71,6 @@ namespace {
 	namespace {
 		// 何秒止まったら呼び出すか。短いと重い処理を誤検知するので長めに取る。
 		const int  kWatchdogTimeoutSec = 10;
-	}
-
-	// フォーカス中プラグインの表示名。DLLの名前は plugin.json 由来なので
-	// PluginManager に問い合わせる（ロード順に依存しない）。
-	std::string PluginNameOf(int id) {
-		if (id == MEMESTICKER_NO_FOCUS)      return "(none)";
-		if (id == MEMESTICKER_HOST_PLUGINID) return "Host";
-		std::string n = g_pluginManager.DisplayNameOf(id);
-		return n.empty() ? "(unknown)" : n;
 	}
 
 	// ホスト側のアニメ確認用シーン（ランチャー想定の最小版）。
@@ -112,7 +105,7 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		// （普通のウィンドウの「触ったらアクティブ」と同じ。透過ゲームでもフォーカスは取る）
 		if (wParam == WM_LBUTTONDOWN) {
 			g_surfaces.UpdateFocus(x, y);
-			g_needsRedraw = true;   // フォーカス変化を右上ラベルに反映
+			g_needsRedraw = true;   // フォーカス変化を表示側（状態表示等）に反映
 		}
 
 		// カーソル位置を控える（UIのホバー判定などで使う。描画側から読む）
@@ -285,6 +278,18 @@ void SetHook(bool enable, HINSTANCE hInst)
 	SetWindowLongPtrW(g_hWnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT);
 }
 
+//------------------------------------------------------------
+// ホットキーを押した瞬間の、カーソルの下にある最前面サーフェスの持ち主。
+//   カーソル位置はフックの控え(g_cursorX/Y)ではなくその場で取る。
+//   鑑賞モードではマウスフックが止まっていて、控えが古いままになるため。
+//------------------------------------------------------------
+int CursorTargetPluginId()
+{
+	POINT pt;
+	if (!GetCursorPos(&pt)) return MEMESTICKER_NO_FOCUS;
+	return g_surfaces.TopmostPluginIdAt(pt.x, pt.y);
+}
+
 void RunHotkey(const std::string& id)
 {
 	if (id == "quit") {
@@ -319,28 +324,33 @@ void RunHotkey(const std::string& id)
 		g_needsRedraw = true;
 	}
 	else if (id == "stash") {
-		// フォーカス中があれば退避、無ければ退避した全部を戻す。
-		// 一括で戻す時はどれを触るか決まらないので、フォーカスは触らない。
-		const int fid = g_surfaces.FocusedPluginId();
-		if (fid != MEMESTICKER_NO_FOCUS && fid != MEMESTICKER_HOST_PLUGINID)
-			g_pluginManager.StashPlugin(fid);
-		else
-			g_pluginManager.RestoreAllStashed();
-		g_launcher.Refresh();
-		g_needsRedraw = true;
-	}
-	else if (id == "restore_one") {
-		// 1つだけ出して、そのまま触れるようにフォーカスも返す
-		g_pluginManager.RestoreLastStashed();
+		// カーソルの下のDLLを退避。何も無ければ、最後に退避したものを1つ戻す
+		// （退避と復帰をプラグイン単位で揃え、キー1つで往復できるようにする）。
+		// 基盤のサーフェス（ランチャー等）の上では何もしない。
+		// 一括復帰（RestoreAllStashed）は処理として残すが、ホットキーからは外した。
+		const int target = CursorTargetPluginId();
+		if (target == MEMESTICKER_NO_FOCUS)
+			g_pluginManager.RestoreLastStashed();   // 戻したものにフォーカスも返る
+		else if (target != MEMESTICKER_HOST_PLUGINID)
+			g_pluginManager.StashPlugin(target);
 		g_launcher.Refresh();
 		g_needsRedraw = true;
 	}
 	else if (id == "stop_focus") {
-		// もう触らないものを止める（退避と違い、進行状況は破棄される）
-		const int fid = g_surfaces.FocusedPluginId();
-		if (fid != MEMESTICKER_NO_FOCUS && fid != MEMESTICKER_HOST_PLUGINID)
-			g_pluginManager.StopPlugin(fid);
+		// カーソルの下のDLLを止める（退避と違い、進行状況は破棄される）。
+		// id は config の上書きのキーなので、名前が実態とずれても変えない。
+		const int target = CursorTargetPluginId();
+		if (target != MEMESTICKER_NO_FOCUS && target != MEMESTICKER_HOST_PLUGINID)
+			g_pluginManager.StopPlugin(target);
 		g_launcher.Refresh();
+		g_needsRedraw = true;
+	}
+	else if (id == "status") {
+		g_statusPanel.SetVisible(!g_statusPanel.IsVisible());
+		g_needsRedraw = true;
+	}
+	else if (id == "status_drag") {
+		g_statusPanel.SetInteractive(!g_statusPanel.IsInteractive());
 		g_needsRedraw = true;
 	}
 }
@@ -507,17 +517,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		OutputDebugStringW(L"[MemeSticker] no plugin surfaces; showing fallback\n");
 	}
 
-	// --- グローバルホットキー登録（Ctrl+Alt+Q/S/D）
-
-	// === 右上：今フォーカス中のサーフェスのDLL名を表示（host所有・文字だけ）===
-	g_surfaces.CreateHostDraw(
-		Placement{ Anchor::TopRight, 20, 20, 260, 40 },
-		[](const DrawContext* dc) {
-			int fid = g_surfaces.FocusedPluginId();
-			char buf[96];
-			sprintf_s(buf, "Focus: %s (id=%d)", PluginNameOf(fid).c_str(), fid);
-			if (dc->DrawText) dc->DrawText(dc->impl, buf, 0, 0);
-		});
+	// === 状態表示（フォーカス等。既定は非表示、ホットキーで出す）===
+	g_statusPanel.Create(g_surfaces,
+		[](int id) { return g_pluginManager.DisplayNameOf(id); });
 
 	// === ランチャー（プラグイン一覧・再読み込み）===
 	g_launcher.Create(g_surfaces, g_pluginManager, g_assets, g_audio,
@@ -696,6 +698,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 		if (g_launcher.Update()) g_needsRedraw = true;
 		if (g_hotkeyPanel.Update()) g_needsRedraw = true;
+		if (g_statusPanel.Update()) g_needsRedraw = true;
 		g_wheelNotches = 0;   // このフレームで使い切る
 		g_hostInput.Update(deltaMs);
 		// プラグインはアニメする前提で再描画を回す（DLLの動きを反映）

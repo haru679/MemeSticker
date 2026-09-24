@@ -189,6 +189,12 @@ public:
 	// 確かめるために使う。
 	int  TopmostIdAt(int x, int y) const;
 
+	// その座標でクリックを拾う最前面サーフェスの持ち主（無ければ MEMESTICKER_NO_FOCUS）。
+	// ホットキーの対象を「カーソルの下」で決めるために使う。
+	// 判定は TopmostIdAt と同じ経路（矩形＋OnHitTest）なので、
+	// クリックが当たる物と対象になる物が一致する。
+	int  TopmostPluginIdAt(int x, int y) const;
+
 	// ドラッグ（ホストの責務。プラグインは自分が動いたことを知らなくてよい）
 	bool BeginDrag(int x, int y);         // 掴めたらtrue（同時に最前面へ）
 	void UpdateDrag(int x, int y);

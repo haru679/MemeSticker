@@ -75,6 +75,9 @@
     <ClCompile Include="Launcher\HotkeyPanel.cpp">
       <Filter>Launcher</Filter>
     </ClCompile>
+    <ClCompile Include="Launcher\StatusPanel.cpp">
+      <Filter>Launcher</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Asset\AssetManager.h">
@@ -120,6 +123,9 @@
       <Filter>Hotkey</Filter>
     </ClInclude>
     <ClInclude Include="Launcher\HotkeyPanel.h">
+      <Filter>Launcher</Filter>
+    </ClInclude>
+    <ClInclude Include="Launcher\StatusPanel.h">
       <Filter>Launcher</Filter>
     </ClInclude>
   </ItemGroup>

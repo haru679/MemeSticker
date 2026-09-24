@@ -35,10 +35,16 @@ MemeSticker（メメステ）― プロジェクト一式
 ビルド後、x64\Release\MemeSticker.exe を実行。
 plugins\ 配下の DLL が自動的に読み込まれます。
 
-【操作】
-  Ctrl + Alt + S : オーバーレイの表示 / 非表示
-  Ctrl + Alt + Q : 終了
-  Ctrl + Alt + D : 対話モード / 鑑賞モードの切り替え
+【操作】※デフォルト
+ Ctrl + Alt + A : ランチャーの表示 / 非表示
+ Ctrl + Alt + S : 設定の表示 / 非表示
+ Ctrl + Alt + Esc : hostを終了
+ Ctrl + Alt + Q : オーバーレイの表示 / 非表示
+ Ctrl + Alt + W : プラグインの退避 / 一括復帰
+ Ctrl + Alt + Shift + W : プラグインの退避 / 一括復帰 
+ Ctrl + Alt + E : クリック透過の切り替え
+ Ctrl + Alt + Z : プラグインの停止
+pluginのホットキーは設定画面から確認してください。
 
   サーフェス（キャラ・図形）をクリックするとフォーカスが移り、
   画面右上にフォーカス中の DLL 名が表示されます。
@@ -95,7 +101,7 @@ MemeSticker_Tests プロジェクトに Google Test を導入。
 ■ 動作環境
 ------------------------------------------------------------
   Windows 10 / 11（x64）
-  Visual Studio 2022
+  Visual Studio 2026
   DirectX 11 / DirectComposition / DirectWrite / XAudio2
   ※ フォント（Noto Sans JP）は assets\ に同梱しており、
   　 インストール不要で動作します。

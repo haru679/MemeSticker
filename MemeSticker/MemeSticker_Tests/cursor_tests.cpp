@@ -98,3 +98,26 @@ TEST(CursorLocal, InvalidIdHasNoPlacement) {
     Placement pl{};
     EXPECT_FALSE(m.GetPlacement(9999, pl));
 }
+
+// カーソルの下の持ち主を返す（ホットキーの対象決定に使う）
+TEST(SurfaceManagerTest, TopmostPluginIdAt_ReturnsOwnerOfTopmost)
+{
+    SurfaceManager sm;
+    sm.SetMonitorRect(RECT{ 0, 0, 1920, 1080 });
+
+    // DLL(id=5)のサーフェス。plugin無し＝矩形全体が不透明
+    const void* owner = (const void*)0x1;
+    sm.CreateOwned(Placement{ Anchor::TopLeft, 100, 100, 50, 50 }, nullptr, 0, owner, 5);
+
+    EXPECT_EQ(sm.TopmostPluginIdAt(120, 120), 5);
+    EXPECT_EQ(sm.TopmostPluginIdAt(10, 10), MEMESTICKER_NO_FOCUS);   // 何も無い
+
+    // 手前に基盤のサーフェスを重ねると、重なった所は基盤が答える
+    sm.Create(Placement{ Anchor::TopLeft, 110, 110, 50, 50 }, 1, 1, 1, 1);
+    EXPECT_EQ(sm.TopmostPluginIdAt(120, 120), MEMESTICKER_HOST_PLUGINID);
+    EXPECT_EQ(sm.TopmostPluginIdAt(105, 105), 5);                    // 重なっていない所
+
+    // 非表示にしたDLLは対象にならない
+    sm.SetVisibleByOwner(owner, false);
+    EXPECT_EQ(sm.TopmostPluginIdAt(105, 105), MEMESTICKER_NO_FOCUS);
+}

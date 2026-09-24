@@ -1,0 +1,63 @@
+//============================================================
+// StatusPanel — 状態表示（フォーカス等。今後FPSなどを足す）
+//
+//   既定は非表示。ホットキーで出し入れする。
+//   普段はクリックを一切拾わない（見るだけの表示が操作の邪魔をしない）。
+//   移動モードの間だけクリックを拾い、基盤のドラッグで動かせる。
+//
+//   ランチャー・キー設定画面と同じく、ホストが中身を描くサーフェス1枚。
+//   描画は DrawContext、判定は onHitTestHost を通す（DLLと同じ窓口）。
+//
+//   表示内容が変わった時だけ再描画を頼む（Update の戻り値）。
+//   今は常時描画なので無くても見た目は変わらないが、ダーティ制御に
+//   入った時に「変わったのに描かれない」を起こさないため最初から持つ。
+//============================================================
+#pragma once
+#include <windows.h>
+#include <string>
+#include <functional>
+#include "Plugin.h"
+#include "UiWidgets.h"
+
+class SurfaceManager;
+
+class StatusPanel
+{
+public:
+    // プラグインID → 表示名。基盤と「なし」は自分で答えるので、
+    // 問い合わせるのは DLL の分だけ。
+    using NameLookup = std::function<std::string(int pluginId)>;
+
+    // サーフェスを生成する。起動時に1回だけ呼ぶ。
+    void Create(SurfaceManager& surfaces, NameLookup lookup);
+
+    // 毎フレーム。戻り値は再描画が要るか。
+    bool Update();
+
+    // 表示の切り替え。出す時は最前面へ（奥に隠れると見えないため）。
+    void SetVisible(bool v);
+    bool IsVisible() const { return m_visible; }
+
+    // 移動モード（クリックを拾ってドラッグで動かせる）の切り替え。
+    // 非表示中にONにしたら表示もONにする（見えない物は動かせない）。
+    void SetInteractive(bool v);
+    bool IsInteractive() const { return m_interactive; }
+
+private:
+    void Draw(const DrawContext* dc);
+    int  HitTest(const HitTestContext* hc) const;
+    std::string FocusText() const;   // "WordShot (id=3)" / "基盤" / "(なし)"
+
+    SurfaceManager* m_surfaces = nullptr;
+    NameLookup      m_lookup;
+
+    int  m_surfaceId   = 0;
+    bool m_visible     = false;   // 既定では出さない（ホットキーで開く）
+    bool m_interactive = false;   // 既定ではクリックを拾わない
+    bool m_dirty       = true;
+
+    int  m_lastFocusId = -1;      // 前回見たフォーカス（変化で再描画するため）
+    int  m_lineHeight  = 0;       // 直近に描いた時の行の高さ（枠の高さ合わせに使う）
+
+    UiStyle m_style;
+};

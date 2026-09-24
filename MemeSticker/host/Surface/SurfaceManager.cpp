@@ -226,6 +226,12 @@ void SurfaceManager::UpdateFocus(int x, int y)
 	}
 }
 
+int SurfaceManager::TopmostPluginIdAt(int x, int y) const
+{
+	const int idx = FindTopmostAt(x, y);
+	return idx >= 0 ? m_surfaces[idx].pluginId : MEMESTICKER_NO_FOCUS;
+}
+
 //------------------------------------------------------------
 bool SurfaceManager::BeginDrag(int x, int y)
 {

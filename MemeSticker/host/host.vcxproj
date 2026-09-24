@@ -30,6 +30,7 @@
     <ClCompile Include="Hotkey\HotkeyManager.cpp" />
     <ClCompile Include="Launcher\HotkeyPanel.cpp" />
     <ClCompile Include="Launcher\Launcher.cpp" />
+    <ClCompile Include="Launcher\StatusPanel.cpp" />
     <ClCompile Include="Plugin\PluginManager.cpp" />
     <ClCompile Include="Surface\SurfaceManager.cpp" />
   </ItemGroup>
@@ -47,6 +48,7 @@
     <ClInclude Include="Hotkey\HotkeyManager.h" />
     <ClInclude Include="Launcher\HotkeyPanel.h" />
     <ClInclude Include="Launcher\Launcher.h" />
+    <ClInclude Include="Launcher\StatusPanel.h" />
     <ClInclude Include="Plugin\PluginManager.h" />
     <ClInclude Include="Surface\SurfaceManager.h" />
   </ItemGroup>
