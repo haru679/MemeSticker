@@ -129,138 +129,350 @@ inline bool UiAcceptFileName(uint32_t cp) {
 //------------------------------------------------------------
 // テキスト入力（1行）
 //   文字はホストの文字入力（IME含む）から MsTextEvent で1つずつ届く。
-//   欄が持つのは文字列と編集の状態だけ。ホストとのやり取りは UiTextInput が行う。
+//   欄が持つのは文字列と編集の状態だけ。ホストとのやり取り（クリップボード・
+//   入力の開始と終了）は UiTextInput が行う。
 //
-//   終わり方は2種類：
-//     確定（Commit）  … Enter、欄の外をクリック
-//     取り消し（Cancel）… Esc、ホストが入力を終わらせた（DLLの外で何かが起きた）
-//   取り消しはフォーカスを取った時の内容に戻す。
+//   終わり方：取り消しは Esc だけ。それ以外（Enter・欄の外を押す・ホストが
+//   入力を終えた）はすべて確定。打った内容は、明示的に消さない限り失わない。
 //   結果は TakeResult で1回だけ受け取れる（確定した値を反映する等に使う）。
 //
-//   上限は文字数（コードポイント）で数える。日本語でも英数でも同じ字数。
-//   基盤の文字描画が基本多言語面（U+FFFF まで）しか扱えないため、
-//   それを超える文字（絵文字・一部の漢字）は受け付けない。
+//   選択は「起点(anchor)」と「キャレット」の2点で持つ。起点が無い(kNoAnchor)か
+//   2点が同じなら選択なし。caret を直接書き換えても選択は生まれない。
+//
+//   上限は文字数（コードポイント）で数える。1行の欄なので改行・タブは空白に、
+//   他の制御文字は捨てる。基盤の文字描画が基本多言語面（U+FFFF まで）しか
+//   扱えないため、それを超える文字（絵文字・一部の漢字）は受け付けない。
+//
+//   時刻は Tick で整数msの差分として受け取る（点滅とダブルクリックの判定用）。
 //------------------------------------------------------------
 struct UiTextField {
 	enum Result { kNone, kCommitted, kCanceled };
+	static const size_t kNoAnchor = (size_t)-1;
 
 	RECT rect = {};
 	std::string text;
 	bool   hovered = false;
 	bool   focused = false;
 	size_t caret = 0;                      // 挿入位置（バイト。常に文字の切れ目）
+	size_t anchor = kNoAnchor;             // 選択の起点（kNoAnchor=選択なし）
 	int    maxChars = 64;                  // 文字数の上限
 	bool   allowIme = true;                // IMEを使うか（数値欄などは false）
 	bool (*accept)(uint32_t cp) = nullptr; // 受け付ける文字（nullptr=全部）
+
+	// 点滅の今の見え方（UiTextInput が更新し、描画が読む）
+	bool caretVisible = true;
 
 	// 描画時に控えるキャレットの位置（ローカル座標）。IMEの窓の位置合わせに使う。
 	// 描画は const で呼ばれるので mutable。未描画なら caretH=0。
 	mutable int caretX = 0, caretY = 0, caretH = 0;
 
+	//--- 状態の出入り -------------------------------------------------
 	void Focus() {
 		focused = true;
 		m_before = text;                   // 取り消した時に戻す内容
 		caret = text.size();
+		anchor = kNoAnchor;
+		m_historyCount = 0;                // 元に戻す履歴はフォーカスごと
+		Record(kEditNone);
+		Touch();
 	}
 	void Commit() {
 		if (!focused) return;
 		focused = false;
+		anchor = kNoAnchor;
+		m_dragging = false;
 		m_result = kCommitted;
 	}
 	void Cancel() {
 		if (!focused) return;
 		text = m_before;
 		caret = text.size();
+		anchor = kNoAnchor;
 		focused = false;
+		m_dragging = false;
 		m_result = kCanceled;
 	}
 	// 直近の終わり方を1回だけ返す（読んだら kNone に戻る）
 	Result TakeResult() { const Result r = m_result; m_result = kNone; return r; }
 
-	// クリックでの出入り。欄を押したら入り、外を押したら確定して出る。
-	// 戻り値は状態が変わったか（再描画の判断に使う）。
+	//--- 選択 ---------------------------------------------------------
+	bool   HasSelection() const { return anchor != kNoAnchor && anchor != caret; }
+	size_t SelectionBegin() const { return HasSelection() ? (anchor < caret ? anchor : caret) : caret; }
+	size_t SelectionEnd() const { return HasSelection() ? (anchor < caret ? caret : anchor) : caret; }
+	std::string SelectedText() const {
+		return HasSelection() ? text.substr(SelectionBegin(), SelectionEnd() - SelectionBegin()) : std::string();
+	}
+	void SelectAll() {
+		if (text.empty()) return;
+		anchor = 0; caret = text.size();
+		Touch();
+	}
+
+	//--- 時刻 ---------------------------------------------------------
+	// 経過時間を足す。整数μsで累積する（浮動小数点で累積すると長時間で精度が落ちる）。
+	void Tick(double deltaMs) {
+		if (deltaMs > 0.0) m_clockUs += (long long)(deltaMs * 1000.0);
+	}
+	long long ClockMs() const { return m_clockUs / 1000; }
+	long long LastActivityMs() const { return m_activityUs / 1000; }
+
+	//--- マウス -------------------------------------------------------
+	// 押したら入り、押した位置へキャレット。ドラッグで選択、ダブルクリックで全選択。
+	// 欄の外を押したら確定して出る。戻り値は状態が変わったか。
 	bool Update(int mx, int my, bool down, bool pressed_, bool released) {
-		(void)down; (void)released;
 		const bool hov = UiHit(rect, mx, my);
 		bool changed = (hov != hovered);
 		hovered = hov;
+
 		if (pressed_) {
-			if (hov && !focused)      { Focus();  changed = true; }
-			else if (!hov && focused) { Commit(); changed = true; }
+			if (hov) {
+				if (!focused) Focus();
+				const long long now = ClockMs();
+				const bool dbl = m_lastPressMs >= 0 && now - m_lastPressMs <= kDoubleClickMs;
+				m_lastPressMs = dbl ? -1 : now;   // 3回目は新しい1回目として数える
+				if (dbl) {
+					SelectAll();
+					m_dragging = false;
+				}
+				else {
+					caret = CaretFromX(mx);
+					anchor = caret;               // ドラッグの起点
+					m_dragging = true;
+				}
+				m_lastKind = kEditNone;
+				Touch();
+				return true;
+			}
+			if (focused) { Commit(); return true; }
 		}
+		if (m_dragging && focused && down) {
+			const size_t c = CaretFromX(mx);      // 欄の外まで引いても選択は伸びる
+			if (c != caret) { caret = c; Touch(); changed = true; }
+		}
+		if (released) m_dragging = false;
 		return changed;
 	}
 
-	// ホストから届いた文字・キーを1件反映する。戻り値は内容かキャレットが変わったか。
+	//--- キーボード（ホストから届いた文字・キー）-----------------------
+	// 戻り値は内容かキャレット・選択が変わったか。
+	// クリップボード（Ctrl+C/X/V）はホストの窓口が要るので UiTextInput が扱う。
 	bool OnTextEvent(const MsTextEvent& e) {
 		if (!focused) return false;
-		if (e.type == MS_TEXT_CHAR) return InsertText(e.utf8);
+		if (e.type == MS_TEXT_CHAR) return InsertText(e.utf8, kEditTyping);
 
+		const bool shift = (e.mods & MS_MOD_SHIFT) != 0;
+		const bool ctrl = (e.mods & MS_MOD_CTRL) != 0;
 		switch (e.key) {
-		case MS_KEY_BACKSPACE: return Backspace();
-		case MS_KEY_DELETE:    return DeleteForward();
-		case MS_KEY_LEFT:      return MoveCaret(-1);
-		case MS_KEY_RIGHT:     return MoveCaret(+1);
-		case MS_KEY_HOME:      if (caret == 0) return false; caret = 0; return true;
-		case MS_KEY_END:       if (caret == text.size()) return false; caret = text.size(); return true;
+		case MS_KEY_BACKSPACE: return EraseBackward();
+		case MS_KEY_DELETE:    return EraseForward();
+		case MS_KEY_LEFT:      return MoveCaretTo(HasSelection() && !shift ? SelectionBegin() : Utf8Prev(text, caret), shift);
+		case MS_KEY_RIGHT:     return MoveCaretTo(HasSelection() && !shift ? SelectionEnd() : Utf8Next(text, caret), shift);
+		case MS_KEY_HOME:      return MoveCaretTo(0, shift);
+		case MS_KEY_END:       return MoveCaretTo(text.size(), shift);
 		case MS_KEY_ENTER:     Commit(); return true;
 		case MS_KEY_ESCAPE:    Cancel(); return true;
-		default:               return false;   // Ctrl+英字は選択・貼り付けの区切りで足す
+		case MS_KEY_A:         if (!ctrl) return false; SelectAll(); return true;
+		case MS_KEY_Z:         if (!ctrl) return false; return shift ? Redo() : Undo();
+		case MS_KEY_Y:         if (!ctrl) return false; return Redo();
+		default:               return false;
 		}
 	}
 
-	// UTF-8 の文字列をキャレット位置へ挿し込む（打鍵1文字でも貼り付けでも同じ経路）。
+	// UTF-8 の文字列をキャレット位置へ挿し込む。選択があれば置き換える。
 	// 上限・受け付けない文字・扱えない文字は、その文字だけ飛ばす。
-	bool InsertText(const char* utf8) {
-		if (!utf8) return false;
-		int count = Utf8Count(text);
-		bool changed = false;
-		for (const char* p = utf8; *p; ) {
-			int len = 1;
-			const uint32_t cp = Utf8Decode(p, len);
-			const bool ok = cp != 0 && cp <= 0xFFFF && (!accept || accept(cp));
-			if (ok) {
-				if (count >= maxChars) break;
-				text.insert(caret, p, (size_t)len);
-				caret += (size_t)len;
-				++count;
-				changed = true;
-			}
-			p += len;
-		}
-		return changed;
+	// 1文字も入らない時は、選択も消さない（打ち間違いで選択が消えないように）。
+	bool InsertText(const char* utf8) { return InsertText(utf8, kEditPaste); }
+
+	// 選択を消す（Ctrl+X などから）。戻り値は消したか。
+	bool DeleteSelection() {
+		if (!HasSelection()) return false;
+		EraseRange(SelectionBegin(), SelectionEnd());
+		Record(kEditOther);
+		return true;
 	}
 
-	bool Backspace() {
-		if (caret == 0) return false;
-		const size_t from = Utf8Prev(text, caret);
-		text.erase(from, caret - from);
-		caret = from;
-		return true;
-	}
-	bool DeleteForward() {
-		if (caret >= text.size()) return false;
-		const size_t to = Utf8Next(text, caret);
-		text.erase(caret, to - caret);
-		return true;
-	}
+	bool Backspace() { return EraseBackward(); }
+	bool DeleteForward() { return EraseForward(); }
 	bool MoveCaret(int dir) {
-		const size_t before = caret;
-		caret = (dir < 0) ? Utf8Prev(text, caret) : Utf8Next(text, caret);
-		return caret != before;
+		return MoveCaretTo(dir < 0 ? Utf8Prev(text, caret) : Utf8Next(text, caret), false);
 	}
+
+	//--- 元に戻す -----------------------------------------------------
+	bool Undo() {
+		if (m_historyPos <= 0) return false;
+		Restore(m_history[--m_historyPos]);
+		return true;
+	}
+	bool Redo() {
+		if (m_historyPos + 1 >= m_historyCount) return false;
+		Restore(m_history[++m_historyPos]);
+		return true;
+	}
+
+	//--- 描画との橋渡し（UiDrawTextField が使う）-------------------------
+	// 文字ごとの横位置を測って控える。文字列が変わった時だけ測り直す。
+	void Measure(const DrawContext* dc) const {
+		if (m_measured && m_measuredText == text) return;
+		m_xs.clear(); m_bytes.clear();
+		m_xs.reserve((size_t)maxChars + 1); m_bytes.reserve((size_t)maxChars + 1);
+		int x = 0;
+		for (size_t i = 0; i < text.size(); i = Utf8Next(text, i)) {
+			m_xs.push_back(x); m_bytes.push_back(i);
+			char one[8] = {};
+			const size_t n = Utf8Next(text, i) - i;
+			for (size_t k = 0; k < n && k < 7; ++k) one[k] = text[i + k];
+			x += dc->TextWidth ? dc->TextWidth(dc->impl, one) : 0;
+		}
+		m_xs.push_back(x); m_bytes.push_back(text.size());
+		m_measuredText = text;
+		m_measured = true;
+	}
+	int XOfByte(size_t byte) const {
+		for (size_t i = 0; i < m_bytes.size(); ++i) if (m_bytes[i] >= byte) return m_xs[i];
+		return m_xs.empty() ? 0 : m_xs.back();
+	}
+	size_t ByteAtIndex(size_t i) const { return i < m_bytes.size() ? m_bytes[i] : text.size(); }
+	const std::vector<int>& CharXs() const { return m_xs; }
+
+	// 描画時の表示のずれ（横スクロール）。描画が決めて控える
+	mutable int scrollPx = 0;
+	mutable int textOriginX = 0;   // 文字列の先頭のローカルx（スクロール込み）
+	mutable std::string drawBuf;   // 見える範囲の文字を描く作業用（使い回して毎フレーム確保しない）
 
 private:
+	enum EditKind { kEditNone, kEditTyping, kEditErase, kEditPaste, kEditOther };
+	struct Snapshot { std::string text; size_t caret = 0; size_t anchor = kNoAnchor; };
+	static const int kHistoryMax = 32;
+	static const long long kDoubleClickMs = 500;   // Windows の既定値
+
+	void Touch() { m_activityUs = m_clockUs; }
+
+	// 押した位置 → 一番近い文字の切れ目（未描画なら末尾）
+	size_t CaretFromX(int mx) const {
+		if (!m_measured || m_xs.empty()) return text.size();
+		const int x = mx - textOriginX;
+		for (size_t i = 0; i + 1 < m_xs.size(); ++i)
+			if (x < (m_xs[i] + m_xs[i + 1]) / 2) return m_bytes[i];
+		return m_bytes.back();
+	}
+
+	bool MoveCaretTo(size_t pos, bool extend) {
+		if (pos > text.size()) pos = text.size();
+		const size_t oldCaret = caret, oldAnchor = anchor;
+		if (extend) { if (anchor == kNoAnchor) anchor = caret; }
+		else anchor = kNoAnchor;
+		caret = pos;
+		m_lastKind = kEditNone;            // 移動したら文字入力のまとまりを区切る
+		Touch();
+		return caret != oldCaret || anchor != oldAnchor;
+	}
+
+	void EraseRange(size_t from, size_t to) {
+		text.erase(from, to - from);
+		caret = from;
+		anchor = kNoAnchor;
+		Touch();
+	}
+	bool EraseBackward() {
+		if (HasSelection()) return DeleteSelection();
+		if (caret == 0) return false;
+		EraseRange(Utf8Prev(text, caret), caret);
+		Record(kEditErase);
+		return true;
+	}
+	bool EraseForward() {
+		if (HasSelection()) return DeleteSelection();
+		if (caret >= text.size()) return false;
+		EraseRange(caret, Utf8Next(text, caret));
+		Record(kEditErase);
+		return true;
+	}
+
+	bool InsertText(const char* utf8, EditKind kind) {
+		if (!utf8 || !focused) return false;
+		// 入る文字だけを先に選り分ける（1文字も入らないなら選択を消さない）
+		std::string in;
+		int room = maxChars - (Utf8Count(text) - Utf8Count(SelectedText()));
+		bool lastWasSpace = false;
+		for (const char* p = utf8; *p && room > 0; ) {
+			int len = 1;
+			uint32_t cp = Utf8Decode(p, len);
+			const char* src = p;
+			p += len;
+			if (cp == '\r') continue;                          // \r\n は \n 側で空白1つ
+			if (cp == '\n' || cp == '\t') {                    // 1行の欄：改行とタブは空白に
+				if (lastWasSpace) continue;
+				cp = ' '; src = " "; len = 1;
+			}
+			if (cp < 0x20 || cp == 0x7F || cp > 0xFFFF) continue;   // 制御文字・描けない文字
+			if (accept && !accept(cp)) continue;
+			in.append(src, (size_t)len);
+			lastWasSpace = (cp == ' ');
+			--room;
+		}
+		if (in.empty()) return false;
+
+		if (HasSelection()) EraseRange(SelectionBegin(), SelectionEnd());
+		text.insert(caret, in);
+		caret += in.size();
+		anchor = kNoAnchor;
+		Record(kind);
+		Touch();
+		return true;
+	}
+
+	// 編集後の状態を履歴に積む。連続した文字入力・連続した削除は1段にまとめる。
+	void Record(EditKind kind) {
+		const bool merge = kind != kEditNone && kind == m_lastKind
+			&& (kind == kEditTyping || kind == kEditErase)
+			&& m_historyCount > 0 && m_historyPos == m_historyCount - 1;
+		if (m_history.size() < (size_t)kHistoryMax) m_history.resize((size_t)kHistoryMax);   // 初回だけ確保
+		if (!merge) {
+			if (m_historyCount > 0) m_historyCount = m_historyPos + 1;   // やり直し側は捨てる
+			if (m_historyCount >= kHistoryMax) {                         // 溢れたら一番古いものから捨てる
+				for (int i = 1; i < kHistoryMax; ++i) m_history[i - 1] = m_history[i];
+				--m_historyCount;
+			}
+			m_historyPos = m_historyCount++;
+		}
+		Snapshot& s = m_history[(size_t)m_historyPos];
+		s.text = text; s.caret = caret; s.anchor = anchor;
+		m_lastKind = kind;
+	}
+	void Restore(const Snapshot& s) {
+		text = s.text; caret = s.caret; anchor = s.anchor;
+		if (caret > text.size()) caret = text.size();
+		m_lastKind = kEditNone;
+		Touch();
+	}
+
 	std::string m_before;          // フォーカスを取った時の内容
 	Result      m_result = kNone;
+
+	std::vector<Snapshot> m_history;   // 元に戻す履歴（固定長。確保は初回だけ）
+	int      m_historyCount = 0;
+	int      m_historyPos = 0;
+	EditKind m_lastKind = kEditNone;
+
+	long long m_clockUs = 0;           // この欄の時計（Tick の累積）
+	long long m_activityUs = 0;        // 最後に打った・動かした時刻（点滅を点灯に戻す）
+	long long m_lastPressMs = -1;      // 直前に押した時刻（ダブルクリック判定）
+	bool      m_dragging = false;
+
+	mutable bool             m_measured = false;
+	mutable std::string      m_measuredText;
+	mutable std::vector<int> m_xs;       // 各文字の切れ目の横位置（先頭0、末尾=全幅）
+	mutable std::vector<size_t> m_bytes; // 各切れ目のバイト位置
 };
 
 //------------------------------------------------------------
 // テキスト欄とホストの文字入力をつなぐ（DLLの OnUpdate で毎フレーム呼ぶ）
 //   同じサーフェス上の欄をまとめて面倒を見る。フォーカスを持てる欄は1つだけ。
 //     ・欄にフォーカスがあればホストに文字入力を頼み、届いた分を流し込む
+//     ・Ctrl+C/X/V はホストのクリップボードの窓口を使う
 //     ・欄が確定・取り消しで抜けたら、ホストの文字入力も終える
-//     ・ホストが先に終わらせていたら（DLLの外で何か起きた）、欄を取り消しにする
+//     ・ホストが先に終わらせていたら（DLLの外で何か起きた）、欄を確定する
+//     ・キャレットの点滅を進める（OSの設定の間隔。打った直後は点灯）
 //   欄を1つずつ扱うと、欄Aの「終える」が欄Bの「始める」を消してしまうので、
 //   まとめて扱う形にしている。
 //   戻り値は再描画が要るか。確定・取り消しの結果は各欄の TakeResult で受け取る。
@@ -268,9 +480,11 @@ private:
 struct UiTextInput {
 	bool active = false;   // ホストに文字入力を頼んでいるか
 
-	bool Pump(const HostApi* api, int surfaceId, UiTextField* const* fields, int count) {
+	bool Pump(const HostApi* api, int surfaceId, UiTextField* const* fields, int count,
+	          double deltaMs) {
 		if (!api || !api->BeginTextInput || !fields) return false;
 		bool changed = false;
+		for (int i = 0; i < count; ++i) fields[i]->Tick(deltaMs);
 
 		// 1) フォーカスは1つだけ。新しく取った欄を優先し、他は確定して外す
 		UiTextField* f = nullptr;
@@ -287,9 +501,9 @@ struct UiTextInput {
 			return changed;
 		}
 
-		// 3) ホストが先に終わらせていたら取り消し（DLLの外で起きたことは一律で取り消す）
+		// 3) ホストが先に終わらせていたら確定（取り消しは Esc だけ）
 		if (active && f == m_current && !api->IsTextInputActive(api->host, surfaceId)) {
-			f->Cancel();
+			f->Commit();
 			active = false;
 			m_current = nullptr;
 			return true;
@@ -306,20 +520,53 @@ struct UiTextInput {
 		// 5) 届いた文字・キーを流し込む。欄が抜けたら残りは捨てる
 		MsTextEvent e;
 		while (api->PollTextEvent(api->host, &e)) {
-			if (f->OnTextEvent(e)) changed = true;
+			if (HandleClipboard(api, *f, e)) changed = true;
+			else if (f->OnTextEvent(e)) changed = true;
 			if (!f->focused) break;
 		}
 		if (!f->focused) {
 			api->EndTextInput(api->host);
 			active = false;
 			m_current = nullptr;
-			changed = true;
+			return true;
 		}
+
+		// 6) 点滅。見え方が変わった時だけ再描画を頼む
+		if (m_blinkMs < 0) m_blinkMs = api->GetCaretBlinkMs ? api->GetCaretBlinkMs(api->host) : 0;
+		const bool on = (m_blinkMs <= 0)
+			|| (((f->ClockMs() - f->LastActivityMs()) / m_blinkMs) % 2 == 0);
+		if (on != f->caretVisible) { f->caretVisible = on; changed = true; }
 		return changed;
 	}
 
 private:
+	// Ctrl+C / X / V。扱ったら true（欄の OnTextEvent には回さない）
+	static bool HandleClipboard(const HostApi* api, UiTextField& f, const MsTextEvent& e) {
+		if (e.type != MS_TEXT_KEY || !(e.mods & MS_MOD_CTRL)) return false;
+		switch (e.key) {
+		case MS_KEY_C:
+			if (f.HasSelection() && api->SetClipboardText)
+				api->SetClipboardText(api->host, f.SelectedText().c_str());
+			return true;
+		case MS_KEY_X:
+			if (f.HasSelection() && api->SetClipboardText) {
+				api->SetClipboardText(api->host, f.SelectedText().c_str());
+				f.DeleteSelection();
+			}
+			return true;
+		case MS_KEY_V: {
+			if (!api->GetClipboardText) return true;
+			char buf[1024];   // 1行の欄に貼る分としては十分（超えた分は文字の切れ目で切られる）
+			if (api->GetClipboardText(api->host, buf, (int)sizeof(buf)) > 0) f.InsertText(buf);
+			return true;
+		}
+		default:
+			return false;
+		}
+	}
+
 	UiTextField* m_current = nullptr;   // 入力を頼んでいる欄
+	int          m_blinkMs = -1;        // 点滅の半周期（初回に問い合わせる）
 };
 
 //============================================================
@@ -407,19 +654,69 @@ inline void UiDrawButton(const DrawContext* dc, const UiButton& b, const char* l
 inline void UiDrawTextField(const DrawContext* dc, const UiTextField& f, const UiStyle& st) {
 	const UiColor& c = f.focused ? st.itemActive : (f.hovered ? st.itemHover : st.item);
 	dc->FillRect(dc->impl, f.rect, c.r, c.g, c.b, c.a);
-	UiDrawTextClipped(dc, f.rect, f.text.c_str(), st.padX);
 
-	if (f.focused && dc->TextWidth) {
-		const std::string head = f.text.substr(0, f.caret);
-		int x = (int)f.rect.left + st.padX + dc->TextWidth(dc->impl, head.c_str());
-		if (x > (int)f.rect.right - 1) x = (int)f.rect.right - 1;   // はみ出した分は欄の右端に寄せる
-		const int top = UiTextTop(dc, f.rect);
-		const int h = dc->TextHeight ? dc->TextHeight(dc->impl) : 16;
-		dc->FillRect(dc->impl, RECT{ x, top, x + 1, top + h }, 1, 1, 1, 0.9f);
-
-		// IMEの変換窓をここへ寄せるために控える（UiTextInput が読む）
-		f.caretX = x; f.caretY = top; f.caretH = h;
+	// フォーカスが無い時は先頭から見せ、収まらなければ「…」で見切る
+	if (!f.focused || !dc->TextWidth) {
+		f.scrollPx = 0;
+		f.textOriginX = (int)f.rect.left + st.padX;
+		UiDrawTextClipped(dc, f.rect, f.text.c_str(), st.padX);
+		f.Measure(dc);   // クリックでキャレット位置を引けるように測っておく
+		return;
 	}
+
+	f.Measure(dc);
+	const std::vector<int>& xs = f.CharXs();
+	const int left = (int)f.rect.left + st.padX;
+	int width = (int)(f.rect.right - f.rect.left) - st.padX * 2;
+	if (width < 1) width = 1;
+	const int total = xs.back();
+	const int cx = f.XOfByte(f.caret);
+
+	// 横スクロール：キャレットが見える位置まで表示をずらす
+	int scroll = f.scrollPx;
+	if (cx - scroll > width) scroll = cx - width;
+	if (cx < scroll)         scroll = cx;
+	if (total - scroll < width) scroll = total - width;
+	if (scroll < 0)          scroll = 0;
+	f.scrollPx = scroll;
+
+	// 描画の窓口に切り抜きが無いので、見える範囲の文字だけを描く。
+	// 左端は文字の切れ目に揃える（半分だけ見える文字は出さない）
+	size_t s = 0;
+	while (s + 1 < xs.size() && xs[s] < scroll) ++s;
+	const int shift = xs[s];
+	size_t e = s;
+	while (e + 1 < xs.size() && xs[e + 1] - shift <= width) ++e;
+	f.textOriginX = left - shift;
+
+	// 選択範囲の背景
+	if (f.HasSelection()) {
+		int x0 = f.XOfByte(f.SelectionBegin()) - shift;
+		int x1 = f.XOfByte(f.SelectionEnd()) - shift;
+		if (x0 < 0) x0 = 0;
+		if (x1 > width) x1 = width;
+		if (x1 > x0) {
+			const int top = UiTextTop(dc, f.rect);
+			const int h = dc->TextHeight ? dc->TextHeight(dc->impl) : 16;
+			dc->FillRect(dc->impl, RECT{ left + x0, top, left + x1, top + h },
+				st.selected.r, st.selected.g, st.selected.b, st.selected.a);
+		}
+	}
+
+	// 見える範囲の文字
+	const size_t b0 = f.ByteAtIndex(s), b1 = f.ByteAtIndex(e);
+	if (b1 > b0) {
+		f.drawBuf.assign(f.text, b0, b1 - b0);
+		dc->DrawText(dc->impl, f.drawBuf.c_str(), left, UiTextTop(dc, f.rect));
+	}
+
+	// キャレット（点滅中の消えている時は描かないが、IMEの位置は控える）
+	int x = left + (cx - shift);
+	if (x > left + width) x = left + width;
+	const int top = UiTextTop(dc, f.rect);
+	const int h = dc->TextHeight ? dc->TextHeight(dc->impl) : 16;
+	if (f.caretVisible) dc->FillRect(dc->impl, RECT{ x, top, x + 1, top + h }, 1, 1, 1, 0.9f);
+	f.caretX = x; f.caretY = top; f.caretH = h;
 }
 
 // リストの1行（選択・ホバーで背景が変わる）。文字は呼ぶ側が用意する。

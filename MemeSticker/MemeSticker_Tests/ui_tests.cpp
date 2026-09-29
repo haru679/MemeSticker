@@ -201,7 +201,7 @@ TEST(UiScrollbar, ThumbReachesBottomAtMaxScroll) {
 
 // --- テキスト入力 -----------------------------------------------------
 // 文字はホストの文字入力から MsTextEvent で届く。ここでは届いた後の編集だけを見る。
-// （ホストとのやり取りは TextInputTest.cpp の UiTextInput のテストで見ている）
+// （ホストとのやり取り・選択・元に戻すは TextInputTest.cpp で見ている）
 
 namespace {
     MsTextEvent TypeChar(const char* utf8) {

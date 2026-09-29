@@ -640,7 +640,7 @@ static void Sticker_OnUpdate(void* self, double deltaMs) {
 
 	// 文字入力。カーソルがパネルの外にあっても打てるよう、上の判定の外で回す。
 	UiTextField* fields[] = { &st->scaleField, &st->nameField, &st->layoutField };
-	st->textInput.Pump(st->host, st->panelHostId, fields, 3);
+	st->textInput.Pump(st->host, st->panelHostId, fields, 3, deltaMs);
 	if (st->scaleField.TakeResult() == UiTextField::kCommitted) ApplyScaleField(st);
 	st->nameField.TakeResult();     // 名前・保存名は確定しても何もしない（使う時に読む）
 	st->layoutField.TakeResult();

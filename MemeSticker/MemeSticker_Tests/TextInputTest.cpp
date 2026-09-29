@@ -178,6 +178,7 @@ namespace {
 		int  begins = 0, ends = 0;
 		int  allowIme = -1;
 		std::vector<MsTextEvent> events;
+		std::string clipboard;
 	};
 	FakeHost g_fake;
 
@@ -191,6 +192,15 @@ namespace {
 		return 1;
 	}
 
+	int  FakeGetClip(void*, char* out, int size) {
+		const int n = (int)g_fake.clipboard.size() < size - 1 ? (int)g_fake.clipboard.size() : size - 1;
+		for (int i = 0; i < n; ++i) out[i] = g_fake.clipboard[(size_t)i];
+		out[n] = '\0';
+		return n;
+	}
+	void FakeSetClip(void*, const char* s) { g_fake.clipboard = s; }
+	int  FakeBlink(void*) { return 500; }
+
 	HostApi MakeFakeApi() {
 		g_fake = FakeHost();
 		HostApi api = {};
@@ -198,6 +208,9 @@ namespace {
 		api.EndTextInput = FakeEnd;
 		api.IsTextInputActive = FakeIsActive;
 		api.PollTextEvent = FakePoll;
+		api.GetClipboardText = FakeGetClip;
+		api.SetClipboardText = FakeSetClip;
+		api.GetCaretBlinkMs = FakeBlink;
 		return api;
 	}
 }
@@ -211,7 +224,7 @@ TEST(UiTextInputTest, TypesIntoFocusedFieldAndEndsOnEnter)
 
 	a.Focus();
 	g_fake.events = { Ch("h"), Ch("i"), Key(MS_KEY_ENTER), Ch("z") };
-	ti.Pump(&api, 1, fields, 1);
+	ti.Pump(&api, 1, fields, 1, 16.0);
 
 	EXPECT_EQ(a.text, std::string("hi"));   // Enter の後の文字は捨てる
 	EXPECT_FALSE(a.focused);
@@ -219,7 +232,7 @@ TEST(UiTextInputTest, TypesIntoFocusedFieldAndEndsOnEnter)
 	EXPECT_EQ(a.TakeResult(), UiTextField::kCommitted);
 }
 
-TEST(UiTextInputTest, HostEndingCancelsField)
+TEST(UiTextInputTest, HostEndingCommitsField)
 {
 	HostApi api = MakeFakeApi();
 	UiTextField a;
@@ -229,14 +242,14 @@ TEST(UiTextInputTest, HostEndingCancelsField)
 
 	a.Focus();
 	g_fake.events = { Ch("x") };
-	ti.Pump(&api, 1, fields, 1);
+	ti.Pump(&api, 1, fields, 1, 16.0);
 	EXPECT_EQ(a.text, std::string("keepx"));
 
-	g_fake.active = false;                  // ホストが終わらせた（ホットキー等）
-	ti.Pump(&api, 1, fields, 1);
+	g_fake.active = false;                  // ホストが終わらせた（外を押した・ホットキー等）
+	ti.Pump(&api, 1, fields, 1, 16.0);
 	EXPECT_FALSE(a.focused);
-	EXPECT_EQ(a.text, std::string("keep"));  // DLLの外で起きたことは取り消し
-	EXPECT_EQ(a.TakeResult(), UiTextField::kCanceled);
+	EXPECT_EQ(a.text, std::string("keepx")); // 取り消しは Esc だけ。打った内容は残る
+	EXPECT_EQ(a.TakeResult(), UiTextField::kCommitted);
 }
 
 TEST(UiTextInputTest, SwitchingFieldsCommitsPreviousAndKeepsSession)
@@ -248,15 +261,171 @@ TEST(UiTextInputTest, SwitchingFieldsCommitsPreviousAndKeepsSession)
 	UiTextInput ti;
 
 	a.Focus();
-	ti.Pump(&api, 1, fields, 2);
+	ti.Pump(&api, 1, fields, 2, 16.0);
 	EXPECT_EQ(g_fake.allowIme, 1);
 
 	b.Focus();                              // 別の欄を押した（a はまだ focused のまま）
-	ti.Pump(&api, 1, fields, 2);
+	ti.Pump(&api, 1, fields, 2, 16.0);
 	EXPECT_FALSE(a.focused);                // 前の欄は確定して外れる
 	EXPECT_EQ(a.TakeResult(), UiTextField::kCommitted);
 	EXPECT_TRUE(b.focused);
 	EXPECT_TRUE(g_fake.active);             // 入力は切れずに続く
 	EXPECT_EQ(g_fake.ends, 0);
 	EXPECT_EQ(g_fake.allowIme, 0);          // 欄ごとのIME設定に切り替わる
+}
+
+TEST(UiTextInputTest, CopyCutPasteThroughHost)
+{
+	HostApi api = MakeFakeApi();
+	UiTextField a;
+	a.text = "hello";
+	UiTextField* fields[] = { &a };
+	UiTextInput ti;
+
+	a.Focus();
+	g_fake.events = { Key(MS_KEY_A, MS_MOD_CTRL), Key(MS_KEY_X, MS_MOD_CTRL) };
+	ti.Pump(&api, 1, fields, 1, 16.0);
+	EXPECT_EQ(g_fake.clipboard, std::string("hello"));   // 切り取りはクリップボードへ
+	EXPECT_EQ(a.text, std::string(""));
+
+	g_fake.clipboard = "a\r\nb";                          // 複数行は1行にして貼る
+	g_fake.events = { Key(MS_KEY_V, MS_MOD_CTRL) };
+	ti.Pump(&api, 1, fields, 1, 16.0);
+	EXPECT_EQ(a.text, std::string("a b"));
+}
+
+TEST(UiTextInputTest, CaretBlinksAndStaysOnWhileTyping)
+{
+	HostApi api = MakeFakeApi();                            // 点滅の半周期 500ms
+	UiTextField a;
+	UiTextField* fields[] = { &a };
+	UiTextInput ti;
+
+	a.Focus();
+	ti.Pump(&api, 1, fields, 1, 100.0);
+	EXPECT_TRUE(a.caretVisible);
+	ti.Pump(&api, 1, fields, 1, 450.0);                    // 550ms：消える
+	EXPECT_FALSE(a.caretVisible);
+	g_fake.events = { Ch("x") };                            // 打った直後は点灯に戻る
+	ti.Pump(&api, 1, fields, 1, 10.0);
+	EXPECT_TRUE(a.caretVisible);
+}
+
+//============================================================
+// 選択・元に戻す（UiTextField）
+//============================================================
+
+TEST(UiTextFieldTest, ShiftArrowSelectsAndTypingReplaces)
+{
+	UiTextField f;
+	f.text = "abcd";
+	f.Focus();                                          // キャレットは末尾
+	f.OnTextEvent(Key(MS_KEY_LEFT, MS_MOD_SHIFT));
+	f.OnTextEvent(Key(MS_KEY_LEFT, MS_MOD_SHIFT));
+	EXPECT_EQ(f.SelectedText(), std::string("cd"));
+	f.OnTextEvent(Ch("X"));                            // 選択を置き換える
+	EXPECT_EQ(f.text, std::string("abX"));
+	EXPECT_FALSE(f.HasSelection());
+}
+
+TEST(UiTextFieldTest, ArrowWithoutShiftCollapsesSelection)
+{
+	UiTextField f;
+	f.text = "abcd";
+	f.Focus();
+	f.OnTextEvent(Key(MS_KEY_A, MS_MOD_CTRL));         // 全選択
+	f.OnTextEvent(Key(MS_KEY_LEFT));                   // 選択の先頭へ畳む
+	EXPECT_FALSE(f.HasSelection());
+	EXPECT_EQ(f.caret, (size_t)0);
+}
+
+TEST(UiTextFieldTest, BackspaceDeletesSelection)
+{
+	UiTextField f;
+	f.text = "abcd";
+	f.Focus();
+	f.OnTextEvent(Key(MS_KEY_HOME, MS_MOD_SHIFT));     // 末尾から先頭まで選択
+	f.OnTextEvent(Key(MS_KEY_BACKSPACE));
+	EXPECT_EQ(f.text, std::string(""));
+}
+
+TEST(UiTextFieldTest, RejectedCharDoesNotEraseSelection)
+{
+	UiTextField f;
+	f.accept = UiAcceptNumber;
+	f.text = "12";
+	f.Focus();
+	f.SelectAll();
+	f.OnTextEvent(Ch("a"));                            // 受け付けない文字では選択を消さない
+	EXPECT_EQ(f.text, std::string("12"));
+}
+
+TEST(UiTextFieldTest, UndoRedoMergesTyping)
+{
+	UiTextField f;
+	f.Focus();
+	f.OnTextEvent(Ch("a")); f.OnTextEvent(Ch("b")); f.OnTextEvent(Ch("c"));   // 1段にまとまる
+	f.OnTextEvent(Key(MS_KEY_BACKSPACE));                                      // 別の段
+	EXPECT_EQ(f.text, std::string("ab"));
+
+	f.OnTextEvent(Key(MS_KEY_Z, MS_MOD_CTRL));
+	EXPECT_EQ(f.text, std::string("abc"));
+	f.OnTextEvent(Key(MS_KEY_Z, MS_MOD_CTRL));
+	EXPECT_EQ(f.text, std::string(""));
+	EXPECT_FALSE(f.Undo());                                                     // これ以上戻れない
+
+	f.OnTextEvent(Key(MS_KEY_Y, MS_MOD_CTRL));
+	EXPECT_EQ(f.text, std::string("abc"));
+	f.OnTextEvent(Key(MS_KEY_Z, MS_MOD_CTRL | MS_MOD_SHIFT));                  // Ctrl+Shift+Z もやり直し
+	EXPECT_EQ(f.text, std::string("ab"));
+}
+
+TEST(UiTextFieldTest, EditAfterUndoDropsRedo)
+{
+	UiTextField f;
+	f.Focus();
+	f.OnTextEvent(Ch("a"));
+	f.OnTextEvent(Key(MS_KEY_LEFT)); f.OnTextEvent(Key(MS_KEY_RIGHT));        // 移動でまとまりを区切る
+	f.OnTextEvent(Ch("b"));
+	f.Undo();
+	EXPECT_EQ(f.text, std::string("a"));
+	f.OnTextEvent(Ch("c"));
+	EXPECT_FALSE(f.Redo());                                                     // 新しく打ったらやり直しは消える
+	EXPECT_EQ(f.text, std::string("ac"));
+}
+
+TEST(UiTextFieldTest, HistoryIsBounded)
+{
+	UiTextField f;
+	f.Focus();
+	for (int i = 0; i < 100; ++i) {                    // 1文字ずつ区切って100段積む
+		f.OnTextEvent(Ch("a"));
+		f.OnTextEvent(Key(MS_KEY_END));
+		f.OnTextEvent(Key(MS_KEY_HOME)); f.OnTextEvent(Key(MS_KEY_END));
+	}
+	int undos = 0;
+	while (f.Undo()) ++undos;
+	EXPECT_LT(undos, 100);                             // 上限で古いものから捨てている
+	EXPECT_FALSE(f.text.empty());
+}
+
+TEST(UiTextFieldTest, DoubleClickSelectsAll)
+{
+	UiTextField f;
+	f.rect = RECT{ 0, 0, 100, 20 };
+	f.text = "abc";
+	f.Update(10, 10, true, true, false);               // 1回目：フォーカス
+	f.Update(10, 10, false, false, true);
+	f.Tick(100.0);
+	f.Update(10, 10, true, true, false);               // 2回目：500ms以内
+	EXPECT_TRUE(f.HasSelection());
+	EXPECT_EQ(f.SelectedText(), std::string("abc"));
+}
+
+TEST(UiTextFieldTest, ControlCharsAreDroppedAndNewlinesBecomeSpace)
+{
+	UiTextField f;
+	f.Focus();
+	f.InsertText("a\tb\x01" "c\n\nd");   // \x01 の直後で区切る（c が16進として食われないように）
+	EXPECT_EQ(f.text, std::string("a bc d"));          // 連続した改行は空白1つ
 }
