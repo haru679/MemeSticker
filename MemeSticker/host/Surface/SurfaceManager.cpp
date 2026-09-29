@@ -232,6 +232,13 @@ int SurfaceManager::TopmostPluginIdAt(int x, int y) const
 	return idx >= 0 ? m_surfaces[idx].pluginId : MEMESTICKER_NO_FOCUS;
 }
 
+int SurfaceManager::PluginIdOf(int id) const
+{
+	for (const Surface& s : m_surfaces)
+		if (s.id == id) return s.pluginId;
+	return MEMESTICKER_NO_FOCUS;
+}
+
 //------------------------------------------------------------
 bool SurfaceManager::BeginDrag(int x, int y)
 {

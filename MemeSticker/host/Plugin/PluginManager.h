@@ -12,6 +12,7 @@ class SurfaceManager;
 class AssetManager;
 class AudioManager;
 class HotkeyManager;
+class TextInput;
 
 // プラグイン識別IDの定数は Plugin.h（kNoFocus / kHostPluginId / kFirstDllId）。
 
@@ -135,6 +136,10 @@ public:
         m_setCursorVisible = std::move(fn);
     }
 
+    // 文字入力の受付（ホストのウィンドウ側）を差す。LoadAll より先に呼ぶこと。
+    // 差していなければ文字入力の窓口は何もしない（無くても動く）。
+    void SetTextInput(TextInput* textInput) { m_textInput = textInput; }
+
     // RequestStop で予約された停止を実行する。フレームの切れ目で呼ぶこと。
     // OnHotkey / OnUpdate の中から直接止めると、呼んでいる最中に OnShutdown と
     // FreeLibrary が走るため、予約しておいて安全な場所で片付ける。
@@ -199,6 +204,14 @@ private:
     static void ApiPlayBGM(void* host, int soundHandle);
     static void ApiStopBGM(void* host);
     static void ApiPlaySE(void* host, int soundHandle);
+    static void ApiBeginTextInput(void* host, int surfaceId, int caretX, int caretY,
+                                  int caretH, int allowIme);
+    static void ApiEndTextInput(void* host);
+    static int  ApiIsTextInputActive(void* host, int surfaceId);
+    static int  ApiPollTextEvent(void* host, MsTextEvent* out);
+    static int  ApiGetClipboardText(void* host, char* out, int outSize);
+    static void ApiSetClipboardText(void* host, const char* utf8);
+    static int  ApiGetCaretBlinkMs(void* host);
 
     // plugins\ 以下を再帰的に潜り、見つかった *.dll をすべてロードする
     void LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio);
@@ -258,6 +271,9 @@ private:
     // カーソルを消したプラグイン（0=誰も消していない）。
     // そのプラグインが止まったら戻す。消したまま行方不明にしないため。
     int  m_cursorHiddenBy = 0;
+
+    // 文字入力の受付（所有はホスト側）。
+    TextInput* m_textInput = nullptr;
     void RestoreCursorIfOwnedBy(int pluginId);
     void NotifyChanged() { if (m_onChanged) m_onChanged(); }
 };

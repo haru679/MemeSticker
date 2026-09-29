@@ -40,9 +40,14 @@
     <ClCompile Include="json_writer_tests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="TextInputTest.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\host\Input\TextInput.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
+    <ClInclude Include="..\sdk\Utf8.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />

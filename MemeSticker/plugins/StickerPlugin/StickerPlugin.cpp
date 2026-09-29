@@ -171,6 +171,7 @@ struct StickerState {
 	UiTextField nameField;
 	UiTextField scaleField;          // 倍率（半角の数値。決定で反映して欄を空ける）
 	UiTextField layoutField;         // 配置の保存名
+	UiTextInput textInput;           // 上の欄とホストの文字入力をつなぐ
 
 	// UI
 	UiButton btnPick, btnCreate, btnPlace, btnInteract;
@@ -507,8 +508,13 @@ static void Sticker_OnInit(void* self, const HostApi* host) {
 	st->btnRescan.rect = RECT{ 180, y, kPanelW - 10, y + 28 };
 
 	st->scaleField.text = "1.0";     // 直感的に分かるよう既定を入れておく
-	st->scaleField.maxBytes = 8;
-	st->layoutField.maxBytes = 32;
+	st->scaleField.maxChars = 8;
+	st->scaleField.allowIme = false;              // 半角の数値だけ。全角が入らないように
+	st->scaleField.accept = UiAcceptNumber;
+	st->nameField.maxChars = 32;
+	st->nameField.accept = UiAcceptFileName;      // フォルダ名になるので使えない文字を弾く
+	st->layoutField.maxChars = 32;
+	st->layoutField.accept = UiAcceptFileName;    // ファイル名になる
 
 	LoadAllStickers(st);
 }
@@ -529,34 +535,29 @@ static void Sticker_OnHotkey(void* self, const char* id) {
 		st->host->BringToFront(st->host->host, st->panelHostId);
 }
 
+// 文字はホストの文字入力から OnUpdate で受け取る（UiTextInput）。
+// ここはマウスボタン等の状態を InputState に流すだけ。
 static void Sticker_OnKey(void* self, int vk, int down) {
 	StickerState* st = (StickerState*)self;
 	st->input.OnKey(vk, down != 0);
-	if (!down || !st->panelVisible) return;
+}
 
-	const bool shift = st->input.IsDown(VK_SHIFT);
-	st->nameField.HandleKey(vk, shift);
-	st->layoutField.HandleKey(vk, shift);
-
-	// 倍率は決定した時点で反映し、欄を空ける。
-	// 数字として読めないもの（日本語など）は捨てる。
-	if (st->scaleField.HandleKey(vk, shift)) {
-		const std::string t = st->scaleField.text;
-		char* end = nullptr;
-		const float v = strtof(t.c_str(), &end);
-		if (end && *end == '\0' && v > 0.0f)
-			st->message = "倍率 " + t;
-		else
-			st->message = "倍率が読めません";
-		st->scaleField.text.clear();
-		st->scaleField.caret = 0;
-		if (end && *end == '\0' && v > 0.0f) {
-			char buf[16];
-			sprintf_s(buf, "%.4g", (double)Clamp(v, kScaleMin, kScaleMax));
-			st->scaleField.text = buf;
-			st->scaleField.caret = st->scaleField.text.size();
-		}
+// 倍率を確定した時点で反映する。範囲に収めて書き直し、読めなければ既定に戻す。
+// 欄が受け付けるのは数字と小数点だけなので、読めないのは "1..2" のような並びの時。
+static void ApplyScaleField(StickerState* st) {
+	char* end = nullptr;
+	const float v = strtof(st->scaleField.text.c_str(), &end);
+	if (end && *end == '\0' && v > 0.0f) {
+		char buf[16];
+		sprintf_s(buf, "%.4g", (double)Clamp(v, kScaleMin, kScaleMax));
+		st->scaleField.text = buf;
+		st->message = "倍率 " + st->scaleField.text;
 	}
+	else {
+		st->scaleField.text = "1.0";
+		st->message = "倍率が読めません";
+	}
+	st->scaleField.caret = st->scaleField.text.size();
 }
 
 static float CurrentScale(StickerState* st) {
@@ -636,6 +637,13 @@ static void Sticker_OnUpdate(void* self, double deltaMs) {
 		if (st->btnDelete.Update(mx, my, down, pressed, released)) DeleteSticker(st);
 		if (st->btnRescan.Update(mx, my, down, pressed, released)) RescanStickers(st);
 	}
+
+	// 文字入力。カーソルがパネルの外にあっても打てるよう、上の判定の外で回す。
+	UiTextField* fields[] = { &st->scaleField, &st->nameField, &st->layoutField };
+	st->textInput.Pump(st->host, st->panelHostId, fields, 3);
+	if (st->scaleField.TakeResult() == UiTextField::kCommitted) ApplyScaleField(st);
+	st->nameField.TakeResult();     // 名前・保存名は確定しても何もしない（使う時に読む）
+	st->layoutField.TakeResult();
 
 	st->input.Update(deltaMs);
 }

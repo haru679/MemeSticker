@@ -121,3 +121,14 @@ TEST(SurfaceManagerTest, TopmostPluginIdAt_ReturnsOwnerOfTopmost)
     sm.SetVisibleByOwner(owner, false);
     EXPECT_EQ(sm.TopmostPluginIdAt(105, 105), MEMESTICKER_NO_FOCUS);
 }
+
+TEST(SurfaceManagerTest, PluginIdOf_ReturnsOwnerOrNoFocus)
+{
+    SurfaceManager sm;
+    const int dll = sm.CreateOwned(Placement{ Anchor::TopLeft, 0, 0, 10, 10 },
+        nullptr, 0, (const void*)0x1, 5);
+    const int host = sm.Create(Placement{ Anchor::TopLeft, 0, 0, 10, 10 }, 1, 1, 1, 1);
+    EXPECT_EQ(sm.PluginIdOf(dll), 5);
+    EXPECT_EQ(sm.PluginIdOf(host), MEMESTICKER_HOST_PLUGINID);
+    EXPECT_EQ(sm.PluginIdOf(9999), MEMESTICKER_NO_FOCUS);   // 無いID
+}

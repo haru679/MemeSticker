@@ -195,6 +195,10 @@ public:
 	// クリックが当たる物と対象になる物が一致する。
 	int  TopmostPluginIdAt(int x, int y) const;
 
+	// サーフェスの持ち主のプラグインID（無ければ MEMESTICKER_NO_FOCUS）。
+	// DLLが他人のサーフェスで文字入力を始めないよう、窓口で確かめるのに使う。
+	int  PluginIdOf(int id) const;
+
 	// ドラッグ（ホストの責務。プラグインは自分が動いたことを知らなくてよい）
 	bool BeginDrag(int x, int y);         // 掴めたらtrue（同時に最前面へ）
 	void UpdateDrag(int x, int y);

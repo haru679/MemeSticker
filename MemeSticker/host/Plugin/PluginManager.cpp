@@ -8,6 +8,7 @@
 #include "HotkeyManager.h"
 #include <cstring>     // 版の比較（strcmp）
 #include "PlacementResolve.h"
+#include "TextInput.h"
 
 // UTF-8パスを wstring 化し、相対パスなら baseDir 基準で絶対化する。
 // baseDir はそのDLLのフォルダ（素材はDLLに同梱＝DLLフォルダ基準で解決）。
@@ -228,6 +229,70 @@ void PluginManager::RestoreCursorIfOwnedBy(int pluginId)
     if (m_cursorHiddenBy != pluginId) return;
     m_cursorHiddenBy = 0;
     if (m_setCursorVisible) m_setCursorVisible(true);
+}
+
+//------------------------------------------------------------
+// 文字入力の窓口。実際に受けるのはホストのウィンドウ側（TextInput）。
+//   持ち主の確認はここで行う。DLLは自分の分しか始められず、読めない。
+//------------------------------------------------------------
+void PluginManager::ApiBeginTextInput(void* host, int surfaceId, int caretX, int caretY,
+                                      int caretH, int allowIme)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !ld->manager->m_textInput || !ld->surfaces) return;
+
+    // 他人のサーフェスでは始めない。キー入力の宛先が自分でない時も始めない
+    // （裏で動いているDLLが、ユーザーの打鍵を横取りしないように）。
+    if (ld->surfaces->PluginIdOf(surfaceId) != ld->pluginId) return;
+    if (ld->surfaces->FocusedPluginId() != ld->pluginId) return;
+
+    ld->manager->m_textInput->Begin(ld->pluginId, surfaceId, caretX, caretY, caretH, allowIme != 0);
+}
+
+void PluginManager::ApiEndTextInput(void* host)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !ld->manager->m_textInput) return;
+    ld->manager->m_textInput->End(ld->pluginId);
+}
+
+int PluginManager::ApiIsTextInputActive(void* host, int surfaceId)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !ld->manager->m_textInput) return 0;
+    return ld->manager->m_textInput->IsActive(ld->pluginId, surfaceId) ? 1 : 0;
+}
+
+int PluginManager::ApiPollTextEvent(void* host, MsTextEvent* out)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !out || !ld->manager || !ld->manager->m_textInput) return 0;
+    return ld->manager->m_textInput->Poll(ld->pluginId, *out) ? 1 : 0;
+}
+
+// クリップボードは文字入力の持ち主だけが触れる。
+// 常駐しているDLLが、ユーザーの知らない間に中身を覗けないようにするため。
+int PluginManager::ApiGetClipboardText(void* host, char* out, int outSize)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !out || outSize <= 0) return 0;
+    out[0] = '\0';
+    if (!ld->manager || !ld->manager->m_textInput) return 0;
+    if (ld->manager->m_textInput->Owner() != ld->pluginId) return 0;
+    return ld->manager->m_textInput->GetClipboardUtf8(out, outSize);
+}
+
+void PluginManager::ApiSetClipboardText(void* host, const char* utf8)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !utf8 || !ld->manager || !ld->manager->m_textInput) return;
+    if (ld->manager->m_textInput->Owner() != ld->pluginId) return;
+    ld->manager->m_textInput->SetClipboardUtf8(utf8);
+}
+
+int PluginManager::ApiGetCaretBlinkMs(void*)
+{
+    return TextInput::CaretBlinkMs();
 }
 
 // 自分のサーフェスだけを前に出せる。持ち主の照合は台帳がやる。
@@ -471,6 +536,13 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.PlayBGM = &PluginManager::ApiPlayBGM;
     ld->api.StopBGM = &PluginManager::ApiStopBGM;
     ld->api.PlaySE = &PluginManager::ApiPlaySE;
+    ld->api.BeginTextInput = &PluginManager::ApiBeginTextInput;
+    ld->api.EndTextInput = &PluginManager::ApiEndTextInput;
+    ld->api.IsTextInputActive = &PluginManager::ApiIsTextInputActive;
+    ld->api.PollTextEvent = &PluginManager::ApiPollTextEvent;
+    ld->api.GetClipboardText = &PluginManager::ApiGetClipboardText;
+    ld->api.SetClipboardText = &PluginManager::ApiSetClipboardText;
+    ld->api.GetCaretBlinkMs = &PluginManager::ApiGetCaretBlinkMs;
 
     // ホットキーを申告しているプラグインだけ hotkey.json を読む。
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない

@@ -28,6 +28,7 @@
     <ClCompile Include="Core\RenderManager.cpp" />
     <ClCompile Include="External\stb_image.cpp" />
     <ClCompile Include="Hotkey\HotkeyManager.cpp" />
+    <ClCompile Include="Input\TextInput.cpp" />
     <ClCompile Include="Launcher\HotkeyPanel.cpp" />
     <ClCompile Include="Launcher\Launcher.cpp" />
     <ClCompile Include="Launcher\StatusPanel.cpp" />
@@ -46,6 +47,8 @@
     <ClInclude Include="Core\RenderManager.h" />
     <ClInclude Include="External\stb_image.h" />
     <ClInclude Include="Hotkey\HotkeyManager.h" />
+    <ClInclude Include="Input\TextInput.h" />
+    <ClInclude Include="Input\TextInputCore.h" />
     <ClInclude Include="Launcher\HotkeyPanel.h" />
     <ClInclude Include="Launcher\Launcher.h" />
     <ClInclude Include="Launcher\StatusPanel.h" />
@@ -123,7 +126,7 @@
       <PreprocessorDefinitions>WIN32;_DEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Hotkey;$(ProjectDir)Asset;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Hotkey;$(ProjectDir)Input;$(ProjectDir)Asset;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -143,7 +146,7 @@
       <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Hotkey;$(ProjectDir)Asset;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Hotkey;$(ProjectDir)Input;$(ProjectDir)Asset;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -162,7 +165,7 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Hotkey;$(ProjectDir)Asset;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Hotkey;$(ProjectDir)Input;$(ProjectDir)Asset;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -181,7 +184,7 @@
       <PreprocessorDefinitions>NDEBUG;_WINDOWS;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Hotkey;$(ProjectDir)Asset;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Core;$(ProjectDir)Surface;$(ProjectDir)Plugin;$(ProjectDir)Hotkey;$(ProjectDir)Input;$(ProjectDir)Asset;$(ProjectDir)Launcher;$(ProjectDir)External;$(SolutionDir)sdk</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>

@@ -25,6 +25,7 @@
 #include "AudioManager.h"
 #include "InputState.h"
 #include "FontManager.h"
+#include "TextInput.h"
 #include "Launcher.h"
 #include "HotkeyManager.h"
 #include "HotkeyPanel.h"
@@ -41,6 +42,7 @@ namespace {
 	SurfaceManager g_surfaces;
 	RenderManager  g_renderManager;   // 描画の実体（台帳から分離）
 	PluginManager  g_pluginManager;
+	TextInput      g_textInput;              // テキスト入力（ホストもDLLも使う）
 	Launcher       g_launcher;               // プラグイン操作UI
 	HotkeyManager  g_hotkeys;                // ホットキーの一覧と判定
 	HotkeyPanel    g_hotkeyPanel;            // キーコンフィグ画面
@@ -224,10 +226,16 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 			static bool s_keyDown[256] = {};
 			int fid = g_surfaces.FocusedPluginId();   // フォーカス中のプラグインID
 			if (down && !s_keyDown[vk]) {
-				s_keyDown[vk] = true;
-				// 宛先：0=無し(流さない) / 基盤=ホスト入力 / それ以外=そのDLL
-				if (fid == MEMESTICKER_HOST_PLUGINID)      g_hostInput.OnKey(vk, true);
-				else if (fid != MEMESTICKER_NO_FOCUS)      g_pluginManager.DispatchKey(fid, vk, true);
+				// 文字入力中は押した瞬間を配らない。文字を消すつもりの Delete で
+				// DLLの操作（選択の削除など）が動かないように。
+				// 押した記録も付けないので、対になる「離した」も配られない。
+				// 入力前から押していたキーの「離した」は配られる（押しっぱなしで残らない）。
+				if (!g_textInput.IsAnyActive()) {
+					s_keyDown[vk] = true;
+					// 宛先：0=無し(流さない) / 基盤=ホスト入力 / それ以外=そのDLL
+					if (fid == MEMESTICKER_HOST_PLUGINID)      g_hostInput.OnKey(vk, true);
+					else if (fid != MEMESTICKER_NO_FOCUS)      g_pluginManager.DispatchKey(fid, vk, true);
+				}
 			}
 			else if (up && s_keyDown[vk]) {
 				s_keyDown[vk] = false;
@@ -288,6 +296,32 @@ int CursorTargetPluginId()
 	POINT pt;
 	if (!GetCursorPos(&pt)) return MEMESTICKER_NO_FOCUS;
 	return g_surfaces.TopmostPluginIdAt(pt.x, pt.y);
+}
+
+//------------------------------------------------------------
+// 文字入力の見張り。毎フレーム1回。
+//   持ち主が入力を続けられない状態になっていたら取り消す（DLLの外で
+//   起きたことは一律で取り消す）。停止・退避・サーフェス破棄・フォーカス移動・
+//   非表示・前面喪失を、それぞれの処理に書き足さずにここ1か所で拾う。
+//------------------------------------------------------------
+void ValidateTextInput()
+{
+	if (!g_textInput.IsAnyActive()) return;
+
+	const int owner = g_textInput.Owner();
+	const bool alive = (owner == MEMESTICKER_HOST_PLUGINID)
+		|| (g_pluginManager.IsRunning(owner) && g_pluginManager.IsPluginVisible(owner));
+
+	const bool ok = alive
+		&& g_overlayVisible
+		&& GetForegroundWindow() == g_hWnd
+		&& g_surfaces.FocusedPluginId() == owner
+		&& g_surfaces.PluginIdOf(g_textInput.SurfaceId()) == owner;
+
+	if (!ok) {
+		g_textInput.Cancel();
+		g_needsRedraw = true;
+	}
 }
 
 void RunHotkey(const std::string& id)
@@ -389,7 +423,23 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		}
 		return 0;
 	}
-
+	//--------------------------------------------------------
+	// 文字入力（テキスト欄に打っている間だけ受ける）
+	//   IMEの確定文字列も、OSが WM_CHAR にして送ってくる。
+	//--------------------------------------------------------
+	case WM_CHAR:
+		if (g_textInput.OnChar(wParam)) { g_needsRedraw = true; return 0; }
+		break;
+	case WM_KEYDOWN:
+		if (g_textInput.OnKeyDown(wParam)) { g_needsRedraw = true; return 0; }
+		break;
+	case WM_ACTIVATE:
+		// 前面でなくなった（別アプリへ移った）ら、文字入力は取り消し
+		if (LOWORD(wParam) == WA_INACTIVE && g_textInput.IsAnyActive()) {
+			g_textInput.Cancel();
+			g_needsRedraw = true;
+		}
+		break;
 	case WM_SETCURSOR:
 		if (!g_cursorVisible) { SetCursor(nullptr); return TRUE; }
 		break;
@@ -459,6 +509,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	if (!hWnd) return -1;
 
 	g_hWnd = hWnd;   // フック用に保存
+	// 文字入力の受付。ここでオーバーレイのIMEを無効にしておく（既定は無効）
+	g_textInput.Init(hWnd, &g_surfaces);
+	g_pluginManager.SetTextInput(&g_textInput);
 
 	//--- レンダラ初期化（D3D11 + 合成用スワップチェーン + DirectComposition）
 	if (FAILED(g_renderer.Init(hWnd, screenW, screenH))) {
@@ -689,12 +742,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// ランチャーのUI状態を更新（入力の瞬間フラグを消す前に読む）
 		// フックが積んだホットキーをここで実行する（入力経路に重い処理を置かない）
 		for (const HotkeyFired& f : g_hotkeys.TakeFired()) {
+			// ホットキーが来たら文字入力は取り消し（DLLの外で起きたことは一律で取り消す）
+			if (g_textInput.IsAnyActive()) g_textInput.Cancel();
 			if (f.owner == MEMESTICKER_HOST_PLUGINID) RunHotkey(f.id);
 			else g_pluginManager.DispatchHotkey(f.owner, f.id.c_str(), f.deliverOnStart);
 		}
 		
 		// 自分から停止を申し出たプラグインをここで片付ける
 		g_pluginManager.ProcessPendingStops();
+		ValidateTextInput();
 
 		if (g_launcher.Update()) g_needsRedraw = true;
 		if (g_hotkeyPanel.Update()) g_needsRedraw = true;

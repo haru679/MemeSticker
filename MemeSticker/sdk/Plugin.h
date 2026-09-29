@@ -15,7 +15,7 @@
 // 関数テーブルは「何番目か」で位置が決まるので、並びが変わった古いDLLは
 // 別の関数を呼んで落ちる。合わない版のDLLはホストが読み込まない。
 // 窓口を精査している間は変更が多いため、prealpha のうちは互換を取らない。
-#define MEMESTICKER_ABI_VERSION "v0.1-prealpha"
+#define MEMESTICKER_ABI_VERSION "v0.2-prealpha"   // v0.2: 文字入力の窓口を追加
 
 // DLLが自分のPlugin.hのverを答える関数。実体は各DLLの.cppがdllexportで定義する。
 // HostApiの並びとは無関係に名前で引くので、varそのものはずれない。
@@ -48,6 +48,39 @@ extern "C" {
         int  (*TextHeight)(void* impl);
         // 文字列の幅（px）。枠に収めるか見切るかの判断に使う。
         int  (*TextWidth)(void* impl, const char* utf8);
+    };
+
+    //------------------------------------------------------------
+    // 文字入力（テキスト欄）
+    //   文字はホストが OS の文字入力（IME含む）から受け取り、1つずつ渡す。
+    //   DLLは windows.h の仮想キーを知らなくてよい（キーはSDK独自の番号）。
+    //   ホストは文字列を持たない。文字列と上限・受け付ける文字の判定は
+    //   DLL側の欄（UiWidgets.h の UiTextField）が持つ。
+    //------------------------------------------------------------
+    enum MsTextEventType {
+        MS_TEXT_CHAR = 0,   // 文字（utf8 に1文字）
+        MS_TEXT_KEY  = 1,   // 編集キー（key / mods）
+    };
+
+    enum MsEditKey {
+        MS_KEY_NONE = 0,
+        MS_KEY_BACKSPACE, MS_KEY_DELETE,
+        MS_KEY_LEFT, MS_KEY_RIGHT, MS_KEY_HOME, MS_KEY_END,
+        MS_KEY_ENTER, MS_KEY_ESCAPE,
+        // 以下は Ctrl と組で届く（Ctrl が無ければ普通の文字として届く）
+        MS_KEY_A, MS_KEY_C, MS_KEY_V, MS_KEY_X, MS_KEY_Y, MS_KEY_Z,
+    };
+
+    enum MsTextMod {
+        MS_MOD_CTRL  = 1 << 0,
+        MS_MOD_SHIFT = 1 << 1,
+    };
+
+    struct MsTextEvent {
+        int  type;      // MsTextEventType
+        char utf8[8];   // CHAR：1文字（UTF-8、終端あり。サロゲートはホストが結合済み）
+        int  key;       // KEY：MsEditKey
+        int  mods;      // KEY：MsTextMod の組み合わせ
     };
 
     // 座標・サイズをここでまとめて渡す。将来ボタン種別や修飾キーを足せる。
@@ -163,6 +196,33 @@ extern "C" {
         void (*PlayBGM)(void* host, int soundHandle);   // ループ再生（切り替え式）
         void (*StopBGM)(void* host);
         void (*PlaySE)(void* host, int soundHandle);     // 多重再生（撃ちっぱなし）
+
+        //--- 文字入力 ----------------------------------------------------
+        // 文字入力を始める（または位置を更新する）。何度呼んでもよい。
+        //   caretX/Y/H はサーフェス内ローカル座標のキャレット（Yは上端）。
+        //   ホストが画面座標に直し、IMEの変換窓・候補窓をそこへ寄せる。
+        //   allowIme=0 なら IME を使わない（数値欄など）。
+        // 文字入力は同時に1つだけ。別のプラグインが始めたら前の持ち主は終わる。
+        // キー入力の宛先（フォーカス）が自分でない時、自分のサーフェスでない時は何もしない。
+        void (*BeginTextInput)(void* host, int surfaceId, int caretX, int caretY,
+                               int caretH, int allowIme);
+        // 文字入力を終える（自分が持ち主の時だけ効く）。
+        void (*EndTextInput)(void* host);
+        // 自分がこのサーフェスで文字入力中か。
+        // ホストが勝手に終わらせた時（ホットキー・別の物を触った・別アプリへ
+        // 移った・停止/退避など）に0になる。欄はそれを見て取り消しにする。
+        int  (*IsTextInputActive)(void* host, int surfaceId);
+        // 届いた文字・編集キーを1件取り出す。1=取り出した / 0=空。
+        // 持ち主以外が呼んでも何も返らない。
+        int  (*PollTextEvent)(void* host, MsTextEvent* out);
+        // クリップボードの文字列をUTF-8で得る。入りきらない分は文字の切れ目で切る。
+        // 文字入力の持ち主の時だけ読める（常駐DLLが勝手に覗けないように）。
+        // 戻り値：書いたバイト数（0=無い／読めない）
+        int  (*GetClipboardText)(void* host, char* out, int outSize);
+        // クリップボードへUTF-8の文字列を書く。文字入力の持ち主の時だけ効く。
+        void (*SetClipboardText)(void* host, const char* utf8);
+        // キャレットの点滅の半周期(ms)。OSの設定に従う。0=点滅しない設定。
+        int  (*GetCaretBlinkMs)(void* host);
     };
 
     //------------------------------------------------------------

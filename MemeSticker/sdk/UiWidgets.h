@@ -14,8 +14,10 @@
 #include <windows.h>
 #include <vector>
 #include <string>
+#include <cstdint>
 #include "Plugin.h"       // DrawContext（描画はこの窓口を通す）
 #include "InputState.h"  // CharFromVk（vk→文字。キー入力の解釈はそちらの担当）
+#include "Utf8.h"        // 文字単位の操作（テキスト欄のキャレット・字数）
 
 // 点が矩形の中か（ローカル座標）。ヒットテストと状態更新の両方から使う。
 inline bool UiHit(const RECT& r, int x, int y) {
@@ -108,81 +110,216 @@ struct UiList {
 	}
 };
 
+// 受け付ける文字の判定（UiTextField::accept に差す）。
+// 数値：半角の数字と小数点だけ。
+inline bool UiAcceptNumber(uint32_t cp) {
+	return (cp >= '0' && cp <= '9') || cp == '.';
+}
+// ファイル名・フォルダ名：Windows で使えない文字を弾く。
+inline bool UiAcceptFileName(uint32_t cp) {
+	switch (cp) {
+	case '\\': case '/': case ':': case '*': case '?':
+	case '"':  case '<': case '>': case '|':
+		return false;
+	default:
+		return cp >= 0x20;
+	}
+}
+
 //------------------------------------------------------------
-// テキスト入力
-//   クリックで焦点が入り、外を押すと外れる。文字はキーから起こして挿入する。
-//   キャレットは点滅させない（点滅は再描画を呼び続けるので「変化が無ければ
-//   描かない」という作品の方針と合わない。位置が見えれば用は足りる）。
+// テキスト入力（1行）
+//   文字はホストの文字入力（IME含む）から MsTextEvent で1つずつ届く。
+//   欄が持つのは文字列と編集の状態だけ。ホストとのやり取りは UiTextInput が行う。
 //
-//   キャレットは「バイト位置」で持つ。UTF-8は1文字が複数バイトなので、
-//   移動と削除は文字単位に丸める（途中で切ると文字が壊れる）。
-//   今受けられるのは英数のみ（CharFromVk の範囲）。日本語はIME対応を
-//   入れる時に、文字を流し込む窓口を足せばこの構造のまま使える。
+//   終わり方は2種類：
+//     確定（Commit）  … Enter、欄の外をクリック
+//     取り消し（Cancel）… Esc、ホストが入力を終わらせた（DLLの外で何かが起きた）
+//   取り消しはフォーカスを取った時の内容に戻す。
+//   結果は TakeResult で1回だけ受け取れる（確定した値を反映する等に使う）。
+//
+//   上限は文字数（コードポイント）で数える。日本語でも英数でも同じ字数。
+//   基盤の文字描画が基本多言語面（U+FFFF まで）しか扱えないため、
+//   それを超える文字（絵文字・一部の漢字）は受け付けない。
 //------------------------------------------------------------
 struct UiTextField {
+	enum Result { kNone, kCommitted, kCanceled };
+
 	RECT rect = {};
 	std::string text;
 	bool   hovered = false;
 	bool   focused = false;
-	size_t caret = 0;          // 挿入位置（バイト）
-	int    maxBytes = 64;      // 際限なく伸びないための上限
+	size_t caret = 0;                      // 挿入位置（バイト。常に文字の切れ目）
+	int    maxChars = 64;                  // 文字数の上限
+	bool   allowIme = true;                // IMEを使うか（数値欄などは false）
+	bool (*accept)(uint32_t cp) = nullptr; // 受け付ける文字（nullptr=全部）
 
-	// 焦点の出入りだけを扱う。戻り値は状態が変わったか（再描画の判断に使う）。
+	// 描画時に控えるキャレットの位置（ローカル座標）。IMEの窓の位置合わせに使う。
+	// 描画は const で呼ばれるので mutable。未描画なら caretH=0。
+	mutable int caretX = 0, caretY = 0, caretH = 0;
+
+	void Focus() {
+		focused = true;
+		m_before = text;                   // 取り消した時に戻す内容
+		caret = text.size();
+	}
+	void Commit() {
+		if (!focused) return;
+		focused = false;
+		m_result = kCommitted;
+	}
+	void Cancel() {
+		if (!focused) return;
+		text = m_before;
+		caret = text.size();
+		focused = false;
+		m_result = kCanceled;
+	}
+	// 直近の終わり方を1回だけ返す（読んだら kNone に戻る）
+	Result TakeResult() { const Result r = m_result; m_result = kNone; return r; }
+
+	// クリックでの出入り。欄を押したら入り、外を押したら確定して出る。
+	// 戻り値は状態が変わったか（再描画の判断に使う）。
 	bool Update(int mx, int my, bool down, bool pressed_, bool released) {
+		(void)down; (void)released;
 		const bool hov = UiHit(rect, mx, my);
-		const bool changed = (hov != hovered);
+		bool changed = (hov != hovered);
 		hovered = hov;
-
-		if (pressed_ && hov != focused) {
-			focused = hov;
-			caret = text.size();
-			return true;
+		if (pressed_) {
+			if (hov && !focused)      { Focus();  changed = true; }
+			else if (!hov && focused) { Commit(); changed = true; }
 		}
 		return changed;
 	}
 
-	// 継続バイト(10xxxxxx)を跨いで1文字ぶん動かす
-	void MoveCaret(int dir) {
-		if (dir < 0 && caret > 0) {
-			--caret;
-			while (caret > 0 && ((unsigned char)text[caret] & 0xC0) == 0x80) --caret;
-		}
-		else if (dir > 0 && caret < text.size()) {
-			++caret;
-			while (caret < text.size() && ((unsigned char)text[caret] & 0xC0) == 0x80) ++caret;
-		}
-	}
-
-	// 文字を挿し込む（IME対応時はここへ流し込めば同じ形で使える）
-	void Insert(char c) {
-		if ((int)text.size() >= maxBytes) return;
-		text.insert(caret, 1, c);
-		++caret;
-	}
-
-	void Backspace() {
-		const size_t end = caret;
-		MoveCaret(-1);
-		if (caret != end) text.erase(caret, end - caret);
-	}
-
-	// 戻り値 true = Enterで確定された。文字以外のキーはここで吸う。
-	bool HandleKey(int vk, bool shift) {
+	// ホストから届いた文字・キーを1件反映する。戻り値は内容かキャレットが変わったか。
+	bool OnTextEvent(const MsTextEvent& e) {
 		if (!focused) return false;
-		switch (vk) {
-		case VK_BACK:   Backspace();          return false;
-		case VK_LEFT:   MoveCaret(-1);        return false;
-		case VK_RIGHT:  MoveCaret(+1);        return false;
-		case VK_HOME:   caret = 0;            return false;
-		case VK_END:    caret = text.size();  return false;
-		case VK_RETURN: focused = false;      return true;
-		case VK_ESCAPE: focused = false;      return false;
-		default: break;
+		if (e.type == MS_TEXT_CHAR) return InsertText(e.utf8);
+
+		switch (e.key) {
+		case MS_KEY_BACKSPACE: return Backspace();
+		case MS_KEY_DELETE:    return DeleteForward();
+		case MS_KEY_LEFT:      return MoveCaret(-1);
+		case MS_KEY_RIGHT:     return MoveCaret(+1);
+		case MS_KEY_HOME:      if (caret == 0) return false; caret = 0; return true;
+		case MS_KEY_END:       if (caret == text.size()) return false; caret = text.size(); return true;
+		case MS_KEY_ENTER:     Commit(); return true;
+		case MS_KEY_ESCAPE:    Cancel(); return true;
+		default:               return false;   // Ctrl+英字は選択・貼り付けの区切りで足す
 		}
-		const char c = CharFromVk(vk, shift);
-		if (c) Insert(c);
-		return false;
 	}
+
+	// UTF-8 の文字列をキャレット位置へ挿し込む（打鍵1文字でも貼り付けでも同じ経路）。
+	// 上限・受け付けない文字・扱えない文字は、その文字だけ飛ばす。
+	bool InsertText(const char* utf8) {
+		if (!utf8) return false;
+		int count = Utf8Count(text);
+		bool changed = false;
+		for (const char* p = utf8; *p; ) {
+			int len = 1;
+			const uint32_t cp = Utf8Decode(p, len);
+			const bool ok = cp != 0 && cp <= 0xFFFF && (!accept || accept(cp));
+			if (ok) {
+				if (count >= maxChars) break;
+				text.insert(caret, p, (size_t)len);
+				caret += (size_t)len;
+				++count;
+				changed = true;
+			}
+			p += len;
+		}
+		return changed;
+	}
+
+	bool Backspace() {
+		if (caret == 0) return false;
+		const size_t from = Utf8Prev(text, caret);
+		text.erase(from, caret - from);
+		caret = from;
+		return true;
+	}
+	bool DeleteForward() {
+		if (caret >= text.size()) return false;
+		const size_t to = Utf8Next(text, caret);
+		text.erase(caret, to - caret);
+		return true;
+	}
+	bool MoveCaret(int dir) {
+		const size_t before = caret;
+		caret = (dir < 0) ? Utf8Prev(text, caret) : Utf8Next(text, caret);
+		return caret != before;
+	}
+
+private:
+	std::string m_before;          // フォーカスを取った時の内容
+	Result      m_result = kNone;
+};
+
+//------------------------------------------------------------
+// テキスト欄とホストの文字入力をつなぐ（DLLの OnUpdate で毎フレーム呼ぶ）
+//   同じサーフェス上の欄をまとめて面倒を見る。フォーカスを持てる欄は1つだけ。
+//     ・欄にフォーカスがあればホストに文字入力を頼み、届いた分を流し込む
+//     ・欄が確定・取り消しで抜けたら、ホストの文字入力も終える
+//     ・ホストが先に終わらせていたら（DLLの外で何か起きた）、欄を取り消しにする
+//   欄を1つずつ扱うと、欄Aの「終える」が欄Bの「始める」を消してしまうので、
+//   まとめて扱う形にしている。
+//   戻り値は再描画が要るか。確定・取り消しの結果は各欄の TakeResult で受け取る。
+//------------------------------------------------------------
+struct UiTextInput {
+	bool active = false;   // ホストに文字入力を頼んでいるか
+
+	bool Pump(const HostApi* api, int surfaceId, UiTextField* const* fields, int count) {
+		if (!api || !api->BeginTextInput || !fields) return false;
+		bool changed = false;
+
+		// 1) フォーカスは1つだけ。新しく取った欄を優先し、他は確定して外す
+		UiTextField* f = nullptr;
+		for (int i = 0; i < count; ++i)
+			if (fields[i]->focused && fields[i] != m_current) { f = fields[i]; break; }
+		if (!f && m_current && m_current->focused) f = m_current;
+		for (int i = 0; i < count; ++i)
+			if (fields[i] != f && fields[i]->focused) { fields[i]->Commit(); changed = true; }
+
+		// 2) フォーカスのある欄が無ければ、頼んでいた入力を終える
+		if (!f) {
+			if (active) { api->EndTextInput(api->host); active = false; }
+			m_current = nullptr;
+			return changed;
+		}
+
+		// 3) ホストが先に終わらせていたら取り消し（DLLの外で起きたことは一律で取り消す）
+		if (active && f == m_current && !api->IsTextInputActive(api->host, surfaceId)) {
+			f->Cancel();
+			active = false;
+			m_current = nullptr;
+			return true;
+		}
+
+		// 4) 入力を頼む。キャレットが動けばホストがIMEの窓の位置を合わせ直す
+		const int h = f->caretH > 0 ? f->caretH : (int)(f->rect.bottom - f->rect.top);
+		const int x = f->caretH > 0 ? f->caretX : (int)f->rect.left;
+		const int y = f->caretH > 0 ? f->caretY : (int)f->rect.top;
+		api->BeginTextInput(api->host, surfaceId, x, y, h, f->allowIme ? 1 : 0);
+		active = true;
+		m_current = f;
+
+		// 5) 届いた文字・キーを流し込む。欄が抜けたら残りは捨てる
+		MsTextEvent e;
+		while (api->PollTextEvent(api->host, &e)) {
+			if (f->OnTextEvent(e)) changed = true;
+			if (!f->focused) break;
+		}
+		if (!f->focused) {
+			api->EndTextInput(api->host);
+			active = false;
+			m_current = nullptr;
+			changed = true;
+		}
+		return changed;
+	}
+
+private:
+	UiTextField* m_current = nullptr;   // 入力を頼んでいる欄
 };
 
 //============================================================
@@ -274,10 +411,14 @@ inline void UiDrawTextField(const DrawContext* dc, const UiTextField& f, const U
 
 	if (f.focused && dc->TextWidth) {
 		const std::string head = f.text.substr(0, f.caret);
-		const int x = (int)f.rect.left + st.padX + dc->TextWidth(dc->impl, head.c_str());
+		int x = (int)f.rect.left + st.padX + dc->TextWidth(dc->impl, head.c_str());
+		if (x > (int)f.rect.right - 1) x = (int)f.rect.right - 1;   // はみ出した分は欄の右端に寄せる
 		const int top = UiTextTop(dc, f.rect);
 		const int h = dc->TextHeight ? dc->TextHeight(dc->impl) : 16;
 		dc->FillRect(dc->impl, RECT{ x, top, x + 1, top + h }, 1, 1, 1, 0.9f);
+
+		// IMEの変換窓をここへ寄せるために控える（UiTextInput が読む）
+		f.caretX = x; f.caretY = top; f.caretH = h;
 	}
 }
 

@@ -200,6 +200,20 @@ TEST(UiScrollbar, ThumbReachesBottomAtMaxScroll) {
 }
 
 // --- テキスト入力 -----------------------------------------------------
+// 文字はホストの文字入力から MsTextEvent で届く。ここでは届いた後の編集だけを見る。
+// （ホストとのやり取りは TextInputTest.cpp の UiTextInput のテストで見ている）
+
+namespace {
+    MsTextEvent TypeChar(const char* utf8) {
+        MsTextEvent e = {}; e.type = MS_TEXT_CHAR;
+        for (int i = 0; utf8[i] && i < 7; ++i) e.utf8[i] = utf8[i];
+        return e;
+    }
+    MsTextEvent TypeKey(int key) {
+        MsTextEvent e = {}; e.type = MS_TEXT_KEY; e.key = key;
+        return e;
+    }
+}
 
 TEST(UiTextField, ClickFocusesAndOutsideBlurs) {
     UiTextField f; f.rect = RECT{ 0, 0, 200, 30 };
@@ -210,33 +224,32 @@ TEST(UiTextField, ClickFocusesAndOutsideBlurs) {
 }
 
 TEST(UiTextField, TypesAndBackspaces) {
-    UiTextField f; f.focused = true;
-    f.HandleKey('A', false);
-    f.HandleKey('B', true);
+    UiTextField f; f.Focus();
+    f.OnTextEvent(TypeChar("a"));
+    f.OnTextEvent(TypeChar("B"));
     EXPECT_EQ(f.text, "aB");
-    f.HandleKey(VK_BACK, false);
+    f.OnTextEvent(TypeKey(MS_KEY_BACKSPACE));
     EXPECT_EQ(f.text, "a");
 }
 
-// 上限を超えたら受けない（際限なく伸びない）
-TEST(UiTextField, RespectsMaxBytes) {
-    UiTextField f; f.focused = true; f.maxBytes = 3;
-    for (int i = 0; i < 10; ++i) f.HandleKey('A', false);
+// 上限を超えたら受けない（際限なく伸びない）。数えるのはバイトではなく字数
+TEST(UiTextField, RespectsMaxChars) {
+    UiTextField f; f.Focus(); f.maxChars = 3;
+    for (int i = 0; i < 10; ++i) f.OnTextEvent(TypeChar("A"));
     EXPECT_EQ(f.text.size(), 3u);
 }
 
 // UTF-8は1文字が複数バイト。1回の削除で1文字ぶん消える
-// （今は英数しか入らないが、IME対応で流し込む時に効く）
 TEST(UiTextField, BackspaceDeletesWholeUtf8Char) {
     UiTextField f;
-    f.text = u8"\u3042\u3044";
+    f.text = "\u3042\u3044";
     f.caret = f.text.size();
     f.Backspace();
-    EXPECT_EQ(f.text, u8"\u3042");
+    EXPECT_EQ(f.text, "\u3042");
 }
 
 TEST(UiTextField, CaretMovesByCharNotByte) {
-    UiTextField f; f.text = u8"\u3042a"; f.caret = f.text.size();
+    UiTextField f; f.text = "\u3042a"; f.caret = f.text.size();
     f.MoveCaret(-1);
     EXPECT_EQ(f.caret, 3u);            // 'a' の手前＝3バイト目
     f.MoveCaret(-1);
@@ -245,23 +258,24 @@ TEST(UiTextField, CaretMovesByCharNotByte) {
 
 // キャレット位置に差し込まれる（末尾追記だけではない）
 TEST(UiTextField, InsertsAtCaret) {
-    UiTextField f; f.focused = true;
+    UiTextField f; f.Focus();
     f.text = "ac"; f.caret = 1;
-    f.HandleKey('B', false);
+    f.OnTextEvent(TypeChar("b"));
     EXPECT_EQ(f.text, "abc");
     EXPECT_EQ(f.caret, 2u);
 }
 
 TEST(UiTextField, EnterConfirmsAndBlurs) {
-    UiTextField f; f.focused = true;
-    EXPECT_TRUE(f.HandleKey(VK_RETURN, false));
+    UiTextField f; f.Focus();
+    EXPECT_TRUE(f.OnTextEvent(TypeKey(MS_KEY_ENTER)));
     EXPECT_FALSE(f.focused);
+    EXPECT_EQ(f.TakeResult(), UiTextField::kCommitted);
 }
 
 // 焦点が無ければ何も起きない（他のUIへ流れる入力を横取りしない）
 TEST(UiTextField, IgnoresKeysWhenUnfocused) {
     UiTextField f;
-    f.HandleKey('A', false);
+    f.OnTextEvent(TypeChar("A"));
     EXPECT_TRUE(f.text.empty());
 }
 
