@@ -544,6 +544,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	}
 	g_pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
 
+	// ユーザーの変更差分の置き場。configは自動生成で、フォルダごと
+	// コピーすれば設定を引き継げる（コピーしなければ初期状態から始まる）。
+	// ホットキーの差分を読む前に決める（読む時に空だと、差分が当たらない）。
+	g_configDir = dir + L"\\config";
+	CreateDirectoryW(g_configDir.c_str(), nullptr);
+
 	// 基盤のホットキーを先に読む。一覧の先頭＝発火も最優先になり、
 	// 後から入ったDLLが基盤のキーを止められない（逃げ道の担保）。
 	g_hotkeys.LoadFromFile(dir + L"\\hotkey.json", MEMESTICKER_HOST_PLUGINID);
@@ -554,10 +560,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_pluginManager.SetHotkeys(&g_hotkeys, g_configDir); // プラグインのホットキーを読ませる
 	g_pluginManager.LoadAll(g_pluginDir, g_surfaces, g_assets, g_audio);
 
-	// ユーザーが変更したぶんを当てる。configは自動生成で、フォルダごと
-	// コピーすれば設定を引き継げる（コピーしなければ初期状態から始まる）。
-	g_configDir = dir + L"\\config";
-	CreateDirectoryW(g_configDir.c_str(), nullptr);
 
 	// 出力ウィンドウにサーフェス枚数を表示（デバッグ用）
 	wchar_t buf[64];

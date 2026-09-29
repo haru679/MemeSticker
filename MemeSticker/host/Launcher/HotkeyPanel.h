@@ -52,7 +52,12 @@ public:
     // 基盤のぶんは自分で答えるので、問い合わせるのは DLL の分だけ。
     using OwnerLookup = std::function<bool(int owner, std::string& displayName,
                                            std::string& name)>;
-    void SetOwnerLookup(OwnerLookup fn) { m_ownerLookup = std::move(fn); }
+    // 差した時点で一覧を組み直す。Create より後に差しても見出しが正しく出るように
+    // （呼ぶ順番に依存させない）。Create 前なら一覧がまだ無いので何もしない。
+    void SetOwnerLookup(OwnerLookup fn) {
+        m_ownerLookup = std::move(fn);
+        if (m_hotkeys) RefreshRows();
+    }
 
     // 一覧を取り直す。プラグインの読み込み・アンロードの後に呼ぶ。
     void RefreshRows();
