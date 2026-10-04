@@ -1,0 +1,6 @@
+{
+  "hotkeys": [
+    { "id": "panel", "name": "設定画面 開く／閉じる", "key": "Ctrl+Alt+D",
+      "whileStopped": true, "deliverOnStart": true }
+  ]
+}

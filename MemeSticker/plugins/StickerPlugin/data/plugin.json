@@ -1,0 +1,14 @@
+{
+  "name": "StickerPlugin",
+  "displayName": "ステッカー",
+  "author": "",
+  "version": "1.0.0",
+  "description": "好きな画像からステッカーを作って、デスクトップに貼る",
+  "icon": "assets/icon.png",
+  "updatePolicy": "onEvent",
+  "defaults": {
+    "autoStart": true,
+    "focusOnStart": false,
+    "keepUpdating": false
+  }
+}

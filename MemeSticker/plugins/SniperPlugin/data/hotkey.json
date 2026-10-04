@@ -1,0 +1,5 @@
+{
+  "hotkeys": [
+    { "id": "toggle", "name": "スコープ 出す／消す", "key": "Ctrl+Alt+K", "whileStopped": true }
+  ]
+}

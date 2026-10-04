@@ -1,0 +1,13 @@
+{
+  "name": "SniperPlugin",
+  "displayName": "スナイパー",
+  "author": "",
+  "version": "1.0.0",
+  "description": "ホットキーで一瞬だけ出すスコープ。左クリックで撃つ。もう一度押すと終了",
+  "icon": "assets/icon.png",
+  "defaults": {
+    "autoStart": false,
+    "focusOnStart": true,
+    "keepUpdating": false
+  }
+}
