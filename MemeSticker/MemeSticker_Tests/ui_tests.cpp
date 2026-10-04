@@ -296,3 +296,45 @@ TEST(CharFromVk, NonCharacterKeysReturnZero) {
     EXPECT_EQ(CharFromVk(VK_F1, false), 0);
     EXPECT_EQ(CharFromVk(VK_RETURN, false), 0);
 }
+
+// --- 折り返し ---------------------------------------------------------
+// 1文字を幅10として測る偽の文字幅（英数も日本語も同じ幅）
+namespace {
+    int WrapFakeWidth(void*, const char* utf8) {
+        int n = 0;
+        for (const char* p = utf8; *p; ++p) if (((unsigned char)*p & 0xC0) != 0x80) ++n;
+        return n * 10;
+    }
+    DrawContext MakeWrapContext() {
+        DrawContext dc{};
+        dc.TextWidth = WrapFakeWidth;
+        return dc;
+    }
+}
+
+// 日本語の文の中に空白があっても、そこまで戻らずに行の端で折り返す
+TEST(UiWrap, JapaneseDoesNotBackUpToSpace) {
+    DrawContext dc = MakeWrapContext();
+    const auto lines = UiWrapText(&dc, "ABC あいうえおかき", 80, 10);   // 1行8文字
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_EQ(lines[0], std::string("ABC あいうえ"));
+    EXPECT_EQ(lines[1], std::string("おかき"));
+}
+
+// 英単語の途中では切らず、直前の空白で折り返す（空白は落とす）
+TEST(UiWrap, EnglishWrapsAtSpace) {
+    DrawContext dc = MakeWrapContext();
+    const auto lines = UiWrapText(&dc, "hello world", 80, 10);
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_EQ(lines[0], std::string("hello"));
+    EXPECT_EQ(lines[1], std::string("world"));
+}
+
+// 日本語の直後に英単語が来たら、日本語の文字の後で折り返す
+TEST(UiWrap, EnglishAfterJapaneseWrapsAfterJapaneseChar) {
+    DrawContext dc = MakeWrapContext();
+    const auto lines = UiWrapText(&dc, "あいうえおSticker", 80, 10);
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_EQ(lines[0], std::string("あいうえお"));
+    EXPECT_EQ(lines[1], std::string("Sticker"));
+}

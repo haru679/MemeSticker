@@ -15,7 +15,7 @@
 // 関数テーブルは「何番目か」で位置が決まるので、並びが変わった古いDLLは
 // 別の関数を呼んで落ちる。合わない版のDLLはホストが読み込まない。
 // 窓口を精査している間は変更が多いため、prealpha のうちは互換を取らない。
-#define MEMESTICKER_ABI_VERSION "v0.3-prealpha"   // v0.3: 更新・描画の申請（ダーティ制御）を追加
+#define MEMESTICKER_ABI_VERSION "v0.4-prealpha"   // v0.4: ホットキーの割り当ての問い合わせを追加
 
 // DLLが自分のPlugin.hのverを答える関数。実体は各DLLの.cppがdllexportで定義する。
 // HostApiの並びとは無関係に名前で引くので、varそのものはずれない。
@@ -241,6 +241,15 @@ extern "C" {
         // 一時的に毎フレーム回す（1）／やめる（0）。段階1以上のDLLが、
         // ゲームのプレイ中だけ普通のゲームループとして動きたい時に使う。
         void (*SetContinuous)(void* host, int on);
+
+        //--- ホットキーの問い合わせ ------------------------------------------
+        // 持ち主と id から、今の割り当てを表示用の文字（"Ctrl+Alt+A" など。記号キーは
+        // 今のキーボード配列の刻印）で得る。ユーザーがキー設定で変えていても、
+        // 正しいキーを案内できる（チュートリアルや操作説明に使う）。
+        //   owner … "_host"（基盤）か、プラグインの plugin.json の name
+        //   id    … hotkey.json の id
+        // 戻り値：1=割り当てあり / 0=割り当て無し・見つからない・入りきらない（out は空）
+        int  (*GetHotkeyText)(void* host, const char* owner, const char* id, char* out, int outSize);
     };
 
     //------------------------------------------------------------

@@ -1,0 +1,14 @@
+{
+  "name": "TutorialPlugin",
+  "displayName": "チュートリアル",
+  "author": "",
+  "version": "1.0.0",
+  "description": "基盤の使い方を案内するガイドブック。いつでも見返せる。",
+  "icon": "assets/icon.png",
+  "updatePolicy": "onEvent",
+  "defaults": {
+    "autoStart": true,
+    "focusOnStart": true,
+    "keepUpdating": false
+  }
+}

@@ -285,6 +285,7 @@ private:
     static void ApiRequestUpdateAfter(void* host, int ms);
     static void ApiRequestRedraw(void* host);
     static void ApiSetContinuous(void* host, int on);
+    static int  ApiGetHotkeyText(void* host, const char* owner, const char* id, char* out, int outSize);
 
     // plugins\ 以下を再帰的に潜り、見つかった *.dll をすべてロードする
     void LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio);

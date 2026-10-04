@@ -1,0 +1,6 @@
+{
+  "hotkeys": [
+    { "id": "toggle", "name": "チュートリアル 出す／消す", "key": "Ctrl+Alt+OEM2",
+      "whileStopped": true, "deliverOnStart": true }
+  ]
+}

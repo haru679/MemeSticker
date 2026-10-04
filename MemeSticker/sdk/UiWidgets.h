@@ -784,7 +784,14 @@ inline std::vector<std::string> UiWrapText(const DrawContext* dc, const char* te
 	if (!text || !dc->TextWidth) return lines;
 
 	std::string line;
-	size_t lastBreak = std::string::npos;   // 行内で最後に見つけた空白の位置
+	// 行内で最後に折り返してよい位置（その位置までを前の行に残す）。
+	//   空白の後     … 英単語の途中で切らないため。空白は前の行の末尾から落とす
+	//   日本語の文字の後 … 日本語はどの文字の間でも折り返せる
+	// 日本語の文の中に空白が1つあるだけで、そこまで大きく戻って折り返すと
+	// 行の後ろが大きく空いてしまう（「MemeSticker は、…」が「MemeSticker」で切れる）。
+	// 日本語の文字の後も折り返し位置として記録し、一番近い所で折り返す。
+	size_t lastBreak = std::string::npos;
+	bool   lastBreakIsSpace = false;
 
 	for (const char* p = text; *p; ) {
 		// UTF-8 の1文字ぶんを取り出す
@@ -795,7 +802,7 @@ inline std::vector<std::string> UiWrapText(const DrawContext* dc, const char* te
 
 		if (ch == "\n") {                       // 明示的な改行
 			lines.push_back(line);
-			line.clear(); lastBreak = std::string::npos;
+			line.clear(); lastBreak = std::string::npos; lastBreakIsSpace = false;
 			if ((int)lines.size() >= maxLines) return lines;
 			continue;
 		}
@@ -803,19 +810,23 @@ inline std::vector<std::string> UiWrapText(const DrawContext* dc, const char* te
 		const std::string next = line + ch;
 		if (dc->TextWidth(dc->impl, next.c_str()) <= maxW) {
 			line = next;
-			if (ch == " ") lastBreak = line.size();   // 折り返せる位置を控える
+			// 折り返せる位置を控える（空白の後・日本語などの複数バイト文字の後）
+			if (ch == " ")    { lastBreak = line.size(); lastBreakIsSpace = true; }
+			else if (len > 1) { lastBreak = line.size(); lastBreakIsSpace = false; }
 			continue;
 		}
 
-		// 収まらない：英数の途中なら直前の空白まで戻す
-		if (lastBreak != std::string::npos && lastBreak < line.size()) {
-			lines.push_back(line.substr(0, lastBreak - 1));
+		// 収まらない：英単語の途中なら、直前の折り返せる位置まで戻す。
+		// 今入らなかった文字自体が日本語なら、その手前で切ればよい（戻らない）
+		if (len == 1 && ch != " " && lastBreak != std::string::npos && lastBreak < line.size()) {
+			lines.push_back(line.substr(0, lastBreakIsSpace ? lastBreak - 1 : lastBreak));
 			line = line.substr(lastBreak) + ch;
 		} else {
 			lines.push_back(line);
-			line = ch;
+			line = (ch == " ") ? std::string() : ch;   // 行頭の空白は落とす
 		}
 		lastBreak = std::string::npos;
+		lastBreakIsSpace = false;
 
 		if ((int)lines.size() >= maxLines) {
 			// 打ち切り：最終行の末尾に ".." を付ける

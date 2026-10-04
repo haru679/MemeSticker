@@ -6,6 +6,7 @@
 #include "AssetManager.h"
 #include "AudioManager.h"
 #include "HotkeyManager.h"
+#include "Hotkey.h"     // HotkeyDisplayString（表示用の文字）
 #include <cstring>     // 版の比較（strcmp）
 #include "PlacementResolve.h"
 #include "TextInput.h"
@@ -323,6 +324,31 @@ void PluginManager::ApiRequestRedraw(void* host)
     ld->redrawRequested = true;
 }
 
+// 今の割り当てを表示用の文字で答える。持ち主は "_host" か name（読込順のIDは見せない）。
+int PluginManager::ApiGetHotkeyText(void* host, const char* owner, const char* id, char* out, int outSize)
+{
+    if (!out || outSize <= 0) return 0;
+    out[0] = '\0';
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !owner || !id) return 0;
+    const PluginManager* pm = ld->manager;
+    if (!pm->m_hotkeys) return 0;
+
+    int ownerId = 0;
+    if (std::strcmp(owner, "_host") == 0) ownerId = MEMESTICKER_HOST_PLUGINID;
+    else for (const Loaded* p : pm->m_plugins) if (p->name == owner) { ownerId = p->pluginId; break; }
+    if (ownerId == 0) return 0;
+
+    for (const HotkeyEntry& e : pm->m_hotkeys->Entries()) {
+        if (e.owner != ownerId || e.id != id) continue;
+        const std::string s = HotkeyDisplayString(e.combo);
+        if (s.empty() || (int)s.size() >= outSize) return 0;   // 割り当て無し・入りきらない
+        memcpy(out, s.c_str(), s.size() + 1);
+        return 1;
+    }
+    return 0;
+}
+
 void PluginManager::ApiSetContinuous(void* host, int on)
 {
     Loaded* ld = (Loaded*)host;
@@ -584,6 +610,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.RequestUpdateAfter = &PluginManager::ApiRequestUpdateAfter;
     ld->api.RequestRedraw = &PluginManager::ApiRequestRedraw;
     ld->api.SetContinuous = &PluginManager::ApiSetContinuous;
+    ld->api.GetHotkeyText = &PluginManager::ApiGetHotkeyText;
 
     // ホットキーを申告しているプラグインだけ hotkey.json を読む。
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない
