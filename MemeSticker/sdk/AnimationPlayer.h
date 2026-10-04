@@ -50,6 +50,44 @@ inline int FrameAt(double elapsedMs, const std::vector<int>& delays, double spee
 	return n - 1;   // 数値誤差の保険
 }
 
+// 次にコマが切り替わるまでの時間(ms)。FrameAt と同じ規則で数える。
+//   ループしないアニメが最終コマに着いていたら -1（もう変わらない）。
+//   delays が空・総和0なら -1（進めようがない）。
+// ダーティ制御に参加するDLLが「次にいつ起きればよいか」を決めるのに使う
+// （GIFのために毎フレーム起きず、コマが変わる時だけ起きる）。
+inline int MsUntilNextFrame(double elapsedMs, const std::vector<int>& delays, double speed, bool loop)
+{
+	const int n = (int)delays.size();
+	if (n <= 0) return -1;
+	if (speed <= 0.0) speed = 1.0;
+
+	long long total = 0;
+	for (int d : delays) total += (d > 0 ? d : 0);
+	if (total <= 0) return -1;
+
+	double t = elapsedMs * speed;
+	if (loop) {
+		t = t - (double)total * (long long)(t / total);
+		if (t < 0) t += total;
+	} else {
+		if (t >= (double)total) return -1;   // 最終コマで止まっている
+		if (t < 0) t = 0;
+	}
+
+	// t を含むコマの終わりまでの残り（再生時間）を、実時間へ戻す
+	double acc = 0;
+	for (int i = 0; i < n; ++i) {
+		acc += (delays[i] > 0 ? delays[i] : 0);
+		if (t < acc) {
+			if (!loop && i == n - 1) return -1;   // 最終コマに入ったら、もう変わらない
+			const double remain = (acc - t) / speed;
+			const int ms = (int)(remain + 0.999);  // 切り上げ（早すぎて同じコマを描かない）
+			return ms > 0 ? ms : 1;
+		}
+	}
+	return 1;   // 数値誤差の保険
+}
+
 //============================================================
 // AnimationClip
 //   1つのアニメーション定義（例："walk"）。

@@ -1,5 +1,5 @@
 //============================================================
-// StatusPanel — 状態表示（フォーカス等。今後FPSなどを足す）
+// StatusPanel — 状態表示（フォーカス・更新と描画の回数・誰が起こしているか）
 //
 //   既定は非表示。ホットキーで出し入れする。
 //   普段はクリックを一切拾わない（見るだけの表示が操作の邪魔をしない）。
@@ -43,6 +43,14 @@ public:
     void SetInteractive(bool v);
     bool IsInteractive() const { return m_interactive; }
 
+    // 1秒ごとの集計を受け取る（毎秒の回数）。変わった時だけ描き直す。
+    //   loops   … ループが回った回数（入力で起きた分も含む）
+    //   updates … プラグインを1つ以上更新したフレーム数
+    //   draws   … 描画（Present）した回数
+    //   awake   … ループを回し続けている理由のDLL（無ければ空）
+    //   continuousMode … 検証用の常時描画中か
+    void SetStats(int loops, int updates, int draws, const std::string& awake, bool continuousMode);
+
 private:
     void Draw(const DrawContext* dc);
     int  HitTest(const HitTestContext* hc) const;
@@ -58,6 +66,11 @@ private:
 
     int  m_lastFocusId = -1;      // 前回見たフォーカス（変化で再描画するため）
     int  m_lineHeight  = 0;       // 直近に描いた時の行の高さ（枠の高さ合わせに使う）
+
+    // 集計（SetStats で受け取る）
+    int  m_loops = 0, m_updates = 0, m_draws = 0;
+    std::string m_awake;
+    bool m_continuousMode = false;
 
     UiStyle m_style;
 };

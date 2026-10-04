@@ -15,7 +15,7 @@
 // 関数テーブルは「何番目か」で位置が決まるので、並びが変わった古いDLLは
 // 別の関数を呼んで落ちる。合わない版のDLLはホストが読み込まない。
 // 窓口を精査している間は変更が多いため、prealpha のうちは互換を取らない。
-#define MEMESTICKER_ABI_VERSION "v0.2-prealpha"   // v0.2: 文字入力の窓口を追加
+#define MEMESTICKER_ABI_VERSION "v0.3-prealpha"   // v0.3: 更新・描画の申請（ダーティ制御）を追加
 
 // DLLが自分のPlugin.hのverを答える関数。実体は各DLLの.cppがdllexportで定義する。
 // HostApiの並びとは無関係に名前で引くので、varそのものはずれない。
@@ -223,6 +223,24 @@ extern "C" {
         void (*SetClipboardText)(void* host, const char* utf8);
         // キャレットの点滅の半周期(ms)。OSの設定に従う。0=点滅しない設定。
         int  (*GetCaretBlinkMs)(void* host);
+
+        //--- 更新と描画の申請（ダーティ制御への参加。すべて任意）------------
+        // plugin.json の "updatePolicy" で参加の段階を決める。書かなければ段階0
+        // （表示中は毎フレーム更新・描画）で、以下を呼ぶ必要は無い。
+        //   "onEvent" … 起こされた時だけ OnUpdate、呼んだら描き直す
+        //   "manual"  … 起こされた時だけ OnUpdate、描き直すのは RequestRedraw の時だけ
+        // 起こされる時：自分のサーフェスにカーソルが乗った・離れた・動いた・押した、
+        //   自分にキーやホットキーが来た、文字入力が届いた、RequestUpdateAfter の時刻が来た。
+
+        // ms 後に1回 OnUpdate を呼んでほしい（0 = 次のフレーム）。
+        // 申請は1回で消費される。時間で変わるもの（GIFのコマ・点滅・演出）は、
+        // OnUpdate の中で次の時刻を申請し直す。複数回申請したら一番早いものが有効。
+        void (*RequestUpdateAfter)(void* host, int ms);
+        // 描き直してほしい（段階2で見た目が変わった時に呼ぶ。段階0・1では不要）。
+        void (*RequestRedraw)(void* host);
+        // 一時的に毎フレーム回す（1）／やめる（0）。段階1以上のDLLが、
+        // ゲームのプレイ中だけ普通のゲームループとして動きたい時に使う。
+        void (*SetContinuous)(void* host, int on);
     };
 
     //------------------------------------------------------------
@@ -235,10 +253,13 @@ extern "C" {
         void (*OnInit)(void* self, const HostApi* host);
         void (*OnShutdown)(void* self);
 
-        // 毎フレーム1回、描画の前に呼ばれる（サーフェス数に依存しない）。
-        // deltaMs は前フレームからの経過時間。キャラのアニメ進行やAI・タイマー等、
-        // 描画以外のロジック更新はここで行う（OnDrawは描画専念）。
-        // ポーズ中は呼ばれない（keepUpdating を立てたプラグインは呼ばれ続ける）。
+        // 描画の前に呼ばれる。段階0（既定）なら表示中は毎フレーム、段階1以上なら
+        // 起こされた時だけ（HostApi の updatePolicy の説明を参照）。
+        // deltaMs はこのプラグインの前回の OnUpdate からの経過時間。眠っていた後は
+        // 大きな値（数分など）が来うるので、物理やAIを持つものは上限を設けること。
+        // キャラのアニメ進行やAI・タイマー等、描画以外のロジック更新はここで行う。
+        // 退避・非表示の間は呼ばれない（defaults.keepUpdating を立てたものは呼ばれ続ける。
+        // その間も描画はされない）。
         void (*OnUpdate)(void* self, double deltaMs);
 
         void (*OnDraw)(void* self, int surfaceId, const DrawContext* dc);

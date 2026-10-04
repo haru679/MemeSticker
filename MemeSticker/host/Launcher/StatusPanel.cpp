@@ -4,8 +4,8 @@
 
 namespace {
     const int kPad    = 8;
-    const int kWidth  = 300;
-    const int kLines  = 2;    // 見出し＋フォーカス。項目を足したらここを増やす
+    const int kWidth  = 360;
+    const int kLines  = 5;    // 見出し・フォーカス・回数・モード・起こしている物。項目を足したらここを増やす
     const int kLineHd = 24;   // 行の高さの初期値（最初の描画で実測値に置き換わる）
 
     int PanelHeight(int lineHeight) { return kPad * 2 + lineHeight * kLines; }
@@ -44,6 +44,16 @@ int StatusPanel::HitTest(const HitTestContext*) const
     return (m_visible && m_interactive) ? 1 : 0;
 }
 
+void StatusPanel::SetStats(int loops, int updates, int draws, const std::string& awake, bool continuousMode)
+{
+    if (loops == m_loops && updates == m_updates && draws == m_draws
+        && awake == m_awake && continuousMode == m_continuousMode) return;   // 変わらなければ描かない
+    m_loops = loops; m_updates = updates; m_draws = draws;
+    m_awake = awake;
+    m_continuousMode = continuousMode;
+    if (m_visible) m_dirty = true;
+}
+
 bool StatusPanel::Update()
 {
     // フォーカスが変わったら描き直す。隠れている間は描く必要が無いので、
@@ -76,7 +86,7 @@ std::string StatusPanel::FocusText() const
 {
     const int id = m_surfaces->FocusedPluginId();
     if (id == MEMESTICKER_NO_FOCUS)      return "(なし)";
-    if (id == MEMESTICKER_HOST_PLUGINID) return "host";
+    if (id == MEMESTICKER_HOST_PLUGINID) return "Host";
 
     std::string name = m_lookup ? m_lookup(id) : std::string();
     if (name.empty()) name = "(不明)";
@@ -106,4 +116,22 @@ void StatusPanel::Draw(const DrawContext* dc)
     const std::string focus = "Focus: " + FocusText();
     const RECT line2{ 0, y, dc->width, y + lh };
     UiDrawTextClipped(dc, line2, focus.c_str(), kPad);
+    y += lh;
+
+    // 3行目：毎秒の回数。何も触っていない間は 0 になるのが目標（アイドル時CPU 0%）
+    char buf[96];
+    sprintf_s(buf, "Loop: %d/s  Update: %d/s  Draw: %d/s", m_loops, m_updates, m_draws);
+    const RECT line3{ 0, y, dc->width, y + lh };
+    UiDrawTextClipped(dc, line3, buf, kPad);
+    y += lh;
+
+    // 4行目：描画のモード（検証用の常時描画か）
+    const RECT line4{ 0, y, dc->width, y + lh };
+    UiDrawTextClipped(dc, line4, m_continuousMode ? "Mode: 常時描画（検証用）" : "Mode: 最適化", kPad);
+    y += lh;
+
+    // 5行目：ループを回し続けている理由。段階0のDLLが表示中だと、基盤は眠れない
+    const std::string awake = "Awake: " + (m_awake.empty() ? std::string("なし") : m_awake);
+    const RECT line5{ 0, y, dc->width, y + lh };
+    UiDrawTextClipped(dc, line5, awake.c_str(), kPad);
 }

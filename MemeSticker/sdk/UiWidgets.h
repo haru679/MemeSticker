@@ -482,6 +482,16 @@ struct UiTextInput {
 
 	bool Pump(const HostApi* api, int surfaceId, UiTextField* const* fields, int count,
 	          double deltaMs) {
+		const bool changed = PumpImpl(api, surfaceId, fields, count, deltaMs);
+		// ダーティ制御に参加しているDLL（段階2）のために、変わったら描き直しを頼む。
+		// 段階0・1では頼まなくても描かれるので、呼んでも害は無い（作者は意識しなくてよい）
+		if (changed && api && api->RequestRedraw) api->RequestRedraw(api->host);
+		return changed;
+	}
+
+private:
+	bool PumpImpl(const HostApi* api, int surfaceId, UiTextField* const* fields, int count,
+	              double deltaMs) {
 		if (!api || !api->BeginTextInput || !fields) return false;
 		bool changed = false;
 		for (int i = 0; i < count; ++i) fields[i]->Tick(deltaMs);
@@ -536,10 +546,16 @@ struct UiTextInput {
 		const bool on = (m_blinkMs <= 0)
 			|| (((f->ClockMs() - f->LastActivityMs()) / m_blinkMs) % 2 == 0);
 		if (on != f->caretVisible) { f->caretVisible = on; changed = true; }
+
+		// 次に点滅が切り替わる時刻に起こしてもらう（段階1以上のDLLは、これが無いと
+		// 触らない限り起きず、点滅が止まって見える）。作者は意識しなくてよい
+		if (m_blinkMs > 0 && api->RequestUpdateAfter) {
+			const long long e = f->ClockMs() - f->LastActivityMs();
+			api->RequestUpdateAfter(api->host, (int)(m_blinkMs - (e % m_blinkMs)));
+		}
 		return changed;
 	}
 
-private:
 	// Ctrl+C / X / V。扱ったら true（欄の OnTextEvent には回さない）
 	static bool HandleClipboard(const HostApi* api, UiTextField& f, const MsTextEvent& e) {
 		if (e.type != MS_TEXT_KEY || !(e.mods & MS_MOD_CTRL)) return false;

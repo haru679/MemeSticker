@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 #include "Plugin.h"
+#include "FrameScheduler.h"
 #include "Json.h"
 
 class SurfaceManager;
@@ -24,9 +25,29 @@ public:
     // assets は LoadImage 要求の実体が使う（画像ロード／GPU化への橋渡し）。
     void LoadAll(const std::wstring& pluginDir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio);
 
-    // 全プラグインの OnUpdate を呼ぶ（毎フレーム1回、描画の前）。
-    // paused=true の時は keepUpdating を立てたプラグインだけ更新する。
-    void UpdateAll(double deltaMs, bool paused);
+    //--- 更新と描画の判断（設計メモ：ダーティ制御）-------------------------
+    // このフレームで更新すべきプラグインの OnUpdate を呼ぶ。
+    //   overlayPaused   … オーバーレイ全体を隠している（全員が「見えない」扱い）
+    //   forceContinuous … 検証用の常時描画。全員を段階0として扱う
+    // 戻り値：描き直しが要るか、何件更新したか。
+    struct FrameResult { bool redraw = false; int updated = 0; };
+    FrameResult UpdateAll(long long nowMs, bool overlayPaused, bool forceContinuous);
+
+    // 起こす（入力が来た等）。段階1以上のDLLは、起こされた時だけ更新される。
+    // 段階0のDLLは表示中どのみち毎フレーム回るので、起こしても変わらない。
+    void Wake(int pluginId);
+
+    // ループを毎フレーム回す必要があるか（表示中の段階0・一時的に常時のDLLがある）
+    bool NeedsEveryFrame(bool overlayPaused, bool forceContinuous) const;
+    // 描かずに更新だけを一定間隔で回すものがあるか（退避中も動き続けるDLL）
+    bool NeedsPacedUpdate(bool overlayPaused) const;
+    // 一番早い申請時刻（無ければ WakeTimer::kNone）
+    long long NextWakeAt(bool overlayPaused) const;
+    // ループを回し続けている理由のDLL名（状態表示用。無ければ空）
+    std::string AwakeReason(bool overlayPaused, bool forceContinuous) const;
+
+    // 時刻の供給元（ホストがループの頭で更新する値を読む）。RequestUpdateAfter の基準。
+    void SetClockSource(const long long* nowMs) { m_nowMs = nowMs; }
 
     // フォーカス中プラグインへキー入力を配る。pluginId で宛先を決める。
     // （0=無し→何もしない / 基盤ID→呼ぶ側で処理 / DLLのID→そのDLLのOnKey）
@@ -174,10 +195,24 @@ private:
         // defaults（plugin.json の defaults 配下。ランチャーから変更できる範囲）
         bool autoStart    = true;  // 起動時に自動で開始するか
         bool focusOnStart = false; // 起動したらフォーカスを取るか
-        // ポーズ中も更新を続けるか。ポーズの仕組み自体がまだ無いので json からは
-        // 読まない（項目だけ先に置いてある）。
+        // 退避・非表示の間も更新を続けるか（原則A の選択。描画はどちらでも止まる）。
         bool keepUpdating = false;
+
+        // ダーティ制御への参加（plugin.json の updatePolicy。defaults の外＝作者の申告）
+        UpdatePolicy policy = UpdatePolicy::Always;
+        bool      continuous = false;       // SetContinuous(1) 中
+        WakeTimer wake;                     // RequestUpdateAfter の申請
+        bool      woken = false;            // 入力などで起こされた
+        bool      redrawRequested = false;  // RequestRedraw が呼ばれた
+        long long lastUpdateMs = -1;        // 前回の OnUpdate の時刻（-1=次は経過0から始める）
     };
+
+    // このフレームでの状態（判断は FrameScheduler.h の純粋な関数に任せる）
+    PluginFrameState FrameStateOf(const Loaded* ld, bool overlayPaused, long long nowMs) const;
+
+    // このプラグインが持つサーフェスか。サーフェスIDを受け取る窓口の入口で確かめる。
+    // IDは全プラグインと基盤で通しの連番なので、他人の番号も有効に見えてしまうため。
+    static bool OwnsSurface(const Loaded* ld, int surfaceId);
 
     // 窓口の実体（C関数）。host トークンから Loaded を復元する。
     static int  ApiCreateSurface(void* host, int pluginSurfaceId, Placement placement);
@@ -212,6 +247,9 @@ private:
     static int  ApiGetClipboardText(void* host, char* out, int outSize);
     static void ApiSetClipboardText(void* host, const char* utf8);
     static int  ApiGetCaretBlinkMs(void* host);
+    static void ApiRequestUpdateAfter(void* host, int ms);
+    static void ApiRequestRedraw(void* host);
+    static void ApiSetContinuous(void* host, int on);
 
     // plugins\ 以下を再帰的に潜り、見つかった *.dll をすべてロードする
     void LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio);
@@ -274,6 +312,10 @@ private:
 
     // 文字入力の受付（所有はホスト側）。
     TextInput* m_textInput = nullptr;
+
+    // 時刻（ホストがループの頭で更新する）。無ければ0として扱う。
+    const long long* m_nowMs = nullptr;
+    long long NowMs() const { return m_nowMs ? *m_nowMs : 0; }
     void RestoreCursorIfOwnedBy(int pluginId);
     void NotifyChanged() { if (m_onChanged) m_onChanged(); }
 };

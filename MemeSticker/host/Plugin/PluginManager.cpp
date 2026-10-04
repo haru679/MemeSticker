@@ -27,6 +27,15 @@ static std::wstring ResolveAssetPath(const char* utf8Path, const std::wstring& b
     return wpath;
 }
 
+// このプラグインが持つサーフェスか。
+// 変更系（消す・動かす・掴めるかの切替）は、他人の物を触らせないため。
+// 読み取り系（位置・カーソル・最前面か）も揃える。DLLは自分のサーフェスだけを
+// 扱う、という線引きを窓口全体で一貫させる（ローカル座標しか見せないのと同じ考え方）。
+bool PluginManager::OwnsSurface(const Loaded* ld, int surfaceId)
+{
+    return ld && ld->surfaces && ld->surfaces->PluginIdOf(surfaceId) == ld->pluginId;
+}
+
 // host トークン = Loaded* 。CreateSurface 実体はここから Loaded を復元し、
 // 「どのプラグインが呼んだか」を owner として台帳に記録する。
 int PluginManager::ApiCreateSurface(void* host, int pluginSurfaceId, Placement placement)
@@ -40,20 +49,21 @@ int PluginManager::ApiCreateSurface(void* host, int pluginSurfaceId, Placement p
 void PluginManager::ApiDestroySurface(void* host, int surfaceId)
 {
     Loaded* ld = (Loaded*)host;
+    if (!OwnsSurface(ld, surfaceId)) return;   // 他人の物（基盤のランチャー等）は消せない
     ld->surfaces->Destroy(surfaceId);
 }
 
 void PluginManager::ApiMoveSurface(void* host, int surfaceId, Placement placement)
 {
     Loaded* ld = (Loaded*)host;
-    if (!ld || !ld->surfaces) return;
+    if (!OwnsSurface(ld, surfaceId)) return;
     ld->surfaces->SetPlacement(surfaceId, placement);
 }
 
 int PluginManager::ApiGetSurfaceRect(void* host, int surfaceId, Placement* out)
 {
     Loaded* ld = (Loaded*)host;
-    if (!ld || !ld->surfaces || !out) return 0;
+    if (!out || !OwnsSurface(ld, surfaceId)) return 0;
     return ld->surfaces->GetPlacement(surfaceId, *out) ? 1 : 0;
 }
 
@@ -61,7 +71,7 @@ int PluginManager::ApiGetSurfaceRect(void* host, int surfaceId, Placement* out)
 int PluginManager::ApiGetCursorLocal(void* host, int surfaceId, int* lx, int* ly)
 {
     Loaded* ld = (Loaded*)host;
-    if (!ld || !ld->surfaces || !ld->cursorX || !ld->cursorY) return 0;
+    if (!OwnsSurface(ld, surfaceId) || !ld->cursorX || !ld->cursorY) return 0;
 
     Placement pl{};
     if (!ld->surfaces->GetPlacement(surfaceId, pl)) return 0;
@@ -86,7 +96,7 @@ int PluginManager::ApiGetWheel(void* host)
 int PluginManager::ApiIsTopmostAt(void* host, int surfaceId)
 {
     Loaded* ld = (Loaded*)host;
-    if (!ld || !ld->surfaces || !ld->cursorX || !ld->cursorY) return 0;
+    if (!OwnsSurface(ld, surfaceId) || !ld->cursorX || !ld->cursorY) return 0;
     return (ld->surfaces->TopmostIdAt(*ld->cursorX, *ld->cursorY) == surfaceId) ? 1 : 0;
 }
 
@@ -239,11 +249,11 @@ void PluginManager::ApiBeginTextInput(void* host, int surfaceId, int caretX, int
                                       int caretH, int allowIme)
 {
     Loaded* ld = (Loaded*)host;
-    if (!ld || !ld->manager || !ld->manager->m_textInput || !ld->surfaces) return;
+    if (!ld || !ld->manager || !ld->manager->m_textInput) return;
 
     // 他人のサーフェスでは始めない。キー入力の宛先が自分でない時も始めない
     // （裏で動いているDLLが、ユーザーの打鍵を横取りしないように）。
-    if (ld->surfaces->PluginIdOf(surfaceId) != ld->pluginId) return;
+    if (!OwnsSurface(ld, surfaceId)) return;
     if (ld->surfaces->FocusedPluginId() != ld->pluginId) return;
 
     ld->manager->m_textInput->Begin(ld->pluginId, surfaceId, caretX, caretY, caretH, allowIme != 0);
@@ -295,6 +305,31 @@ int PluginManager::ApiGetCaretBlinkMs(void*)
     return TextInput::CaretBlinkMs();
 }
 
+//------------------------------------------------------------
+// 更新と描画の申請（ダーティ制御への参加。すべて任意）
+//------------------------------------------------------------
+void PluginManager::ApiRequestUpdateAfter(void* host, int ms)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager) return;
+    ld->wake.RequestAfter(ld->manager->NowMs(), ms);
+}
+
+void PluginManager::ApiRequestRedraw(void* host)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld) return;
+    ld->redrawRequested = true;
+}
+
+void PluginManager::ApiSetContinuous(void* host, int on)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld) return;
+    ld->continuous = (on != 0);
+    ld->woken = true;   // 切り替えたフレームで反映する
+}
+
 // 自分のサーフェスだけを前に出せる。持ち主の照合は台帳がやる。
 void PluginManager::ApiBringToFront(void* host, int surfaceId)
 {
@@ -306,7 +341,7 @@ void PluginManager::ApiBringToFront(void* host, int surfaceId)
 void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
 {
     Loaded* ld = (Loaded*)host;
-    if (!ld || !ld->surfaces) return;
+    if (!OwnsSurface(ld, surfaceId)) return;
     ld->surfaces->SetDraggable(surfaceId, draggable != 0);
 }
 
@@ -477,6 +512,11 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     // 起動と同時に操作させたいDLL（ホットキーで呼ぶ単発ものなど）は立てる。
     // 立てないと、最初の1クリックがフォーカスを取るだけで消費される。
     ld->focusOnStart = meta.GetBool("defaults.focusOnStart", false);
+    // 退避・非表示の間も更新を続けるか（3DSを閉じた時に止まるか動き続けるか）
+    ld->keepUpdating = meta.GetBool("defaults.keepUpdating", false);
+    // ダーティ制御への参加の段階。作者の申告なので defaults の外に書く
+    // （ユーザーが変えると、描き直しを申請しないDLLが描かれなくなるため）。
+    ld->policy = ParseUpdatePolicy(meta.GetString("updatePolicy"));
     if (ld->name.empty()) {
         size_t slash = path.find_last_of(L"\\/");
         std::wstring file = (slash != std::wstring::npos) ? path.substr(slash + 1) : path;
@@ -543,6 +583,9 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.GetClipboardText = &PluginManager::ApiGetClipboardText;
     ld->api.SetClipboardText = &PluginManager::ApiSetClipboardText;
     ld->api.GetCaretBlinkMs = &PluginManager::ApiGetCaretBlinkMs;
+    ld->api.RequestUpdateAfter = &PluginManager::ApiRequestUpdateAfter;
+    ld->api.RequestRedraw = &PluginManager::ApiRequestRedraw;
+    ld->api.SetContinuous = &PluginManager::ApiSetContinuous;
 
     // ホットキーを申告しているプラグインだけ hotkey.json を読む。
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない
@@ -608,15 +651,108 @@ void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfa
     LoadFolderRecursive(pluginDir, surfaces, assets, audio);
 }
 
-void PluginManager::UpdateAll(double deltaMs, bool paused)
+PluginFrameState PluginManager::FrameStateOf(const Loaded* ld, bool overlayPaused, long long nowMs) const
 {
+    PluginFrameState st;
+    st.policy = ld->policy;
+    st.visible = ld->visible && !overlayPaused;
+    st.keepUpdating = ld->keepUpdating;
+    st.continuous = ld->continuous;
+    st.woken = ld->woken;
+    st.timerDue = ld->wake.Due(nowMs);
+    st.redrawRequested = ld->redrawRequested;
+    return st;
+}
+
+PluginManager::FrameResult PluginManager::UpdateAll(long long nowMs, bool overlayPaused, bool forceContinuous)
+{
+    FrameResult r;
     for (Loaded* ld : m_plugins) {
         if (!ld->running) continue;        // 停止中は動かさない
-        if (!ld->plugin.OnUpdate) continue;
-        // ポーズ中は keepUpdating を立てたプラグインだけ更新（内部計算の停止）
-        if (paused && !ld->keepUpdating) continue;
-        ld->plugin.OnUpdate(ld->plugin.self, deltaMs);
+
+        const PluginFrameState st = FrameStateOf(ld, overlayPaused, nowMs);
+        const PluginFrameDecision d = DecidePluginFrame(st, forceContinuous);
+
+        // 申請はこのフレームで消費する。OnUpdate の中で申請し直せるよう、呼ぶ前に消す。
+        // 時刻の申請は、実際に更新した時だけ消す（見えない間の申請は、戻った時に効く）
+        ld->woken = false;
+        ld->redrawRequested = false;
+        if (d.update && st.timerDue) ld->wake.Clear();
+
+        if (d.update) {
+            // 経過はこのプラグインの前回の更新からの差分。
+            // 止まっていた後（退避から戻った・起動直後）は0から始める
+            //（止まっている間の時間を、戻った瞬間にまとめて進めない）。
+            const double deltaMs = (ld->lastUpdateMs < 0) ? 0.0 : (double)(nowMs - ld->lastUpdateMs);
+            ld->lastUpdateMs = nowMs;
+            if (ld->plugin.OnUpdate) ld->plugin.OnUpdate(ld->plugin.self, deltaMs);
+            ++r.updated;
+        }
+        else if (!st.visible) {
+            ld->lastUpdateMs = -1;         // 止まっている。戻った時は0から
+        }
+
+        // OnUpdate の中で RequestRedraw された分も拾う
+        if (d.redraw || (st.visible && ld->redrawRequested)) r.redraw = true;
+        ld->redrawRequested = false;
     }
+    return r;
+}
+
+void PluginManager::Wake(int pluginId)
+{
+    for (Loaded* ld : m_plugins)
+        if (ld->pluginId == pluginId) { ld->woken = true; return; }
+}
+
+bool PluginManager::NeedsEveryFrame(bool overlayPaused, bool forceContinuous) const
+{
+    for (const Loaded* ld : m_plugins) {
+        if (!ld->running) continue;
+        if (::NeedsEveryFrame(FrameStateOf(ld, overlayPaused, NowMs()), forceContinuous)) return true;
+    }
+    return false;
+}
+
+bool PluginManager::NeedsPacedUpdate(bool overlayPaused) const
+{
+    for (const Loaded* ld : m_plugins) {
+        if (!ld->running) continue;
+        if (::NeedsPacedUpdate(FrameStateOf(ld, overlayPaused, NowMs()))) return true;
+    }
+    return false;
+}
+
+long long PluginManager::NextWakeAt(bool overlayPaused) const
+{
+    long long at = WakeTimer::kNone;
+    for (const Loaded* ld : m_plugins) {
+        if (!ld->running || !ld->wake.IsSet()) continue;
+        // 見えない間の申請は、動き続けるDLLのものだけ数える
+        if ((!ld->visible || overlayPaused) && !ld->keepUpdating) continue;
+        if (at == WakeTimer::kNone || ld->wake.at < at) at = ld->wake.at;
+    }
+    // 起こされている・描き直しを頼まれているものがあれば、すぐ回す
+    for (const Loaded* ld : m_plugins)
+        if (ld->running && (ld->woken || ld->redrawRequested)) return NowMs();
+    return at;
+}
+
+std::string PluginManager::AwakeReason(bool overlayPaused, bool forceContinuous) const
+{
+    if (forceContinuous) return "常時描画モード";
+    std::string names;
+    for (const Loaded* ld : m_plugins) {
+        if (!ld->running) continue;
+        const PluginFrameState st = FrameStateOf(ld, overlayPaused, NowMs());
+        const char* why = nullptr;
+        if (::NeedsEveryFrame(st, false)) why = ld->continuous ? "常時中" : "毎フレーム";
+        else if (::NeedsPacedUpdate(st)) why = "退避中も更新";
+        if (!why) continue;
+        if (!names.empty()) names += ", ";
+        names += ld->displayName + " (" + why + ")";
+    }
+    return names;
 }
 
 // pluginId のDLLにキーを配る。基盤ID/無しは呼ぶ側で処理済みの前提（ここはDLLのみ）。
@@ -625,6 +761,7 @@ void PluginManager::DispatchKey(int pluginId, int vk, bool down)
     for (Loaded* ld : m_plugins) {
         if (ld->pluginId == pluginId) {
             if (ld->plugin.OnKey) ld->plugin.OnKey(ld->plugin.self, vk, down ? 1 : 0);
+            ld->woken = true;   // 受け取った入力を OnUpdate で処理できるように起こす
             return;
         }
     }
@@ -660,6 +797,12 @@ bool PluginManager::StartPlugin(int pluginId)
         if (ld->plugin.OnInit) ld->plugin.OnInit(ld->plugin.self, &ld->api);
         ld->running = true;
         ld->visible = true;   // 起動したら見える状態から始める
+        // 更新の状態を初めからにする。最初のフレームで必ず更新・描画する
+        ld->continuous = false;
+        ld->wake.Clear();
+        ld->woken = true;
+        ld->redrawRequested = true;
+        ld->lastUpdateMs = -1;
         // 申告があればフォーカスも渡す。OnInit でサーフェスを作った後に呼ぶ。
         if (ld->focusOnStart && ld->surfaces) ld->surfaces->SetFocus(ld->pluginId);
         NotifyChanged();
@@ -676,7 +819,8 @@ bool PluginManager::IsRunning(int pluginId) const
 }
 
 // 表示／非表示。停止と違って OnShutdown は呼ばず、サーフェスも残す。
-// 動き続けたまま画面から消えるだけなので、戻した時は続きから見える。
+// 見えない間は描かない。更新は keepUpdating のDLLだけ続く（3DSを閉じた時と同じ。
+// 止まるものは、戻した時に止めた所から続く）。
 bool PluginManager::HidePlugin(int pluginId)
 {
     for (Loaded* ld : m_plugins) {
@@ -701,6 +845,7 @@ bool PluginManager::ShowPlugin(int pluginId)
         if (ld->visible) return false;
         if (ld->surfaces) ld->surfaces->SetVisibleByOwner(ld, true);
         ld->visible = true;
+        ld->woken = true;          // 戻ったフレームで更新・描画する
         ForgetStashed(pluginId);   // 別経路で戻したので退避の記録は捨てる
         return true;
     }
@@ -747,6 +892,7 @@ bool PluginManager::RestoreLastStashed()
                 ld->surfaces->SetFocus(id);    // また触る前提なのでフォーカスも返す
             }
             ld->visible = true;
+            ld->woken = true;                  // 戻ったフレームで更新・描画する
             return true;
         }
     }
@@ -764,6 +910,7 @@ int PluginManager::RestoreAllStashed()
             if (!ld->running || ld->visible) break;   // 停止済み・既に表示は対象外
             if (ld->surfaces) ld->surfaces->SetVisibleByOwner(ld, true);
             ld->visible = true;
+            ld->woken = true;
             ++restored;
             break;
         }
@@ -847,6 +994,7 @@ void PluginManager::DispatchHotkey(int pluginId, const char* id, bool deliverOnS
         }
 
         if (ld->plugin.OnHotkey) ld->plugin.OnHotkey(ld->plugin.self, id);
+        ld->woken = true;
         return;
     }
 }

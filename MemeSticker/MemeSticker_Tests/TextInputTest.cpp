@@ -179,6 +179,8 @@ namespace {
 		int  allowIme = -1;
 		std::vector<MsTextEvent> events;
 		std::string clipboard;
+		int wakeMs = -1;
+		int redraws = 0;
 	};
 	FakeHost g_fake;
 
@@ -200,6 +202,8 @@ namespace {
 	}
 	void FakeSetClip(void*, const char* s) { g_fake.clipboard = s; }
 	int  FakeBlink(void*) { return 500; }
+	void FakeWake(void*, int ms) { g_fake.wakeMs = ms; }
+	void FakeRedraw(void*) { ++g_fake.redraws; }
 
 	HostApi MakeFakeApi() {
 		g_fake = FakeHost();
@@ -211,6 +215,8 @@ namespace {
 		api.GetClipboardText = FakeGetClip;
 		api.SetClipboardText = FakeSetClip;
 		api.GetCaretBlinkMs = FakeBlink;
+		api.RequestUpdateAfter = FakeWake;
+		api.RequestRedraw = FakeRedraw;
 		return api;
 	}
 }
@@ -428,4 +434,22 @@ TEST(UiTextFieldTest, ControlCharsAreDroppedAndNewlinesBecomeSpace)
 	f.Focus();
 	f.InsertText("a\tb\x01" "c\n\nd");   // \x01 の直後で区切る（c が16進として食われないように）
 	EXPECT_EQ(f.text, std::string("a bc d"));          // 連続した改行は空白1つ
+}
+
+TEST(UiTextInputTest, RequestsWakeForBlinkAndRedrawOnChange)
+{
+	HostApi api = MakeFakeApi();                            // 点滅の半周期 500ms
+	UiTextField a;
+	UiTextField* fields[] = { &a };
+	UiTextInput ti;
+
+	a.Focus();
+	ti.Pump(&api, 1, fields, 1, 100.0);
+	EXPECT_EQ(g_fake.wakeMs, 400);                          // 次に消える時刻に起こしてもらう
+
+	const int before = g_fake.redraws;
+	g_fake.events = { Ch("x") };
+	ti.Pump(&api, 1, fields, 1, 10.0);
+	EXPECT_GT(g_fake.redraws, before);                      // 変わったら描き直しを頼む（段階2向け）
+	EXPECT_EQ(g_fake.wakeMs, 500);                          // 打った直後から数え直す
 }

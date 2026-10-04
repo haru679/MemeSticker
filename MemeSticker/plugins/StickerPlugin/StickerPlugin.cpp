@@ -571,10 +571,28 @@ static void Sticker_OnUpdate(void* self, double deltaMs) {
 	StickerState* st = (StickerState*)self;
 
 	// 貼ってあるものの再生位置を進める。コマ番号の計算は描く時に行う。
+	// このDLLはダーティ制御に参加している（plugin.json の updatePolicy = onEvent）ので、
+	// 触られない限り起こされない。GIFは次にコマが変わる時刻に起こしてもらう
+	// （静止画しか貼っていなければ申請せず、眠ったままになる）。
+	int wakeMs = -1;
 	for (Placed& p : st->placed) {
 		if (p.stickerIndex < 0) continue;
-		if (st->stickers[p.stickerIndex].frameCount > 1) p.elapsedMs += deltaMs;
+		const Sticker& s = st->stickers[p.stickerIndex];
+		if (s.frameCount <= 1) continue;
+
+		p.elapsedMs += deltaMs;
+		// ループなので1周分を引いて小さく保つ（浮動小数点で時間を積み続けると、
+		// 数日の常駐で精度が落ちてコマ送りが崩れる）
+		long long total = 0;
+		for (int d : s.delays) total += (d > 0 ? d : 0);
+		if (total > 0 && p.elapsedMs >= (double)total)
+			p.elapsedMs -= (double)total * (double)(long long)(p.elapsedMs / (double)total);
+
+		const int ms = MsUntilNextFrame(p.elapsedMs, s.delays, 1.0, true);
+		if (ms >= 0 && (wakeMs < 0 || ms < wakeMs)) wakeMs = ms;
 	}
+	if (wakeMs >= 0 && st->host->RequestUpdateAfter)
+		st->host->RequestUpdateAfter(st->host->host, wakeMs);
 	if (!st->panelVisible) { st->input.Update(deltaMs); return; }
 
 	int mx = 0, my = 0;

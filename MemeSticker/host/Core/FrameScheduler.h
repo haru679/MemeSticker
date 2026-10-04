@@ -1,0 +1,137 @@
+//============================================================
+// FrameScheduler — いつループを回し、誰を更新し、いつ描くかの判断
+//
+//   基盤の原則（設計メモ：ダーティ制御）
+//     A. 見えないものは止める       … 全員参加。退避中は止まるか動き続けるかだけ選ぶ
+//     B. いらない時は回さない       … 任意参加（updatePolicy が onEvent / manual）
+//     C. 変わらない時は描かない     … 任意参加（updatePolicy が manual）
+//
+//   ここは判断だけを持つ純粋な計算。時刻は呼ぶ側が渡す（テストで注入できる）。
+//   時刻はすべて 64bit の整数ms。経過は差分で扱い、浮動小数点で累積しない。
+//============================================================
+#pragma once
+#include <string>
+#include <cstdint>
+
+// プラグインがダーティにどこまで参加するか（plugin.json の updatePolicy）
+enum class UpdatePolicy {
+	Always,    // 段階0（既定）：表示中は毎フレーム更新・毎フレーム描画
+	OnEvent,   // 段階1：起こされた時だけ更新、更新したら描画
+	Manual,    // 段階2：起こされた時だけ更新、描画は RequestRedraw の時だけ
+};
+
+// plugin.json の文字列 → 段階。知らない値・空は既定（段階0）に倒す。
+// 書き間違いで「描かれない」側に倒れると表示が壊れるので、安全な方に倒す。
+inline UpdatePolicy ParseUpdatePolicy(const std::string& s)
+{
+	if (s == "onEvent") return UpdatePolicy::OnEvent;
+	if (s == "manual")  return UpdatePolicy::Manual;
+	return UpdatePolicy::Always;
+}
+
+inline const char* UpdatePolicyName(UpdatePolicy p)
+{
+	switch (p) {
+	case UpdatePolicy::OnEvent: return "onEvent";
+	case UpdatePolicy::Manual:  return "manual";
+	default:                    return "always";
+	}
+}
+
+//------------------------------------------------------------
+// 起こしてほしい時刻（1件）。申請は1回で消費される。
+// 複数回申請されたら一番早いものが有効。
+//------------------------------------------------------------
+struct WakeTimer
+{
+	static const long long kNone = -1;
+	long long at = kNone;
+
+	void RequestAfter(long long nowMs, int ms) {
+		const long long t = nowMs + (ms > 0 ? ms : 0);
+		if (at == kNone || t < at) at = t;
+	}
+	bool IsSet() const { return at != kNone; }
+	bool Due(long long nowMs) const { return at != kNone && nowMs >= at; }
+	void Clear() { at = kNone; }
+};
+
+//------------------------------------------------------------
+// プラグイン1つの、このフレームでの扱い
+//------------------------------------------------------------
+struct PluginFrameState
+{
+	UpdatePolicy policy = UpdatePolicy::Always;
+	bool visible = true;           // 表示中か（オーバーレイ・プラグイン単位の両方が見えている）
+	bool keepUpdating = false;     // 退避中も更新を続けるか（A の選択）
+	bool continuous = false;       // SetContinuous(1) 中か（段階1以上で一時的に毎フレーム）
+	bool woken = false;            // 入力などで起こされたか
+	bool timerDue = false;         // 申請した時刻が来たか
+	bool redrawRequested = false;  // RequestRedraw が呼ばれたか
+};
+
+struct PluginFrameDecision
+{
+	bool update = false;   // OnUpdate を呼ぶか
+	bool redraw = false;   // 画面を描き直すか
+};
+
+// forceContinuous：検証用の常時描画モード。全員を段階0として扱う。
+inline PluginFrameDecision DecidePluginFrame(const PluginFrameState& s, bool forceContinuous)
+{
+	PluginFrameDecision d;
+
+	// A. 見えない間は描かない。更新は keepUpdating の時だけ
+	if (!s.visible) {
+		d.update = s.keepUpdating;
+		return d;
+	}
+
+	const bool everyFrame = forceContinuous || s.continuous || s.policy == UpdatePolicy::Always;
+	if (everyFrame) {
+		d.update = true;
+		d.redraw = true;
+		return d;
+	}
+
+	// B. 起こされた時だけ回す
+	d.update = s.woken || s.timerDue;
+
+	// C. 段階1は回したら描く。段階2は頼まれた時だけ描く
+	if (s.policy == UpdatePolicy::OnEvent) d.redraw = d.update || s.redrawRequested;
+	else                                   d.redraw = s.redrawRequested;
+	return d;
+}
+
+// このプラグインのためにループを毎フレーム回す必要があるか（表示中で、段階0か一時的に常時）
+inline bool NeedsEveryFrame(const PluginFrameState& s, bool forceContinuous)
+{
+	return s.visible && (forceContinuous || s.continuous || s.policy == UpdatePolicy::Always);
+}
+
+// 描画せずに更新だけを一定間隔で回す必要があるか（退避中も動き続けるもの）
+inline bool NeedsPacedUpdate(const PluginFrameState& s)
+{
+	return !s.visible && s.keepUpdating;
+}
+
+//------------------------------------------------------------
+// ループの待ち時間を決める。
+//   runNow     … すぐ回す理由がある（毎フレーム要る・入力で起こされた・描き直しが溜まっている）
+//   paced      … 描かずに更新だけを一定間隔で回すものがある
+//   nextWakeAt … 一番早い申請時刻（無ければ WakeTimer::kNone）
+// 戻り値：待つms。-1 = 何か起きるまで眠る（INFINITE）。
+//------------------------------------------------------------
+inline long long ComputeWaitMs(long long nowMs, bool runNow, bool paced, long long nextWakeAt,
+                               int pacedIntervalMs = 16)
+{
+	if (runNow) return 0;
+	long long wait = -1;
+	if (paced) wait = pacedIntervalMs;
+	if (nextWakeAt != WakeTimer::kNone) {
+		long long t = nextWakeAt - nowMs;
+		if (t < 0) t = 0;
+		if (wait < 0 || t < wait) wait = t;
+	}
+	return wait;
+}

@@ -58,7 +58,10 @@ namespace {
 	});
 	AudioManager   g_audio;                  // 音の管理・再生（ホストもDLLも使う）
 	FontManager    g_font;                   // 文字描画（DirectWrite、ホストもDLLも使う）
-	bool           g_needsRedraw = true;    // ダーティフラグ（変化があった時だけ描画）
+	bool           g_needsRedraw = true;    // 描き直しが要る（変化があった時だけ描画）
+	bool           g_wakeFrame = false;     // フレームを1回回す（入力で基盤のUIを更新する等）。描くとは限らない
+	bool           g_forceContinuous = false;   // 検証用：常時描画（全員を段階0として扱う）
+	long long      g_nowMs = 0;             // このフレームの時刻(ms)。NowMs() でループの頭に更新
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 	bool           g_cursorVisible = true;    // カーソルの表示状態
 	// モーダルなダイアログを出している間は true。
@@ -67,6 +70,9 @@ namespace {
 
 	// メインループを毎ループカウント。監視はこれが止まっているかだけを見る。
 	std::atomic<unsigned> g_heartbeat{ 0 };
+	// 何も起きていないので眠っている間は true。眠っている間は心拍が進まないのが正常なので、
+	// 監視はこの間を数えない（数えると、放置しているだけで「応答なし」と誤爆する）。
+	std::atomic<bool>     g_idleWaiting{ false };
 	// 監視を終わらせる合図（正常終了時に立てる）。
 	std::atomic<bool>     g_watchdogQuit{ false };
 
@@ -89,6 +95,27 @@ namespace {
 } // namespace
 
 //------------------------------------------------------------
+// 時刻(ms)。時刻の取得はここ1か所に集約する（64bit・差分で扱う）。
+//------------------------------------------------------------
+long long NowMs()
+{
+	static LARGE_INTEGER freq = {};
+	if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+	LARGE_INTEGER c;
+	QueryPerformanceCounter(&c);
+	return (long long)(c.QuadPart / (freq.QuadPart / 1000));
+}
+
+// 持ち主を起こす。基盤なら基盤のUIを更新するためにフレームを回し、
+// DLLなら（段階1以上でも）そのDLLの OnUpdate を呼ばせる。
+void WakeOwner(int owner)
+{
+	if (owner == MEMESTICKER_HOST_PLUGINID) g_wakeFrame = true;
+	else if (owner >= MEMESTICKER_FIRST_DLL_ID) g_pluginManager.Wake(owner);
+}
+
+
+//------------------------------------------------------------
 // 低レベルマウスフック（クリック透過の心臓部）
 //   システム全体のマウス入力が目的地に届く前にここを通る。
 //   カーソル座標を台帳(SurfaceManager)に問い合わせ、
@@ -98,6 +125,8 @@ namespace {
 //------------------------------------------------------------
 LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 {
+	static int s_hoverOwner = MEMESTICKER_NO_FOCUS;   // 前回カーソルの下にいた持ち主
+	static int s_buttonsDown = 0;                     // 押されているマウスボタンの数
 	if (nCode == HC_ACTION) {
 		MSLLHOOKSTRUCT* ms = (MSLLHOOKSTRUCT*)lParam;   // カーソル座標(スクリーン)
 		int x = ms->pt.x;
@@ -107,7 +136,7 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		// （普通のウィンドウの「触ったらアクティブ」と同じ。透過ゲームでもフォーカスは取る）
 		if (wParam == WM_LBUTTONDOWN) {
 			g_surfaces.UpdateFocus(x, y);
-			g_needsRedraw = true;   // フォーカス変化を表示側（状態表示等）に反映
+			g_wakeFrame = true;     // フォーカス変化を表示側（状態表示等）が拾えるように回す
 		}
 
 		// カーソル位置を控える（UIのホバー判定などで使う。描画側から読む）
@@ -117,7 +146,7 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		// ホイールは貯めておき、UI側がフレームごとに読む（1回転=WHEEL_DELTA）
 		if (wParam == WM_MOUSEWHEEL) {
 			g_wheelNotches += GET_WHEEL_DELTA_WPARAM(ms->mouseData) / WHEEL_DELTA;
-			g_needsRedraw = true;
+			g_wakeFrame = true;
 		}
 
 		// マウスボタンもキーと同じ InputState に流す。仮想キーコードに
@@ -139,13 +168,32 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 				g_hostInput.OnKey(vk, down);          // ホスト（ランチャーUI）
 				int fid = g_surfaces.FocusedPluginId();
 				if (fid != MEMESTICKER_NO_FOCUS && fid != MEMESTICKER_HOST_PLUGINID)
-					g_pluginManager.DispatchKey(fid, vk, down);   // フォーカス中DLLへ
-				g_needsRedraw = true;
+					g_pluginManager.DispatchKey(fid, vk, down);   // フォーカス中DLLへ（起こすのも込み）
+				g_wakeFrame = true;
+				if (down) ++s_buttonsDown;
+				else if (s_buttonsDown > 0) --s_buttonsDown;
 			}
 		}
 
-		// 台帳に「この座標は図形の上か？」を問い合わせる（軽い矩形判定のみ）
-		bool onSurface = g_surfaces.HitTest(x, y) || g_surfaces.IsDragging();
+		// 台帳に「この座標は誰の図形の上か？」を問い合わせる（判定だけ。描画はしない）
+		const int owner = g_surfaces.TopmostPluginIdAt(x, y);
+		bool onSurface = (owner != MEMESTICKER_NO_FOCUS) || g_surfaces.IsDragging();
+
+		// 判定と描画を分ける：誰かを起こす必要がある時だけフレームを回す。
+		// 何も無い所でマウスを動かしても、ここで終わって描画は走らない。
+		//   ・乗った／離れた … 両方を起こす（ホバー表示の出入り）
+		//   ・上で動いた     … その持ち主を起こす（ホバー位置の変化）
+		//   ・押している間   … フォーカス中を起こす（ドラッグでの選択等。外へ出ても追う）
+		if (owner != s_hoverOwner) {
+			WakeOwner(s_hoverOwner);
+			WakeOwner(owner);
+			s_hoverOwner = owner;
+		}
+		else if (wParam == WM_MOUSEMOVE) {
+			WakeOwner(owner);
+		}
+		if (wParam == WM_MOUSEMOVE && s_buttonsDown > 0) WakeOwner(g_surfaces.FocusedPluginId());
+		if (wParam == WM_MOUSEWHEEL) WakeOwner(owner);
 
 		// 現在のスタイルを読み、必要な時だけ切り替える（毎回SetWindowLongしない）
 		LONG_PTR ex = GetWindowLongPtrW(g_hWnd, GWL_EXSTYLE);
@@ -383,6 +431,12 @@ void RunHotkey(const std::string& id)
 		g_statusPanel.SetVisible(!g_statusPanel.IsVisible());
 		g_needsRedraw = true;
 	}
+	else if (id == "render_continuous") {
+		// 検証用：常時描画。最適化のせいで描かれない不具合かを切り分ける
+		// （切り替えて直るなら、描き直しの申請漏れ）。設定UIができたらそちらへ移す
+		g_forceContinuous = !g_forceContinuous;
+		g_needsRedraw = true;
+	}
 	else if (id == "status_drag") {
 		g_statusPanel.SetInteractive(!g_statusPanel.IsInteractive());
 		g_needsRedraw = true;
@@ -428,10 +482,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	//   IMEの確定文字列も、OSが WM_CHAR にして送ってくる。
 	//--------------------------------------------------------
 	case WM_CHAR:
-		if (g_textInput.OnChar(wParam)) { g_needsRedraw = true; return 0; }
+		if (g_textInput.OnChar(wParam)) { WakeOwner(g_textInput.Owner()); return 0; }
 		break;
 	case WM_KEYDOWN:
-		if (g_textInput.OnKeyDown(wParam)) { g_needsRedraw = true; return 0; }
+		if (g_textInput.OnKeyDown(wParam)) { WakeOwner(g_textInput.Owner()); return 0; }
 		break;
 	case WM_ACTIVATE:
 		// 前面でなくなった（別アプリへ移った）ら、文字入力は取り消し
@@ -676,6 +730,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			// ダイアログを出している間はメインループが止まるのが正常。
 			// ここを数えると必ず誤爆する。
 			if (g_modalOpen) { stalled = 0; continue; }
+			// 何も起きていなくて眠っているのも正常（心拍は進まない）
+			if (g_idleWaiting.load()) { stalled = 0; continue; }
 
 			if (++stalled < kWatchdogTimeoutSec || asked) continue;
 			asked = true;
@@ -702,10 +758,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	//   何も起きていない間は MsgWaitForMultipleObjectsEx で完全に眠る。
 	//   （プロトタイプのPeekMessageスピンループを廃止 → アイドル時CPUほぼ0%）
 	//--------------------------------------------------------
-	// アニメ再生用の時刻計測（時刻取得は1箇所に集約）
-	LARGE_INTEGER perfFreq, prevCounter;
-	QueryPerformanceFrequency(&perfFreq);
-	QueryPerformanceCounter(&prevCounter);
+	// 時刻はループの頭で1回取る。DLLの RequestUpdateAfter もこの値を基準にする
+	g_nowMs = NowMs();
+	g_pluginManager.SetClockSource(&g_nowMs);
+	long long prevMs = g_nowMs;
+
+	// 状態表示の数値（1秒ごとに集計）
+	long long statStart = g_nowMs;
+	int statLoops = 0, statUpdates = 0, statDraws = 0;
 
 	bool running = true;
 	while (running)
@@ -713,13 +773,32 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 生きている印。番人はこれが進んでいるかだけを見る。
 		g_heartbeat.fetch_add(1);
 
-		// 【応急処置】アニメがある間は待たずに毎フレーム回す。
-		// 本来のダーティ制御（隠れたら休止等）は AssetManager 整理後に見直す。
-		// 今はアニメ中の再描画がマウスイベント依存でカクつく問題を潰すのが目的。
-		bool hasAnimation = g_surfaces.HasAnimation() || g_pluginManager.HasPlugins();
-		const DWORD waitTime = (g_needsRedraw || hasAnimation) ? 0 : INFINITE;
-		MsgWaitForMultipleObjectsEx(0, nullptr, waitTime, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+		//----------------------------------------------------
+		// どれだけ眠るか（設計メモ：ダーティ制御）
+		//   すぐ回す … 描き直しが溜まっている・入力で起こされた・毎フレーム要るDLLがいる
+		//   時刻まで … DLLの申請（GIFのコマ・点滅等）、状態表示の集計
+		//   一定間隔 … 退避中も動き続けるDLL（描かないので垂直同期で抑えられない）
+		//   それ以外 … 入力かメッセージが来るまで眠る
+		//----------------------------------------------------
+		g_nowMs = NowMs();
+		const bool paused = g_surfaces.IsPaused();
+		const bool runNow = g_needsRedraw || g_wakeFrame
+			|| g_surfaces.HasAnimation()   // 基盤の画像アニメ（今は使っていない。あれば毎フレーム）
+			|| g_pluginManager.NeedsEveryFrame(paused, g_forceContinuous);
+		long long nextAt = g_pluginManager.NextWakeAt(paused);
+		if (g_statusPanel.IsVisible()) {
+			const long long statusAt = statStart + 1000;
+			if (nextAt == WakeTimer::kNone || statusAt < nextAt) nextAt = statusAt;
+		}
+		const long long wait = ComputeWaitMs(g_nowMs, runNow,
+			g_pluginManager.NeedsPacedUpdate(paused), nextAt);
 
+		g_idleWaiting.store(wait != 0);
+		MsgWaitForMultipleObjectsEx(0, nullptr, wait < 0 ? INFINITE : (DWORD)wait,
+			QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+		g_idleWaiting.store(false);
+
+		// メッセージを捌く。フックもここで呼ばれ、起こす相手が決まる
 		MSG msg;
 		while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
 			if (msg.message == WM_QUIT) { running = false; break; }
@@ -728,23 +807,25 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 		if (!running) break;
 
-		// 前フレームからの経過時間(ms)を計算（時刻取得はここ1箇所に集約）
-		LARGE_INTEGER now;
-		QueryPerformanceCounter(&now);
-		double deltaMs = (double)(now.QuadPart - prevCounter.QuadPart) * 1000.0 / (double)perfFreq.QuadPart;
-		prevCounter = now;
+		// 前フレームからの経過（基盤の分）。DLLには各自の前回からの経過を渡す
+		g_nowMs = NowMs();
+		const double deltaMs = (double)(g_nowMs - prevMs);
+		prevMs = g_nowMs;
+		g_wakeFrame = false;
+		++statLoops;
 
-		// アニメを進める。アニメがあれば描画も回す
+		// 基盤の画像アニメを進める。アニメがあれば描画も回す
 		bool animating = g_surfaces.AdvanceAnimations(deltaMs);
 
-		// 全プラグインのロジック更新（毎フレーム1回、描画前）。
-		// ポーズ中は keepUpdating を立てたプラグインだけ更新される。
-		g_pluginManager.UpdateAll(deltaMs, g_surfaces.IsPaused());
-		// ホスト自身の入力状態も更新（ランチャー操作用。瞬間判定・リピートの基準更新）
-		// ランチャーのUI状態を更新（入力の瞬間フラグを消す前に読む）
+		// プラグインの更新。誰を回し、描き直しが要るかは段階と状態で決まる
+		const PluginManager::FrameResult fr =
+			g_pluginManager.UpdateAll(g_nowMs, paused, g_forceContinuous);
+		if (fr.updated > 0) ++statUpdates;
+		if (fr.redraw) g_needsRedraw = true;
+
 		// フックが積んだホットキーをここで実行する（入力経路に重い処理を置かない）
 		for (const HotkeyFired& f : g_hotkeys.TakeFired()) {
-			// ホットキーが来たら文字入力は取り消し（DLLの外で起きたことは一律で取り消す）
+			// ホットキーが来たら文字入力は終える（DLLの外で起きたこと）
 			if (g_textInput.IsAnyActive()) g_textInput.Cancel();
 			if (f.owner == MEMESTICKER_HOST_PLUGINID) RunHotkey(f.id);
 			else g_pluginManager.DispatchHotkey(f.owner, f.id.c_str(), f.deliverOnStart);
@@ -754,21 +835,32 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		g_pluginManager.ProcessPendingStops();
 		ValidateTextInput();
 
+		// 基盤の画面は、変わった時だけ描き直しを頼む
 		if (g_launcher.Update()) g_needsRedraw = true;
 		if (g_hotkeyPanel.Update()) g_needsRedraw = true;
 		if (g_statusPanel.Update()) g_needsRedraw = true;
 		g_wheelNotches = 0;   // このフレームで使い切る
 		g_hostInput.Update(deltaMs);
-		// プラグインはアニメする前提で再描画を回す（DLLの動きを反映）
-		if (g_pluginManager.HasPlugins()) animating = true;
 
-		if (animating) g_needsRedraw = true;
+		if (animating || g_forceContinuous) g_needsRedraw = true;
 
 		if (g_needsRedraw) {
 			g_needsRedraw = false;
 			g_renderer.BeginFrame();
 			g_renderManager.Draw(g_surfaces, g_renderer, &g_font);   // 台帳の状態を読み取り描画（画像・文字含む）
 			g_renderer.EndFrame();         // Present(1,0) … vsync同期
+			++statDraws;
+		}
+
+		// 状態表示の数値。1秒ごとに毎秒の回数へ直して渡す（眠っていた分も割る）
+		if (g_nowMs - statStart >= 1000) {
+			const long long span = g_nowMs - statStart;
+			g_statusPanel.SetStats(
+				(int)(statLoops * 1000 / span), (int)(statUpdates * 1000 / span),
+				(int)(statDraws * 1000 / span),
+				g_pluginManager.AwakeReason(paused, g_forceContinuous), g_forceContinuous);
+			statStart = g_nowMs;
+			statLoops = statUpdates = statDraws = 0;
 		}
 	}
 
