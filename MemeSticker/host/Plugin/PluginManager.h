@@ -7,6 +7,7 @@
 #include <utility>
 #include "Plugin.h"
 #include "FrameScheduler.h"
+#include "PluginSettings.h"
 #include "Json.h"
 
 class SurfaceManager;
@@ -45,6 +46,25 @@ public:
     long long NextWakeAt(bool overlayPaused) const;
     // ループを回し続けている理由のDLL名（状態表示用。無ければ空）
     std::string AwakeReason(bool overlayPaused, bool forceContinuous) const;
+
+    //--- 既定値の設定（設定画面から使う）----------------------------------
+    // plugin.json の defaults と、ユーザーの差分（config/<name>/config.json）。
+    struct SettingInfo {
+        std::string key, label, note;
+        bool value = false;      // 今使っている値
+        bool defValue = false;   // 作者の既定
+        bool locked = false;     // 作者が固定（変えられない）
+    };
+    std::vector<SettingInfo> Settings(int pluginId) const;
+    // 値を変える（その場で効く項目は、その場で効く）。固定・無いプラグインは false
+    bool SetSetting(int pluginId, const std::string& key, bool value);
+    bool ResetSetting(int pluginId, const std::string& key);
+    // 差分を config/<name>/config.json へ書く。差分が無ければファイルを消す
+    bool SaveSettings(int pluginId);
+    // 保存していない変更を捨てる（ファイルの状態に戻す）
+    void ReloadSettings(int pluginId);
+    // config フォルダ（SetHotkeys で差したもの）
+    const std::wstring& ConfigDir() const { return m_hotkeyConfigDir; }
 
     // 時刻の供給元（ホストがループの頭で更新する値を読む）。RequestUpdateAfter の基準。
     void SetClockSource(const long long* nowMs) { m_nowMs = nowMs; }
@@ -125,8 +145,8 @@ public:
     // ホイール回転量の供給元を差す。LoadAll より先に呼ぶこと。
     void SetWheelSource(const int* w) { m_wheel = w; }
 
-    // ホットキーの一覧と、ユーザー変更差分の置き場を差す。LoadAll より先に呼ぶこと。
-    // 差していなければプラグインのホットキーは読まない（無くても動く）。
+    // ホットキーの一覧と、ユーザー変更差分の置き場（config フォルダ）を差す。
+    // LoadAll より先に呼ぶこと。差していなければ、ホットキーも既定値の差分も読まない。
     void SetHotkeys(HotkeyManager* hotkeys, const std::wstring& configDir) {
         m_hotkeys = hotkeys;
         m_hotkeyConfigDir = configDir;
@@ -198,6 +218,14 @@ private:
         // 退避・非表示の間も更新を続けるか（原則A の選択。描画はどちらでも止まる）。
         bool keepUpdating = false;
 
+        // 設定画面で「常時描画にする」が選ばれている（updatePolicy を段階0として扱う）
+        bool forceContinuous = false;
+
+        // 上の4つの、作者の既定・固定・ユーザーの差分（PluginSettings.h の DefaultSettingKeys の順）。
+        // 実際に使う値は ApplySettings で autoStart 等へ書き写す。
+        static const int kSettingCount = 4;
+        DefaultSetting settings[kSettingCount];
+
         // ダーティ制御への参加（plugin.json の updatePolicy。defaults の外＝作者の申告）
         UpdatePolicy policy = UpdatePolicy::Always;
         bool      continuous = false;       // SetContinuous(1) 中
@@ -206,6 +234,13 @@ private:
         bool      redrawRequested = false;  // RequestRedraw が呼ばれた
         long long lastUpdateMs = -1;        // 前回の OnUpdate の時刻（-1=次は経過0から始める）
     };
+
+    // 既定値の設定の内部処理
+    static int  SettingIndex(const std::string& key);   // DefaultSettingKeys の添字（無ければ -1）
+    void LoadSettingOverrides(Loaded* ld);               // config/<name>/config.json を読む
+    static void ApplySettings(Loaded* ld);              // 実際に使う値を各項目へ書き写す
+    Loaded* Find(int pluginId);
+    const Loaded* Find(int pluginId) const;
 
     // このフレームでの状態（判断は FrameScheduler.h の純粋な関数に任せる）
     PluginFrameState FrameStateOf(const Loaded* ld, bool overlayPaused, long long nowMs) const;

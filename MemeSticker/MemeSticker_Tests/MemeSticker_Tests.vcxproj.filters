@@ -44,6 +44,12 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="..\host\Input\TextInput.cpp" />
+    <ClCompile Include="FrameSchedulerTest.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="PluginSettingsTest.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />

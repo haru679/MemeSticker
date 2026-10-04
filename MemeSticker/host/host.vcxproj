@@ -31,6 +31,7 @@
     <ClCompile Include="Input\TextInput.cpp" />
     <ClCompile Include="Launcher\HotkeyPanel.cpp" />
     <ClCompile Include="Launcher\Launcher.cpp" />
+    <ClCompile Include="Launcher\SettingsPanel.cpp" />
     <ClCompile Include="Launcher\StatusPanel.cpp" />
     <ClCompile Include="Plugin\PluginManager.cpp" />
     <ClCompile Include="Surface\SurfaceManager.cpp" />
@@ -42,6 +43,9 @@
     <ClInclude Include="Asset\FontManager.h" />
     <ClInclude Include="Asset\ImageDecoder.h" />
     <ClInclude Include="Asset\SpriteSheet.h" />
+    <ClInclude Include="Core\ConfigPaths.h" />
+    <ClInclude Include="Core\FrameScheduler.h" />
+    <ClInclude Include="Core\HostSettings.h" />
     <ClInclude Include="Core\PlacementResolve.h" />
     <ClInclude Include="Core\Renderer.h" />
     <ClInclude Include="Core\RenderManager.h" />
@@ -51,8 +55,10 @@
     <ClInclude Include="Input\TextInputCore.h" />
     <ClInclude Include="Launcher\HotkeyPanel.h" />
     <ClInclude Include="Launcher\Launcher.h" />
+    <ClInclude Include="Launcher\SettingsPanel.h" />
     <ClInclude Include="Launcher\StatusPanel.h" />
     <ClInclude Include="Plugin\PluginManager.h" />
+    <ClInclude Include="Plugin\PluginSettings.h" />
     <ClInclude Include="Surface\SurfaceManager.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">

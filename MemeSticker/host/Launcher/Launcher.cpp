@@ -29,6 +29,8 @@ namespace {
     const int kReloadW = 90;
     const int kOpenDirW = 90;   // plugins フォルダを開く
     const int kRejectW  = 130;  // 読込失敗の表示切替
+    const int kKeysW    = 64;   // キー設定画面を開く
+    const int kSettingsW = 84;  // 設定画面を開く
 
     // パネル幅は行の中身から決める（余りが出ないように）
     const int kPanelW = kPad + kVisW + kGap + kIconW + kGap + kNameW + kGap
@@ -55,6 +57,14 @@ namespace {
     RECT ShowRejectedRect() {
         RECT r = OpenDirRect();
         return RECT{ r.left - kGap - kRejectW, r.top, r.left - kGap, r.bottom };
+    }
+    RECT HotkeysRect() {
+        RECT r = ShowRejectedRect();
+        return RECT{ r.left - kGap - kKeysW, r.top, r.left - kGap, r.bottom };
+    }
+    RECT SettingsRect() {
+        RECT r = HotkeysRect();
+        return RECT{ r.left - kGap - kSettingsW, r.top, r.left - kGap, r.bottom };
     }
     RECT ListRect() {
         LONG top = HeaderRect().bottom + kGap;
@@ -139,6 +149,8 @@ bool Launcher::ClearHoverStates()
     clear(m_btnReload);
     clear(m_btnOpenDir);
     clear(m_btnShowRejected);
+    clear(m_btnSettings);
+    clear(m_btnHotkeys);
     for (auto& b : m_btnVis)   clear(b);
     for (auto& b : m_btnStart) clear(b);
     for (auto& b : m_btnStop)  clear(b);
@@ -167,6 +179,8 @@ void Launcher::Create(SurfaceManager& surfaces, PluginManager& plugins,
     m_btnReload.rect = ReloadRect();
     m_btnOpenDir.rect = OpenDirRect();
     m_btnShowRejected.rect = ShowRejectedRect();
+    m_btnSettings.rect = SettingsRect();
+    m_btnHotkeys.rect = HotkeysRect();
 
     // アイコン未設定のDLL用に、基盤側の既定アイコンを読んでおく。
     // plugins フォルダの親＝exe のある場所を基準にする（起動時の作業フォルダに依存させない）。
@@ -307,6 +321,21 @@ bool Launcher::Update()
     }
     if (m_btnShowRejected.hovered != prevRejHover) changed = true;
 
+    // 設定画面・キー設定画面を開く（ホットキーを覚えていなくても辿り着けるように）
+    const bool prevSetHover = m_btnSettings.hovered;
+    if (m_btnSettings.Update(mx, my, down, pressed, released)) {
+        if (m_openSettings) m_openSettings();
+        return true;
+    }
+    if (m_btnSettings.hovered != prevSetHover) changed = true;
+
+    const bool prevKeysHover = m_btnHotkeys.hovered;
+    if (m_btnHotkeys.Update(mx, my, down, pressed, released)) {
+        if (m_openHotkeys) m_openHotkeys();
+        return true;
+    }
+    if (m_btnHotkeys.hovered != prevKeysHover) changed = true;
+
     // plugins フォルダを開く（DLLを入れる場所をすぐ出せるように）
     const bool prevOpenHover = m_btnOpenDir.hovered;
     if (m_btnOpenDir.Update(mx, my, down, pressed, released)) {
@@ -348,6 +377,8 @@ void Launcher::Draw(const DrawContext* dc)
     UiDrawButton(dc, m_btnReload, "Reload", m_style);
     UiDrawButton(dc, m_btnShowRejected,
         m_showRejected ? "読込失敗を隠す" : "読込失敗も表示", m_style);
+    UiDrawButton(dc, m_btnSettings, "Settings", m_style);
+    UiDrawButton(dc, m_btnHotkeys, "Keys", m_style);
 
     // 一覧：[表示][アイコン] 名前 [状態][起動][終了]。見えている行だけ描く。
     for (int i = 0; i < (int)m_items.size(); ++i) {

@@ -30,6 +30,9 @@
 #include "HotkeyManager.h"
 #include "HotkeyPanel.h"
 #include "StatusPanel.h"
+#include "SettingsPanel.h"
+#include "HostSettings.h"
+#include "ConfigPaths.h"
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -60,7 +63,9 @@ namespace {
 	FontManager    g_font;                   // 文字描画（DirectWrite、ホストもDLLも使う）
 	bool           g_needsRedraw = true;    // 描き直しが要る（変化があった時だけ描画）
 	bool           g_wakeFrame = false;     // フレームを1回回す（入力で基盤のUIを更新する等）。描くとは限らない
-	bool           g_forceContinuous = false;   // 検証用：常時描画（全員を段階0として扱う）
+	HostSettings   g_hostSettings;          // 基盤の設定（config/_host/config.json）
+	bool           g_forceContinuous = false;   // 検証用：全体を常時描画（Ctrl+Alt+G。保存しない）
+	SettingsPanel  g_settingsPanel;         // 設定画面
 	long long      g_nowMs = 0;             // このフレームの時刻(ms)。NowMs() でループの頭に更新
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 	bool           g_cursorVisible = true;    // カーソルの表示状態
@@ -401,6 +406,11 @@ void RunHotkey(const std::string& id)
 		g_hotkeyPanel.SetVisible(!g_hotkeyPanel.IsVisible());
 		g_needsRedraw = true;
 	}
+	else if (id == "settings") {
+		// 既定では割り当て無し（ランチャーの Settings から開ける）。割り当てれば直接出せる
+		g_settingsPanel.SetVisible(!g_settingsPanel.IsVisible());
+		g_needsRedraw = true;
+	}
 	else if (id == "launcher") {
 		g_launcher.SetVisible(!g_launcher.IsVisible());
 		g_needsRedraw = true;
@@ -434,6 +444,7 @@ void RunHotkey(const std::string& id)
 	else if (id == "render_continuous") {
 		// 検証用：常時描画。最適化のせいで描かれない不具合かを切り分ける
 		// （切り替えて直るなら、描き直しの申請漏れ）。設定UIができたらそちらへ移す
+		// 全体を切り替える。その場限りで保存しない（プラグインごとの設定は設定画面で保存する）
 		g_forceContinuous = !g_forceContinuous;
 		g_needsRedraw = true;
 	}
@@ -603,11 +614,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// ホットキーの差分を読む前に決める（読む時に空だと、差分が当たらない）。
 	g_configDir = dir + L"\\config";
 	CreateDirectoryW(g_configDir.c_str(), nullptr);
+	g_hostSettings.Load(g_configDir);       // 基盤の設定（無ければ既定のまま）
 
 	// 基盤のホットキーを先に読む。一覧の先頭＝発火も最優先になり、
 	// 後から入ったDLLが基盤のキーを止められない（逃げ道の担保）。
 	g_hotkeys.LoadFromFile(dir + L"\\hotkey.json", MEMESTICKER_HOST_PLUGINID);
-	g_hotkeys.ApplyOverrides(g_configDir + L"\\host_hotkey.json", MEMESTICKER_HOST_PLUGINID);
+	// 差分の置き場所は config/_host/hotkey.json（以前の置き場所も読む）
+	g_hotkeys.ApplyOverrides(ConfigHotkeyReadPath(g_configDir, kHostConfigName), MEMESTICKER_HOST_PLUGINID);
 
 	g_pluginManager.SetCursorSource(&g_cursorX, &g_cursorY);
 	g_pluginManager.SetWheelSource(&g_wheelNotches);
@@ -648,12 +661,22 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			}
 			return false;
 		});
+
+	// === 設定画面（既定では出さない。ランチャーの Settings から開く）===
+	g_settingsPanel.Create(g_surfaces, g_pluginManager, g_hostSettings, g_hostInput,
+		g_cursorX, g_cursorY, g_wheelNotches, g_configDir);
+
+	// ランチャーのヘッダから設定画面・キー設定画面を開けるようにする
+	// （ホットキーを覚えていなくても辿り着ける。既に出ていれば手前に出すだけ）
+	g_launcher.SetOpenSettings([]() { g_settingsPanel.SetVisible(true); g_needsRedraw = true; });
+	g_launcher.SetOpenHotkeys([]() { g_hotkeyPanel.SetVisible(true); g_needsRedraw = true; });
 	
 	// 一覧が変わったら画面側を取り直す。ランチャーのボタン以外（ホットキーでの
 	// 起動、DLL自身の RequestStop）でも状態が変わるため、通知で追従させる。
 	g_pluginManager.SetOnChanged([]() {
 		g_launcher.Refresh();
 		g_hotkeyPanel.RefreshRows();
+		g_settingsPanel.RefreshRows();
 		g_needsRedraw = true;
 		});
 
@@ -782,9 +805,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		//----------------------------------------------------
 		g_nowMs = NowMs();
 		const bool paused = g_surfaces.IsPaused();
+		// 全体の常時描画（検証用）。プラグインごとの常時描画は設定画面で、PluginManager が扱う
+		const bool forceContinuous = g_forceContinuous;
 		const bool runNow = g_needsRedraw || g_wakeFrame
 			|| g_surfaces.HasAnimation()   // 基盤の画像アニメ（今は使っていない。あれば毎フレーム）
-			|| g_pluginManager.NeedsEveryFrame(paused, g_forceContinuous);
+			|| g_pluginManager.NeedsEveryFrame(paused, forceContinuous);
 		long long nextAt = g_pluginManager.NextWakeAt(paused);
 		if (g_statusPanel.IsVisible()) {
 			const long long statusAt = statStart + 1000;
@@ -819,7 +844,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 		// プラグインの更新。誰を回し、描き直しが要るかは段階と状態で決まる
 		const PluginManager::FrameResult fr =
-			g_pluginManager.UpdateAll(g_nowMs, paused, g_forceContinuous);
+			g_pluginManager.UpdateAll(g_nowMs, paused, forceContinuous);
 		if (fr.updated > 0) ++statUpdates;
 		if (fr.redraw) g_needsRedraw = true;
 
@@ -838,11 +863,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 基盤の画面は、変わった時だけ描き直しを頼む
 		if (g_launcher.Update()) g_needsRedraw = true;
 		if (g_hotkeyPanel.Update()) g_needsRedraw = true;
+		if (g_settingsPanel.Update()) g_needsRedraw = true;
 		if (g_statusPanel.Update()) g_needsRedraw = true;
 		g_wheelNotches = 0;   // このフレームで使い切る
 		g_hostInput.Update(deltaMs);
 
-		if (animating || g_forceContinuous) g_needsRedraw = true;
+		if (animating || forceContinuous) g_needsRedraw = true;
 
 		if (g_needsRedraw) {
 			g_needsRedraw = false;
@@ -858,7 +884,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			g_statusPanel.SetStats(
 				(int)(statLoops * 1000 / span), (int)(statUpdates * 1000 / span),
 				(int)(statDraws * 1000 / span),
-				g_pluginManager.AwakeReason(paused, g_forceContinuous), g_forceContinuous);
+				g_pluginManager.AwakeReason(paused, forceContinuous), forceContinuous);
 			statStart = g_nowMs;
 			statLoops = statUpdates = statDraws = 0;
 		}

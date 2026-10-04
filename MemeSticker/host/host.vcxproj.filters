@@ -84,6 +84,9 @@
     <ClCompile Include="Input\TextInput.cpp">
       <Filter>Input</Filter>
     </ClCompile>
+    <ClCompile Include="Launcher\SettingsPanel.cpp">
+      <Filter>Launcher</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Asset\AssetManager.h">
@@ -139,6 +142,21 @@
     </ClInclude>
     <ClInclude Include="Input\TextInputCore.h">
       <Filter>Input</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\ConfigPaths.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\FrameScheduler.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\HostSettings.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Launcher\SettingsPanel.h">
+      <Filter>Launcher</Filter>
+    </ClInclude>
+    <ClInclude Include="Plugin\PluginSettings.h">
+      <Filter>Plugin</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

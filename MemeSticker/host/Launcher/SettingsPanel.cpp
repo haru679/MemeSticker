@@ -1,0 +1,334 @@
+#include "SettingsPanel.h"
+#include "SurfaceManager.h"
+#include "PluginManager.h"
+#include "HostSettings.h"
+#include "InputState.h"
+#include "PlacementResolve.h"
+#include <algorithm>
+
+namespace {
+    const int kPad      = 16;
+    const int kHeaderH  = 34;
+    const int kRowH     = 32;
+    const int kListRows = 10;
+    const int kGap      = 10;
+    const int kScrollW  = 8;
+
+    const int kNameW   = 300;   // 項目名（見切る）
+    const int kToggleW = 130;   // ON/OFF
+    const int kMiniW   = 62;    // 既定に戻す
+    const int kSaveW   = 74;
+    const int kCloseW  = 34;    // ✕
+
+    const int kPanelW = kPad + kNameW + kGap + kToggleW + kGap + kMiniW + kGap + kScrollW + kPad;
+    const int kNoteH  = 44;     // 注記の欄（2行）
+    const int kPanelH = kPad + kHeaderH + kGap + kRowH * kListRows + kGap + kNoteH + kPad;
+
+
+    RECT HeaderRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kHeaderH }; }
+    RECT CloseRect() {
+        const RECT h = HeaderRect();
+        return RECT{ h.right - kCloseW, h.top, h.right, h.bottom };
+    }
+    RECT SaveRect() {
+        const RECT c = CloseRect();
+        return RECT{ c.left - kGap - kSaveW, c.top, c.left - kGap, c.bottom };
+    }
+    RECT ListRect() {
+        const LONG top = HeaderRect().bottom + kGap;
+        return RECT{ kPad, top, kPanelW - kPad, top + (LONG)kRowH * kListRows };
+    }
+    RECT NoteRect() {
+        const LONG top = ListRect().bottom + kGap;
+        return RECT{ kPad, top, kPanelW - kPad, top + kNoteH };
+    }
+}
+
+SettingsPanel::RowRects SettingsPanel::RowLayout(int i) const
+{
+    const RECT row = m_list.RowRect(i);
+    RowRects r{};
+    LONG x = row.left;
+    r.name   = RECT{ x, row.top, x + kNameW, row.bottom };   x = r.name.right + kGap;
+    r.toggle = RECT{ x, row.top, x + kToggleW, row.bottom }; x = r.toggle.right + kGap;
+    r.reset  = RECT{ x, row.top, x + kMiniW, row.bottom };
+    return r;
+}
+
+void SettingsPanel::ApplyRowRects()
+{
+    for (size_t i = 0; i < m_rows.size(); ++i) {
+        if (m_rows[i].isHeader) {
+            m_btnToggle[i].rect = m_btnReset[i].rect = RECT{ 0, 0, 0, 0 };   // 見出しは押せない
+            continue;
+        }
+        const RowRects r = RowLayout((int)i);
+        m_btnToggle[i].rect = r.toggle;
+        m_btnReset[i].rect  = r.reset;
+    }
+}
+
+void SettingsPanel::Create(SurfaceManager& surfaces, PluginManager& plugins, HostSettings& hostSettings,
+    InputState& input, const int& cursorX, const int& cursorY,
+    const int& wheelNotches, const std::wstring& configDir)
+{
+    m_surfaces = &surfaces;
+    m_plugins  = &plugins;
+    m_host     = &hostSettings;
+    m_input    = &input;
+    m_cursorX  = &cursorX;
+    m_cursorY  = &cursorY;
+    m_wheel    = &wheelNotches;
+    m_configDir = configDir;
+
+    m_list.rect      = ListRect();
+    m_list.rowHeight = kRowH;
+    m_btnSave.rect   = SaveRect();
+    m_btnClose.rect  = CloseRect();
+
+    RefreshRows();
+
+    // キー設定画面と重ならないよう、さらに右下に置く
+    m_surfaceId = m_surfaces->CreateHostDraw(
+        Placement{ Anchor::TopLeft, 140, 140, kPanelW, kPanelH },
+        [this](const DrawContext* dc) { Draw(dc); },
+        [this](const HitTestContext* hc) { return HitTest(hc); });
+}
+
+void SettingsPanel::SetVisible(bool v)
+{
+    // 保存せずに閉じたら、保存してある状態に戻す（✕・ホットキー・ランチャーのどれでも同じ）
+    if (!v && m_visible && m_unsaved) DiscardAll();
+    m_visible = v;
+    if (v) RefreshRows();
+    m_surfaces->BringToFront(m_surfaceId, MEMESTICKER_HOST_PLUGINID);   // 奥に隠れると操作できない
+    m_dirty = true;
+}
+
+// 一覧を組み直す。基盤を先頭に、プラグインは表示名の A-Z 順（キー設定画面と同じ並び）。
+void SettingsPanel::RefreshRows()
+{
+    m_rows.clear();
+
+    // 基盤の項目（先頭に見出し無しで並べる）。今は無い。
+    // 3段階目のスリープ（無効／30分／1時間…）をここに足す予定。
+    // 全体の常時描画（検証用）は Ctrl+Alt+G のその場限りの切り替えで、ここには置かない。
+
+    // 動作中・停止中のプラグイン。読み込めなかったものは出さない
+    std::vector<PluginManager::PluginInfo> list = m_plugins->ListPlugins(false);
+    std::sort(list.begin(), list.end(), [](const PluginManager::PluginInfo& a,
+                                           const PluginManager::PluginInfo& b) {
+        const int c = _stricmp(a.displayName.c_str(), b.displayName.c_str());
+        return c != 0 ? c < 0 : a.pluginId < b.pluginId;
+        });
+
+    for (const PluginManager::PluginInfo& p : list) {
+        if (!p.valid) continue;
+        Row h;
+        h.owner = p.pluginId;
+        h.label = p.displayName + (p.running ? "" : "（停止中）");
+        h.isHeader = true;
+        m_rows.push_back(h);
+
+        for (const PluginManager::SettingInfo& si : m_plugins->Settings(p.pluginId)) {
+            Row r;
+            r.owner = p.pluginId;
+            r.key = si.key;
+            r.label = si.label;
+            r.note = si.note;   // 固定の説明も含めて PluginManager が決める
+            m_rows.push_back(r);
+        }
+    }
+
+    m_list.count = (int)m_rows.size();
+    m_btnToggle.assign(m_rows.size(), UiButton{});
+    m_btnReset.assign(m_rows.size(), UiButton{});
+    m_list.ScrollBy(0);
+    ApplyRowRects();
+    m_dirty = true;
+}
+
+SettingsPanel::Value SettingsPanel::ValueOf(int row) const
+{
+    Value v;
+    if (row < 0 || row >= (int)m_rows.size() || m_rows[row].isHeader) return v;
+    const Row& r = m_rows[row];
+
+    if (r.owner == MEMESTICKER_HOST_PLUGINID) return v;   // 基盤の項目は今は無い（スリープで足す）
+    for (const PluginManager::SettingInfo& si : m_plugins->Settings(r.owner)) {
+        if (si.key != r.key) continue;
+        v.value = si.value; v.def = si.defValue; v.locked = si.locked; v.ok = true;
+        break;
+    }
+    return v;
+}
+
+bool SettingsPanel::SetValue(int row, bool value)
+{
+    const Row& r = m_rows[row];
+    if (r.owner == MEMESTICKER_HOST_PLUGINID) return false;   // 基盤の項目は今は無い
+    return m_plugins->SetSetting(r.owner, r.key, value);
+}
+
+bool SettingsPanel::ResetValue(int row)
+{
+    const Row& r = m_rows[row];
+    if (r.owner == MEMESTICKER_HOST_PLUGINID) return false;
+    return m_plugins->ResetSetting(r.owner, r.key);
+}
+
+void SettingsPanel::SaveAll()
+{
+    m_host->Save(m_configDir);
+    int last = -1;
+    for (const Row& r : m_rows) {
+        if (r.owner == MEMESTICKER_HOST_PLUGINID || r.owner == last) continue;
+        last = r.owner;
+        m_plugins->SaveSettings(r.owner);
+    }
+    m_unsaved = false;
+}
+
+void SettingsPanel::DiscardAll()
+{
+    m_host->Load(m_configDir);
+    int last = -1;
+    for (const Row& r : m_rows) {
+        if (r.owner == MEMESTICKER_HOST_PLUGINID || r.owner == last) continue;
+        last = r.owner;
+        m_plugins->ReloadSettings(r.owner);
+    }
+    m_unsaved = false;
+}
+
+int SettingsPanel::HitTest(const HitTestContext*)
+{
+    return m_visible ? 1 : 0;
+}
+
+bool SettingsPanel::Update()
+{
+    if (!m_visible) return false;
+
+    Placement pl{};
+    if (!m_surfaces->GetPlacement(m_surfaceId, pl)) return false;
+    const RECT abs = resolveToAbsolute(pl, m_surfaces->MonitorRect());
+    const int mx = *m_cursorX - abs.left;
+    const int my = *m_cursorY - abs.top;
+
+    // 重なり順を尊重する。最前面が自分でなければ操作を受けない
+    if (m_surfaces->TopmostIdAt(*m_cursorX, *m_cursorY) != m_surfaceId) {
+        bool changed = false;
+        auto clear = [&](UiButton& b) {
+            if (b.hovered || b.pressed) changed = true;
+            b.hovered = false; b.pressed = false;
+            };
+        for (auto& b : m_btnToggle) clear(b);
+        for (auto& b : m_btnReset)  clear(b);
+        clear(m_btnSave);
+        clear(m_btnClose);
+        if (m_list.hoveredRow != -1) { m_list.hoveredRow = -1; changed = true; }
+        if (m_dirty) { m_dirty = false; return true; }
+        return changed;
+    }
+
+    const bool down     = m_input->IsDown(VK_LBUTTON);
+    const bool pressed  = m_input->IsPressed(VK_LBUTTON);
+    const bool released = m_input->IsReleased(VK_LBUTTON);
+    bool changed = false;
+
+    if (*m_wheel != 0 && UiHit(m_list.rect, mx, my)) {
+        const int before = m_list.scroll;
+        m_list.ScrollBy(-*m_wheel);
+        if (m_list.scroll != before) changed = true;
+    }
+
+    // ✕：閉じる。未保存の変更は SetVisible が捨てる
+    const bool prevClose = m_btnClose.hovered;
+    if (m_btnClose.Update(mx, my, down, pressed, released)) {
+        SetVisible(false);
+        return true;
+    }
+    if (m_btnClose.hovered != prevClose) changed = true;
+
+    const bool prevSave = m_btnSave.hovered;
+    if (m_btnSave.Update(mx, my, down, pressed, released)) {
+        SaveAll();
+        return true;
+    }
+    if (m_btnSave.hovered != prevSave) changed = true;
+
+    const int prevHover = m_list.hoveredRow;
+    m_list.hoveredRow = m_list.RowAt(mx, my);
+    if (m_list.hoveredRow != prevHover) changed = true;
+
+    ApplyRowRects();
+    for (size_t i = 0; i < m_rows.size(); ++i) {
+        if (!m_list.RowVisible((int)i) || m_rows[i].isHeader) continue;
+
+        const bool ht = m_btnToggle[i].hovered;
+        const bool hr = m_btnReset[i].hovered;
+        const Value v = ValueOf((int)i);
+
+        if (m_btnToggle[i].Update(mx, my, down, pressed, released)) {
+            if (v.ok && !v.locked && SetValue((int)i, !v.value)) m_unsaved = true;
+            return true;
+        }
+        if (m_btnReset[i].Update(mx, my, down, pressed, released)) {
+            if (v.ok && !v.locked && v.value != v.def && ResetValue((int)i)) m_unsaved = true;
+            return true;
+        }
+        if (m_btnToggle[i].hovered != ht || m_btnReset[i].hovered != hr) changed = true;
+    }
+
+    if (m_dirty) { changed = true; m_dirty = false; }
+    return changed;
+}
+
+void SettingsPanel::Draw(const DrawContext* dc)
+{
+    if (!m_visible) return;
+    ApplyRowRects();
+
+    const RECT full{ 0, 0, dc->width, dc->height };
+    UiDrawPanel(dc, full, m_style);
+
+    UiDrawTextIn(dc, HeaderRect(), "Settings", m_style.padX);
+    UiDrawButton(dc, m_btnSave, m_unsaved ? "Save *" : "Save", m_style);
+    UiDrawButton(dc, m_btnClose, "\xC3\x97", m_style);   // ×
+
+    for (int i = 0; i < (int)m_rows.size(); ++i) {
+        if (!m_list.RowVisible(i)) continue;
+        const RECT row = m_list.RowRect(i);
+
+        if (m_rows[i].isHeader) {
+            dc->FillRect(dc->impl, row, m_style.item.r, m_style.item.g,
+                m_style.item.b, m_style.item.a * 0.6f);
+            UiDrawTextClipped(dc, row, m_rows[i].label.c_str(), 8);
+            continue;
+        }
+
+        if (i == m_list.hoveredRow)
+            dc->FillRect(dc->impl, row, m_style.itemHover.r, m_style.itemHover.g,
+                m_style.itemHover.b, m_style.itemHover.a);
+
+        const RowRects r = RowLayout(i);
+        const Value v = ValueOf(i);
+
+        // 既定から変えている項目は印を付ける（何を触ったか分かるように）
+        std::string label = m_rows[i].label;
+        if (v.ok && v.value != v.def) label += " *";
+        UiDrawTextClipped(dc, r.name, label.c_str(), 4);
+
+        UiDrawToggle(dc, m_btnToggle[i], v.value, v.ok && !v.locked, m_style);
+        if (!v.locked) UiDrawButton(dc, m_btnReset[i], "Reset", m_style);
+    }
+
+    UiDrawScrollbar(dc, m_list.rect, kScrollW,
+        m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
+
+    // 注記：カーソルのある行の、反映のタイミングや固定の説明
+    const int hv = m_list.hoveredRow;
+    if (hv >= 0 && hv < (int)m_rows.size() && !m_rows[hv].isHeader && !m_rows[hv].note.empty())
+        UiDrawTextWrapped(dc, NoteRect(), m_rows[hv].note.c_str(), 4);
+}

@@ -2,6 +2,7 @@
 #include "SurfaceManager.h"
 #include "InputState.h"
 #include "PlacementResolve.h"
+#include "ConfigPaths.h"
 #include <cstdio>
 #include <algorithm>
 
@@ -17,6 +18,7 @@ namespace {
     const int kKeyW   = 170;   // 今の割り当て
     const int kMiniW  = 62;    // 消す／既定に戻す
     const int kSaveW  = 74;    // 保存
+    const int kCloseW = 34;    // ✕
 
     const int kPanelW = kPad + kNameW + kGap + kKeyW + kGap + kMiniW + kGap
                       + kMiniW + kGap + kScrollW + kPad;
@@ -28,9 +30,13 @@ namespace {
                       + kGap + kDetailH + kPad;
 
     RECT HeaderRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kHeaderH }; }
-    RECT SaveRect() {
+    RECT CloseRect() {
         const RECT h = HeaderRect();
-        return RECT{ h.right - kSaveW, h.top, h.right, h.bottom };
+        return RECT{ h.right - kCloseW, h.top, h.right, h.bottom };
+    }
+    RECT SaveRect() {
+        const RECT c = CloseRect();
+        return RECT{ c.left - kGap - kSaveW, c.top, c.left - kGap, c.bottom };
     }
     RECT ListRect() {
         const LONG top = HeaderRect().bottom + kGap;
@@ -84,6 +90,7 @@ void HotkeyPanel::Create(SurfaceManager& surfaces, HotkeyManager& hotkeys,
     m_list.rect      = ListRect();
     m_list.rowHeight = kRowH;
     m_btnSave.rect   = SaveRect();
+    m_btnClose.rect  = CloseRect();
 
     RefreshRows();
 
@@ -96,6 +103,8 @@ void HotkeyPanel::Create(SurfaceManager& surfaces, HotkeyManager& hotkeys,
 
 void HotkeyPanel::SetVisible(bool v)
 {
+    // 保存せずに閉じたら、保存してある状態に戻す（✕・ホットキー・ランチャーのどれでも同じ）
+    if (!v && m_visible && m_unsaved) DiscardAll();
     m_visible = v;
     if (!v) m_capturing = false;   // 閉じたら待機は取りやめ
     m_surfaces->BringToFront(m_surfaceId, MEMESTICKER_HOST_PLUGINID); // 出す時は最前面へ。奥に隠れていると、キーが効いても操作できないため。
@@ -179,9 +188,19 @@ void HotkeyPanel::RefreshRows()
     m_dirty = true;
 }
 
-// 変更を config へ保存する。owner ごとに別ファイルへ分ける
+// config のフォルダ名。基盤は _host、プラグインは name（displayName は変わり得るので使わない）。
+// 名前が引けなければ空（そのプラグインは保存・破棄の対象にしない）。
+std::wstring HotkeyPanel::OwnerConfigName(int owner) const
+{
+    if (owner == MEMESTICKER_HOST_PLUGINID) return kHostConfigName;
+    std::string disp, name;
+    if (!m_ownerLookup || !m_ownerLookup(owner, disp, name) || name.empty()) return std::wstring();
+    return ConfigWide(name);
+}
+
+// 変更を config へ保存する。持ち主ごとに config/<持ち主>/hotkey.json へ分ける
 //（DLLを消せば設定も一緒に消せる、書き込みが競合しない、手で消せば既定に戻る）。
-// 一覧に出ている持ち主ぶんだけを書く。
+// 一覧に出ている持ち主ぶんだけを書く。以前の置き場所のファイルは消す（移行）。
 void HotkeyPanel::SaveAll()
 {
     int lastOwner = -1;
@@ -189,22 +208,32 @@ void HotkeyPanel::SaveAll()
         if (r.owner == lastOwner) continue;
         lastOwner = r.owner;
 
-        if (r.owner == MEMESTICKER_HOST_PLUGINID) {
-            m_hotkeys->SaveOverrides(m_configDir + L"\\host_hotkey.json", r.owner);
-            continue;
-        }
-        // プラグインは name をファイル名にする（displayName は変わり得るので使わない）
-        std::string disp, name;
-        if (!m_ownerLookup || !m_ownerLookup(r.owner, disp, name) || name.empty()) continue;
-
-        const int len = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), (int)name.size(),
-                                            nullptr, 0);
-        if (len <= 0) continue;
-        std::wstring wname((size_t)len, L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, name.c_str(), (int)name.size(), &wname[0], len);
-
-        m_hotkeys->SaveOverrides(m_configDir + L"\\" + wname + L"_hotkey.json", r.owner);
+        const std::wstring owner = OwnerConfigName(r.owner);
+        if (owner.empty()) continue;
+        ConfigEnsureOwnerDir(m_configDir, owner);
+        m_hotkeys->SaveOverrides(ConfigFilePath(m_configDir, owner, L"hotkey.json"), r.owner);
+        DeleteFileW(ConfigLegacyHotkeyPath(m_configDir, owner).c_str());
     }
+    m_unsaved = false;
+}
+
+// 保存していない変更を捨てる。持ち主ごとに、いったん全部を作者の既定へ戻してから
+// ファイルの差分を当て直す（＝起動した時と同じ手順で、保存してある状態を作る）。
+void HotkeyPanel::DiscardAll()
+{
+    int lastOwner = -1;
+    for (const Row& r : m_rows) {
+        if (r.owner == lastOwner) continue;
+        lastOwner = r.owner;
+
+        const std::wstring owner = OwnerConfigName(r.owner);
+        if (owner.empty()) continue;
+        for (const HotkeyEntry& e : m_hotkeys->Entries())
+            if (e.owner == r.owner) m_hotkeys->ResetCombo(e.owner, e.id);
+        m_hotkeys->ApplyOverrides(ConfigHotkeyReadPath(m_configDir, owner), r.owner);
+    }
+    m_capturing = false;
+    m_unsaved = false;
 }
 
 // 選んだ行と同じキーを持つ相手を並べた文。重なりが無ければ空。
@@ -324,11 +353,18 @@ bool HotkeyPanel::Update()
         if (m_list.scroll != before) changed = true;
     }
 
+    // ✕：閉じる。未保存の変更は SetVisible が捨てる
+    const bool prevCloseHover = m_btnClose.hovered;
+    if (m_btnClose.Update(mx, my, down, pressed, released)) {
+        SetVisible(false);
+        return true;
+    }
+    if (m_btnClose.hovered != prevCloseHover) changed = true;
+
     // 保存：変更を config へ書き出す（全部既定に戻っていればファイルを消す）
     const bool prevSaveHover = m_btnSave.hovered;
     if (m_btnSave.Update(mx, my, down, pressed, released)) {
         SaveAll();
-        m_unsaved = false;
         return true;
     }
     if (m_btnSave.hovered != prevSaveHover) changed = true;
@@ -403,6 +439,7 @@ void HotkeyPanel::Draw(const DrawContext* dc)
         sprintf_s(buf, "Hotkeys (%d)", (int)m_hotkeys->Entries().size());  // 見出しは数えない
     UiDrawTextIn(dc, HeaderRect(), buf, m_style.padX);
     UiDrawButton(dc, m_btnSave, m_unsaved ? "Save *" : "Save", m_style);
+    UiDrawButton(dc, m_btnClose, "\xC3\x97", m_style);   // ×
 
     const auto& entries = m_hotkeys->Entries();
 

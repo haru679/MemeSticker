@@ -9,6 +9,7 @@
 #include <cstring>     // 版の比較（strcmp）
 #include "PlacementResolve.h"
 #include "TextInput.h"
+#include "ConfigPaths.h"
 
 // UTF-8パスを wstring 化し、相対パスなら baseDir 基準で絶対化する。
 // baseDir はそのDLLのフォルダ（素材はDLLに同梱＝DLLフォルダ基準で解決）。
@@ -425,17 +426,6 @@ static bool ReadPluginJson(const std::wstring& dllPath, Json& out, bool* parseOk
     return true;
 }
 
-// UTF-8 を wstring 化する（config のファイル名は name から作るため）。
-static std::wstring ToWide(const std::string& s)
-{
-    if (s.empty()) return std::wstring();
-    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
-    if (len <= 0) return std::wstring();
-    std::wstring w((size_t)len, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], len);
-    return w;
-}
-
 // 読み込めなかったものを控える。理由はそのまま一覧の詳細に出す。
 void PluginManager::AddRejected(const std::wstring& path, const Json& meta, const char* reason)
 {
@@ -507,13 +497,17 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->author      = meta.GetString("author");
     ld->version     = meta.GetString("version");
     ld->description = meta.GetString("description");
-    // defaults。ランチャーから変更できるのはこの配下だけ。
-    ld->autoStart    = meta.GetBool("defaults.autoStart", true);
-    // 起動と同時に操作させたいDLL（ホットキーで呼ぶ単発ものなど）は立てる。
-    // 立てないと、最初の1クリックがフォーカスを取るだけで消費される。
-    ld->focusOnStart = meta.GetBool("defaults.focusOnStart", false);
-    // 退避・非表示の間も更新を続けるか（3DSを閉じた時に止まるか動き続けるか）
-    ld->keepUpdating = meta.GetBool("defaults.keepUpdating", false);
+    // defaults。設定画面から変更できるのはこの配下だけ（作者が固定したものを除く）。
+    //   autoStart    … 起動時に自動で開始するか
+    //   focusOnStart … 起動と同時に操作させたいDLL（ホットキーで呼ぶ単発ものなど）は立てる。
+    //                  立てないと、最初の1クリックがフォーカスを取るだけで消費される
+    //   keepUpdating … 退避・非表示の間も更新を続けるか（3DSを閉じた時に止まるか動き続けるか）
+    {
+        int keyCount = 0;
+        const DefaultSettingKey* keys = DefaultSettingKeys(keyCount);
+        for (int i = 0; i < Loaded::kSettingCount && i < keyCount; ++i)
+            ld->settings[i].ReadDefault(meta, keys[i].key, keys[i].fallback);
+    }
     // ダーティ制御への参加の段階。作者の申告なので defaults の外に書く
     // （ユーザーが変えると、描き直しを申請しないDLLが描かれなくなるため）。
     ld->policy = ParseUpdatePolicy(meta.GetString("updatePolicy"));
@@ -525,6 +519,10 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         ld->name = ToUtf8(file);                     // name 未記載時はファイル名で代用
     }
     if (ld->displayName.empty()) ld->displayName = ld->name;
+
+    // ユーザーの差分を当てる。name が確定した後でないとフォルダ名が決まらないのでここで
+    LoadSettingOverrides(ld);
+    ApplySettings(ld);
 
     // アイコンを読む。DLLフォルダ基準。無ければ 0 のままで、
     // 描く側が基盤の既定アイコンで代替する。
@@ -595,8 +593,9 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         const int n = m_hotkeys->LoadFromFile(ld->dllDir + L"\\hotkey.json", ld->pluginId);
         if (n > 0 && !m_hotkeyConfigDir.empty()) {
             // 作者の既定に、ユーザーの変更差分を当てる（2枚持ちは基盤と同じ）
+            // 置き場所は config/<name>/hotkey.json（以前の置き場所も読む）
             m_hotkeys->ApplyOverrides(
-                m_hotkeyConfigDir + L"\\" + ToWide(ld->name) + L"_hotkey.json",
+                ConfigHotkeyReadPath(m_hotkeyConfigDir, ConfigWide(ld->name)),
                 ld->pluginId);
         }
     }
@@ -654,7 +653,8 @@ void PluginManager::LoadAll(const std::wstring& pluginDir, SurfaceManager& surfa
 PluginFrameState PluginManager::FrameStateOf(const Loaded* ld, bool overlayPaused, long long nowMs) const
 {
     PluginFrameState st;
-    st.policy = ld->policy;
+    // 設定画面で「常時描画にする」が選ばれていれば、段階0として扱う
+    st.policy = ld->forceContinuous ? UpdatePolicy::Always : ld->policy;
     st.visible = ld->visible && !overlayPaused;
     st.keepUpdating = ld->keepUpdating;
     st.continuous = ld->continuous;
@@ -746,7 +746,8 @@ std::string PluginManager::AwakeReason(bool overlayPaused, bool forceContinuous)
         if (!ld->running) continue;
         const PluginFrameState st = FrameStateOf(ld, overlayPaused, NowMs());
         const char* why = nullptr;
-        if (::NeedsEveryFrame(st, false)) why = ld->continuous ? "常時中" : "毎フレーム";
+        if (::NeedsEveryFrame(st, false))
+            why = ld->continuous ? "常時中" : (ld->forceContinuous ? "常時描画の設定" : "毎フレーム");
         else if (::NeedsPacedUpdate(st)) why = "退避中も更新";
         if (!why) continue;
         if (!names.empty()) names += ", ";
@@ -1095,4 +1096,126 @@ void PluginManager::Reload(const std::wstring& pluginDir, SurfaceManager& surfac
         if (IsLoadedName(f.first)) continue;      // 既にいる＝触らない
         LoadOne(f.second, surfaces, assets, audio);
     }
+}
+
+//------------------------------------------------------------
+// 既定値の設定（plugin.json の defaults と、ユーザーの差分）
+//------------------------------------------------------------
+PluginManager::Loaded* PluginManager::Find(int pluginId)
+{
+    for (Loaded* ld : m_plugins) if (ld->pluginId == pluginId) return ld;
+    return nullptr;
+}
+
+const PluginManager::Loaded* PluginManager::Find(int pluginId) const
+{
+    for (const Loaded* ld : m_plugins) if (ld->pluginId == pluginId) return ld;
+    return nullptr;
+}
+
+int PluginManager::SettingIndex(const std::string& key)
+{
+    int n = 0;
+    const DefaultSettingKey* keys = DefaultSettingKeys(n);
+    for (int i = 0; i < n && i < Loaded::kSettingCount; ++i)
+        if (key == keys[i].key) return i;
+    return -1;
+}
+
+void PluginManager::LoadSettingOverrides(Loaded* ld)
+{
+    Json config;
+    std::string text;
+    if (!m_hotkeyConfigDir.empty()
+        && ConfigReadText(ConfigFilePath(m_hotkeyConfigDir, ConfigWide(ld->name), L"config.json"), text))
+        config.Parse(text);   // 壊れていても読めた分だけ使う
+
+    int n = 0;
+    const DefaultSettingKey* keys = DefaultSettingKeys(n);
+    for (int i = 0; i < Loaded::kSettingCount && i < n; ++i)
+        ld->settings[i].ReadOverride(config, keys[i].key);
+}
+
+void PluginManager::ApplySettings(Loaded* ld)
+{
+    // DefaultSettingKeys の順：autoStart / focusOnStart / keepUpdating / forceContinuous
+    ld->autoStart       = ld->settings[0].Effective();
+    ld->focusOnStart    = ld->settings[1].Effective();
+    ld->keepUpdating    = ld->settings[2].Effective();
+    ld->forceContinuous = ld->settings[3].Effective();
+}
+
+std::vector<PluginManager::SettingInfo> PluginManager::Settings(int pluginId) const
+{
+    std::vector<SettingInfo> out;
+    const Loaded* ld = Find(pluginId);
+    if (!ld) return out;
+
+    int n = 0;
+    const DefaultSettingKey* keys = DefaultSettingKeys(n);
+    for (int i = 0; i < Loaded::kSettingCount && i < n; ++i) {
+        SettingInfo si;
+        si.key = keys[i].key;
+        si.label = keys[i].label;
+        si.note = keys[i].note;
+        si.value = ld->settings[i].Effective();
+        si.defValue = ld->settings[i].def;
+        si.locked = ld->settings[i].locked;
+        if (si.locked) si.note = "作者が固定した項目です（変更できません）";
+
+        // 段階0（updatePolicy を書いていない）のプラグインは、元から毎フレーム描く。
+        // 「常時描画にする」は意味が無いので、ONのまま触れない表示にする。
+        if (si.key == "forceContinuous" && ld->policy == UpdatePolicy::Always) {
+            si.value = true;
+            si.defValue = true;
+            si.locked = true;
+            si.note = "このプラグインは描画の最適化に参加していないので、元から毎フレーム描きます";
+        }
+        out.push_back(si);
+    }
+    return out;
+}
+
+bool PluginManager::SetSetting(int pluginId, const std::string& key, bool value)
+{
+    Loaded* ld = Find(pluginId);
+    const int i = SettingIndex(key);
+    if (!ld || i < 0) return false;
+    if (!ld->settings[i].Set(value)) return false;   // 作者が固定
+    ApplySettings(ld);                               // keepUpdating はこの場で効く
+    return true;
+}
+
+bool PluginManager::ResetSetting(int pluginId, const std::string& key)
+{
+    Loaded* ld = Find(pluginId);
+    const int i = SettingIndex(key);
+    if (!ld || i < 0) return false;
+    if (!ld->settings[i].Reset()) return false;
+    ApplySettings(ld);
+    return true;
+}
+
+bool PluginManager::SaveSettings(int pluginId)
+{
+    Loaded* ld = Find(pluginId);
+    if (!ld || m_hotkeyConfigDir.empty()) return false;
+
+    const std::wstring owner = ConfigWide(ld->name);
+    const std::wstring path = ConfigFilePath(m_hotkeyConfigDir, owner, L"config.json");
+    const std::string text = WriteDefaultOverrides(ld->settings, Loaded::kSettingCount);
+    if (text.empty()) {                       // 差分が無い＝既定のまま。ファイルを消す
+        DeleteFileW(path.c_str());
+        return true;
+    }
+    ConfigEnsureOwnerDir(m_hotkeyConfigDir, owner);
+    return ConfigWriteText(path, text);
+}
+
+void PluginManager::ReloadSettings(int pluginId)
+{
+    Loaded* ld = Find(pluginId);
+    if (!ld) return;
+    LoadSettingOverrides(ld);
+    ApplySettings(ld);
 }

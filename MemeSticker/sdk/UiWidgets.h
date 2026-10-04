@@ -666,6 +666,19 @@ inline void UiDrawButton(const DrawContext* dc, const UiButton& b, const char* l
 	UiDrawTextCentered(dc, b.rect, label);
 }
 
+// オン/オフの切り替え。操作は UiButton のまま（押して離したら切り替える）で、
+// 見た目だけを「今の状態」が分かる形にする。
+//   on      … 今オンか（オンは選択色で塗る）
+//   enabled … 触れるか。false は薄く描き、文字を「固定」にする（作者が固定した項目など）
+inline void UiDrawToggle(const DrawContext* dc, const UiButton& b, bool on, bool enabled,
+	const UiStyle& st) {
+	UiColor c = on ? st.selected : (b.pressed ? st.itemActive : (b.hovered ? st.itemHover : st.item));
+	if (!enabled) { c = st.item; c.a *= 0.5f; }
+	else if (on && (b.hovered || b.pressed)) c.a = c.a * 0.85f;   // オンのままでも触れていると分かる
+	dc->FillRect(dc->impl, b.rect, c.r, c.g, c.b, c.a);
+	UiDrawTextCentered(dc, b.rect, !enabled ? (on ? "ON（固定）" : "OFF（固定）") : (on ? "ON" : "OFF"));
+}
+
 // テキスト入力（焦点で枠色が変わる＋キャレットを細い縦線で描く）
 inline void UiDrawTextField(const DrawContext* dc, const UiTextField& f, const UiStyle& st) {
 	const UiColor& c = f.focused ? st.itemActive : (f.hovered ? st.itemHover : st.item);

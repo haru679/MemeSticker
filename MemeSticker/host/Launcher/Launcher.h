@@ -15,6 +15,7 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include <functional>
 #include "Placement.h"
 #include "UiWidgets.h"
 #include "PluginManager.h"
@@ -39,6 +40,11 @@ public:
 
     // 一覧を取り直す。ショートカット等、ランチャー以外から状態を変えた後に呼ぶ。
     void Refresh() { RefreshList(); }
+
+    // 設定画面・キー設定画面を開く手段を差す（ヘッダのボタンから呼ぶ）。
+    // ランチャーは他の画面を知らない。開き方は main が決める。
+    void SetOpenSettings(std::function<void()> fn) { m_openSettings = std::move(fn); }
+    void SetOpenHotkeys(std::function<void()> fn)  { m_openHotkeys = std::move(fn); }
 
     // 表示/非表示の切り替え（ホットキーから呼ぶ）
     void SetVisible(bool v);
@@ -86,6 +92,10 @@ private:
     UiButton m_btnOpenDir;     // plugins フォルダをエクスプローラーで開く
     UiButton m_btnReload;      // ヘッダ右のリロード
     UiButton m_btnShowRejected; // 読み込めなかったものを一覧に出すかの切替
+    UiButton m_btnSettings;     // 設定画面を開く
+    UiButton m_btnHotkeys;      // キー設定画面を開く
+    std::function<void()> m_openSettings;
+    std::function<void()> m_openHotkeys;
 
     // 行ごとのボタン。項目数に合わせて作り直す（押下状態を行ごとに持つため）
     std::vector<UiButton> m_btnVis;     // 表示／非表示のトグル

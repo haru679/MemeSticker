@@ -9,8 +9,9 @@
 //   割り当ての欄を押すと「待機中」になり、次に押したキーがそのまま入る。
 //   Esc で取りやめ。
 //
-//   変更はその場で config へ保存する（既定は hotkey.json に残るので、
-//   いつでも戻せる）。
+//   変更はその場で効く。Save で config/<持ち主>/hotkey.json へ書く（既定は
+//   hotkey.json に残るので、いつでも戻せる）。Save せずに閉じたら（✕・ホットキー・
+//   ランチャーのどれでも）、保存してある状態に戻す。
 //
 //   ランチャーとは別のサーフェスに置く。台帳の移動・重なり順・表示切替を
 //   そのまま使うため、1枚に詰め込まない。
@@ -66,6 +67,8 @@ private:
     void Draw(const DrawContext* dc);
     int  HitTest(const HitTestContext* hc);
     void SaveAll();                      // 変更を owner ごとの config へ書く
+    void DiscardAll();                   // 保存していない変更を捨てる（ファイルの状態に戻す）
+    std::wstring OwnerConfigName(int owner) const;   // config のフォルダ名（基盤は _host）
     std::string DetailText() const;      // 選んだ行の詳細（同じキーを持つ相手）
     void ApplyRowRects();
 
@@ -99,6 +102,7 @@ private:
     UiStyle  m_style;
     UiList   m_list;
     UiButton m_btnSave;
+    UiButton m_btnClose;    // ✕：閉じる（未保存の変更は捨てる）
     std::vector<UiButton> m_btnKey;     // 割り当ての欄（押すと待機に入る）
     std::vector<UiButton> m_btnClear;   // 割り当てを消す
     std::vector<UiButton> m_btnReset;   // 既定に戻す

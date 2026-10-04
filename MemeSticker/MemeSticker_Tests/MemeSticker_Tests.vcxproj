@@ -124,10 +124,12 @@
     <ClCompile Include="anim_tests.cpp" />
     <ClCompile Include="asset_tests.cpp" />
     <ClCompile Include="cursor_tests.cpp" />
+    <ClCompile Include="FrameSchedulerTest.cpp" />
     <ClCompile Include="hotkey_tests.cpp" />
     <ClCompile Include="input_tests.cpp" />
     <ClCompile Include="json_tests.cpp" />
     <ClCompile Include="json_writer_tests.cpp" />
+    <ClCompile Include="PluginSettingsTest.cpp" />
     <ClCompile Include="sprite_tests.cpp" />
     <ClCompile Include="test.cpp" />
     <ClCompile Include="pch.cpp">
