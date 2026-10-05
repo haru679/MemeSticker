@@ -66,6 +66,13 @@ public:
     // config フォルダ（SetHotkeys で差したもの）
     const std::wstring& ConfigDir() const { return m_hotkeyConfigDir; }
 
+    // 基盤のスリープ（放置・ロック・画面の消灯）。眠っている間は誰も描かず、
+    // keepUpdating のものだけを頼まれた時刻に起こす。眠る時、keepUpdating でないものは
+    // 経過を0から始め直す（起きた時に眠っていた分を渡さない）。
+    // keepUpdating のものには、起きた時に眠っていた分の実時間がまとめて届く。
+    void SetAsleep(bool asleep);
+    bool IsAsleep() const { return m_asleep; }
+
     // 時刻の供給元（ホストがループの頭で更新する値を読む）。RequestUpdateAfter の基準。
     void SetClockSource(const long long* nowMs) { m_nowMs = nowMs; }
 
@@ -351,6 +358,7 @@ private:
 
     // 時刻（ホストがループの頭で更新する）。無ければ0として扱う。
     const long long* m_nowMs = nullptr;
+    bool m_asleep = false;           // 基盤がスリープ中か
     long long NowMs() const { return m_nowMs ? *m_nowMs : 0; }
     void RestoreCursorIfOwnedBy(int pluginId);
     void NotifyChanged() { if (m_onChanged) m_onChanged(); }

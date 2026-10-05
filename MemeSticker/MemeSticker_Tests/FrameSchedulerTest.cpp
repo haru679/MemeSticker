@@ -155,3 +155,36 @@ TEST(AnimationPlayerTest, MsUntilNextFrameAgreesWithFrameAt)
 		EXPECT_NE(FrameAt(t, d, 1.0, true), before);
 	}
 }
+
+//============================================================
+// スリープ（3段階目）
+//============================================================
+
+// 眠っている間：誰も描かない。動き続けるものだけ、頼んだ時刻に起こす
+TEST(FrameSchedulerTest, AsleepOnlyKeepUpdatingWithTimer)
+{
+	PluginFrameState s = State(UpdatePolicy::Always);   // 段階0・表示中でも
+	s.asleep = true;
+	PluginFrameDecision d = DecidePluginFrame(s, true);  // 常時描画モードでも
+	EXPECT_FALSE(d.update);
+	EXPECT_FALSE(d.redraw);
+	EXPECT_FALSE(NeedsEveryFrame(s, true));
+
+	s.keepUpdating = true;
+	EXPECT_FALSE(DecidePluginFrame(s, false).update);   // 頼んでいなければ起こさない（起きた時にまとめて）
+	EXPECT_FALSE(NeedsPacedUpdate(s));                   // 一定間隔でも回さない
+	s.timerDue = true;
+	d = DecidePluginFrame(s, false);
+	EXPECT_TRUE(d.update);                               // 頼んだ時刻には起こす（計測など）
+	EXPECT_FALSE(d.redraw);
+}
+
+TEST(FrameSchedulerTest, IdleSleepThreshold)
+{
+	const long long last = 1000;
+	EXPECT_FALSE(IdleExpired(last + 9999, last, 10));
+	EXPECT_TRUE(IdleExpired(last + 10000, last, 10));     // ちょうど10秒
+	EXPECT_FALSE(IdleExpired(last + 999999999, last, 0)); // 0=無効
+	EXPECT_EQ(IdleCheckAt(last, 30 * 60), last + 30LL * 60 * 1000);
+	EXPECT_EQ(IdleCheckAt(last, 0), WakeTimer::kNone);
+}

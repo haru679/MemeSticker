@@ -86,6 +86,7 @@ private:
         std::string label;
         std::string note;            // 反映のタイミングなど。下の欄に出す
         bool        isHeader = false;
+        bool        choice = false;  // 選択肢から選ぶ項目（押すたびに次へ）。基盤のスリープ等
     };
     std::vector<Row> m_rows;
 };

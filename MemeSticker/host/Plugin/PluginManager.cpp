@@ -688,6 +688,7 @@ PluginFrameState PluginManager::FrameStateOf(const Loaded* ld, bool overlayPause
     st.woken = ld->woken;
     st.timerDue = ld->wake.Due(nowMs);
     st.redrawRequested = ld->redrawRequested;
+    st.asleep = m_asleep;
     return st;
 }
 
@@ -726,6 +727,22 @@ PluginManager::FrameResult PluginManager::UpdateAll(long long nowMs, bool overla
     return r;
 }
 
+void PluginManager::SetAsleep(bool asleep)
+{
+    if (asleep == m_asleep) return;
+    m_asleep = asleep;
+    if (asleep) {
+        // 止まるもの：経過を0から始め直す（眠っていた時間をまとめて進めない）
+        for (Loaded* ld : m_plugins)
+            if (!ld->keepUpdating) ld->lastUpdateMs = -1;
+    }
+    else {
+        // 起きたフレームで、表示中のものを更新・描画する
+        for (Loaded* ld : m_plugins)
+            if (ld->running) ld->woken = true;
+    }
+}
+
 void PluginManager::Wake(int pluginId)
 {
     for (Loaded* ld : m_plugins)
@@ -755,13 +772,14 @@ long long PluginManager::NextWakeAt(bool overlayPaused) const
     long long at = WakeTimer::kNone;
     for (const Loaded* ld : m_plugins) {
         if (!ld->running || !ld->wake.IsSet()) continue;
-        // 見えない間の申請は、動き続けるDLLのものだけ数える
-        if ((!ld->visible || overlayPaused) && !ld->keepUpdating) continue;
+        // 見えない間・スリープ中の申請は、動き続けるDLLのものだけ数える
+        if ((!ld->visible || overlayPaused || m_asleep) && !ld->keepUpdating) continue;
         if (at == WakeTimer::kNone || ld->wake.at < at) at = ld->wake.at;
     }
-    // 起こされている・描き直しを頼まれているものがあれば、すぐ回す
-    for (const Loaded* ld : m_plugins)
-        if (ld->running && (ld->woken || ld->redrawRequested)) return NowMs();
+    // 起こされている・描き直しを頼まれているものがあれば、すぐ回す（スリープ中は除く）
+    if (!m_asleep)
+        for (const Loaded* ld : m_plugins)
+            if (ld->running && (ld->woken || ld->redrawRequested)) return NowMs();
     return at;
 }
 

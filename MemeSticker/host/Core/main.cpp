@@ -33,6 +33,8 @@
 #include "SettingsPanel.h"
 #include "HostSettings.h"
 #include "ConfigPaths.h"
+#include <wtsapi32.h>
+#pragma comment(lib, "wtsapi32.lib")
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -65,6 +67,18 @@ namespace {
 	bool           g_wakeFrame = false;     // フレームを1回回す（入力で基盤のUIを更新する等）。描くとは限らない
 	HostSettings   g_hostSettings;          // 基盤の設定（config/_host/config.json）
 	bool           g_forceContinuous = false;   // 検証用：全体を常時描画（Ctrl+Alt+G。保存しない）
+
+	// スリープ（ダーティの3段階目）。放置・ロック・画面の消灯で、描画と更新を止める
+	bool           g_sleeping = false;
+	bool           g_drawSleepFrame = false;
+	bool           g_statWindowReset = false;  // 状態表示の集計を始め直す（スリープの出入り）   // 眠る直前に1回だけ描く（状態表示に「スリープ中」を出す）
+	long long      g_lastInputMs = 0;       // 最後にフックで入力を見た時刻（NowMs）
+	bool           g_locked = false;        // ロック中
+	bool           g_displayOff = false;    // 画面が消えている
+	HPOWERNOTIFY   g_displayNotify = nullptr;
+	// GUID_CONSOLE_DISPLAY_STATE（画面の点灯・消灯の通知）。initguid.h を使わずに済むよう値で持つ
+	const GUID     kConsoleDisplayState =
+		{ 0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 } };
 	SettingsPanel  g_settingsPanel;         // 設定画面
 	long long      g_nowMs = 0;             // このフレームの時刻(ms)。NowMs() でループの頭に更新
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
@@ -133,6 +147,7 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 	static int s_hoverOwner = MEMESTICKER_NO_FOCUS;   // 前回カーソルの下にいた持ち主
 	static int s_buttonsDown = 0;                     // 押されているマウスボタンの数
 	if (nCode == HC_ACTION) {
+		g_lastInputMs = NowMs();   // 放置の判定に使う（眠っていれば、次のループで起きる）
 		MSLLHOOKSTRUCT* ms = (MSLLHOOKSTRUCT*)lParam;   // カーソル座標(スクリーン)
 		int x = ms->pt.x;
 		int y = ms->pt.y;
@@ -229,6 +244,7 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 	if (g_modalOpen) return CallNextHookEx(nullptr, nCode, wParam, lParam);
 
 	if (nCode == HC_ACTION) {
+		g_lastInputMs = NowMs();   // 放置の判定に使う
 		KBDLLHOOKSTRUCT* kb = (KBDLLHOOKSTRUCT*)lParam;
 		int  vk = (int)kb->vkCode;
 		bool down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
@@ -357,6 +373,41 @@ int CursorTargetPluginId()
 //   起きたことは一律で取り消す）。停止・退避・サーフェス破棄・フォーカス移動・
 //   非表示・前面喪失を、それぞれの処理に書き足さずにここ1か所で拾う。
 //------------------------------------------------------------
+//------------------------------------------------------------
+// スリープ（ダーティの3段階目）の判断。ループの中で、時刻を取った直後に呼ぶ。
+//   ロック中・画面が消えている … 設定に関係なく眠る（ユーザーが確実にいない）
+//   放置                       … 設定の時間を超えたら眠る（0=無効）
+// 眠っている間は誰も描かず、keepUpdating のプラグインだけを頼まれた時刻に起こす。
+//------------------------------------------------------------
+void UpdateSleep()
+{
+	bool idle = IdleExpired(g_nowMs, g_lastInputMs, g_hostSettings.sleepSeconds);
+	if (idle) {
+		// フックに届かない入力（管理者権限で動くアプリへの入力など）もあるので、
+		// OS全体の最後の入力でも確かめる。
+		// GetLastInputInfo は32bitのミリ秒しか返さない。3.5章では32bitの時刻を禁止しているが、
+		// 同じ32bitどうしの「差」は桁あふれ（49.7日）を跨いでも正しいので、差を取るだけに使う。
+		LASTINPUTINFO li{ sizeof(li) };
+		if (GetLastInputInfo(&li)) {
+			const DWORD since = GetTickCount() - li.dwTime;
+			const long long osLast = g_nowMs - (long long)since;
+			if (osLast > g_lastInputMs) {
+				g_lastInputMs = osLast;
+				idle = IdleExpired(g_nowMs, g_lastInputMs, g_hostSettings.sleepSeconds);
+			}
+		}
+	}
+
+	const bool want = g_locked || g_displayOff || idle;
+	if (want == g_sleeping) return;
+	g_sleeping = want;
+	g_pluginManager.SetAsleep(want);
+	g_statusPanel.SetSleeping(want);
+	if (want) g_drawSleepFrame = true;   // 眠る直前に1回だけ描く（状態表示を「スリープ中」にする）
+	else      g_needsRedraw = true;      // 起きたら1回描き直す
+	g_statWindowReset = true;            // 集計は眠っていた時間を含めずに始め直す
+}
+
 void ValidateTextInput()
 {
 	if (!g_textInput.IsAnyActive()) return;
@@ -520,6 +571,23 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		//   正しい絶対位置へ収まる（台帳のデータ自体は触らない）。
 		//   ※窓リサイズ／スワップチェーン再構築は別途（解像度対応の本実装で）。
 		//--------------------------------------------------------
+	//--------------------------------------------------------
+	// スリープの合図：ロック・解除、画面の消灯・点灯
+	//--------------------------------------------------------
+	case WM_WTSSESSION_CHANGE:
+		if (wParam == WTS_SESSION_LOCK) g_locked = true;
+		else if (wParam == WTS_SESSION_UNLOCK) { g_locked = false; g_lastInputMs = NowMs(); }
+		return 0;
+	case WM_POWERBROADCAST:
+		if (wParam == PBT_POWERSETTINGCHANGE) {
+			const POWERBROADCAST_SETTING* ps = (const POWERBROADCAST_SETTING*)lParam;
+			if (ps && ps->PowerSetting == kConsoleDisplayState && ps->DataLength >= sizeof(DWORD)) {
+				const DWORD state = *(const DWORD*)ps->Data;   // 0=消灯 / 1=点灯 / 2=暗くなっただけ
+				g_displayOff = (state == 0);
+				if (state != 0) g_lastInputMs = NowMs();
+			}
+		}
+		return TRUE;
 	case WM_DISPLAYCHANGE:
 	{
 		// 解像度変更 → 基準モニタ矩形を更新。台帳の真実は placement なので、
@@ -574,6 +642,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	if (!hWnd) return -1;
 
 	g_hWnd = hWnd;   // フック用に保存
+
+	// スリープの合図を受け取る（ロック・解除、画面の消灯・点灯）。見張り続けずに済む
+	WTSRegisterSessionNotification(hWnd, NOTIFY_FOR_THIS_SESSION);
+	g_displayNotify = RegisterPowerSettingNotification(hWnd, &kConsoleDisplayState,
+		DEVICE_NOTIFY_WINDOW_HANDLE);
 	// 文字入力の受付。ここでオーバーレイのIMEを無効にしておく（既定は無効）
 	g_textInput.Init(hWnd, &g_surfaces);
 	g_pluginManager.SetTextInput(&g_textInput);
@@ -785,6 +858,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_nowMs = NowMs();
 	g_pluginManager.SetClockSource(&g_nowMs);
 	long long prevMs = g_nowMs;
+	g_lastInputMs = g_nowMs;   // 起動した時を最後の入力とみなす
 
 	// 状態表示の数値（1秒ごとに集計）
 	long long statStart = g_nowMs;
@@ -804,6 +878,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		//   それ以外 … 入力かメッセージが来るまで眠る
 		//----------------------------------------------------
 		g_nowMs = NowMs();
+		UpdateSleep();
 		const bool paused = g_surfaces.IsPaused();
 		// 全体の常時描画（検証用）。プラグインごとの常時描画は設定画面で、PluginManager が扱う
 		const bool forceContinuous = g_forceContinuous;
@@ -811,12 +886,23 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			|| g_surfaces.HasAnimation()   // 基盤の画像アニメ（今は使っていない。あれば毎フレーム）
 			|| g_pluginManager.NeedsEveryFrame(paused, forceContinuous);
 		long long nextAt = g_pluginManager.NextWakeAt(paused);
-		if (g_statusPanel.IsVisible()) {
-			const long long statusAt = statStart + 1000;
-			if (nextAt == WakeTimer::kNone || statusAt < nextAt) nextAt = statusAt;
+		long long wait = 0;
+		if (g_sleeping) {
+			// 眠っている間：入力・ロック解除・画面の点灯か、keepUpdating のDLLが頼んだ時刻まで眠る。
+			// ただし眠る直前の1回の描画がまだなら、待たずにそれを済ませる
+			//（毎フレーム回っていた時は、ここで眠りに入るので、描かずに眠ってしまう）
+			wait = g_drawSleepFrame ? 0 : ComputeWaitMs(g_nowMs, false, false, nextAt);
 		}
-		const long long wait = ComputeWaitMs(g_nowMs, runNow,
-			g_pluginManager.NeedsPacedUpdate(paused), nextAt);
+		else {
+			if (g_statusPanel.IsVisible()) {
+				const long long statusAt = statStart + 1000;
+				if (nextAt == WakeTimer::kNone || statusAt < nextAt) nextAt = statusAt;
+			}
+			// 放置の時間に達する時刻にだけ起きて確かめる（見張り続けない）
+			const long long idleAt = IdleCheckAt(g_lastInputMs, g_hostSettings.sleepSeconds);
+			if (idleAt != WakeTimer::kNone && (nextAt == WakeTimer::kNone || idleAt < nextAt)) nextAt = idleAt;
+			wait = ComputeWaitMs(g_nowMs, runNow, g_pluginManager.NeedsPacedUpdate(paused), nextAt);
+		}
 
 		g_idleWaiting.store(wait != 0);
 		MsgWaitForMultipleObjectsEx(0, nullptr, wait < 0 ? INFINITE : (DWORD)wait,
@@ -834,6 +920,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 		// 前フレームからの経過（基盤の分）。DLLには各自の前回からの経過を渡す
 		g_nowMs = NowMs();
+		UpdateSleep();   // 待っている間の入力・ロック解除で起きる
 		const double deltaMs = (double)(g_nowMs - prevMs);
 		prevMs = g_nowMs;
 		g_wakeFrame = false;
@@ -870,8 +957,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 		if (animating || forceContinuous) g_needsRedraw = true;
 
-		if (g_needsRedraw) {
+		// 眠っている間は描かない（描き直しは起きた時にまとめて1回）。
+		// ただし眠る直前に1回だけ描き、状態表示に「スリープ中」を出す
+		if ((g_needsRedraw && !g_sleeping) || g_drawSleepFrame) {
 			g_needsRedraw = false;
+			g_drawSleepFrame = false;
 			g_renderer.BeginFrame();
 			g_renderManager.Draw(g_surfaces, g_renderer, &g_font);   // 台帳の状態を読み取り描画（画像・文字含む）
 			g_renderer.EndFrame();         // Present(1,0) … vsync同期
@@ -879,12 +969,18 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 
 		// 状態表示の数値。1秒ごとに毎秒の回数へ直して渡す（眠っていた分も割る）
-		if (g_nowMs - statStart >= 1000) {
+		if (g_statWindowReset) {
+			g_statWindowReset = false;
+			statStart = g_nowMs;
+			statLoops = statUpdates = statDraws = 0;
+		}
+		if (!g_sleeping && g_nowMs - statStart >= 1000) {
 			const long long span = g_nowMs - statStart;
 			g_statusPanel.SetStats(
 				(int)(statLoops * 1000 / span), (int)(statUpdates * 1000 / span),
 				(int)(statDraws * 1000 / span),
-				g_pluginManager.AwakeReason(paused, forceContinuous), forceContinuous);
+				g_pluginManager.AwakeReason(paused, forceContinuous), forceContinuous,
+				HostSettings::SleepLabel(g_hostSettings.sleepSeconds));
 			statStart = g_nowMs;
 			statLoops = statUpdates = statDraws = 0;
 		}
@@ -896,6 +992,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	if (watchdog.joinable()) watchdog.join();
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
 	if (g_keyHook)   UnhookWindowsHookEx(g_keyHook);
+	WTSUnRegisterSessionNotification(g_hWnd);
+	if (g_displayNotify) UnregisterPowerSettingNotification(g_displayNotify);
 	g_pluginManager.UnloadAll();
 	g_font.Uninit();
 	g_audio.Uninit();

@@ -49,7 +49,13 @@ public:
     //   draws   … 描画（Present）した回数
     //   awake   … ループを回し続けている理由のDLL（無ければ空）
     //   continuousMode … 検証用の常時描画中か
-    void SetStats(int loops, int updates, int draws, const std::string& awake, bool continuousMode);
+    //   sleep   … 放置でのスリープの設定（"30分" など）
+    void SetStats(int loops, int updates, int draws, const std::string& awake, bool continuousMode,
+                  const std::string& sleep);
+
+    // スリープに入った・出た。眠る直前に1回だけ描いて「スリープ中」を見せる
+    // （眠っている間は描画が止まるので、入る前の数値のまま残らないように）。
+    void SetSleeping(bool sleeping);
 
 private:
     void Draw(const DrawContext* dc);
@@ -71,6 +77,8 @@ private:
     int  m_loops = 0, m_updates = 0, m_draws = 0;
     std::string m_awake;
     bool m_continuousMode = false;
+    std::string m_sleep;
+    bool m_sleeping = false;
 
     UiStyle m_style;
 };

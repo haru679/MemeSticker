@@ -44,13 +44,24 @@ int StatusPanel::HitTest(const HitTestContext*) const
     return (m_visible && m_interactive) ? 1 : 0;
 }
 
-void StatusPanel::SetStats(int loops, int updates, int draws, const std::string& awake, bool continuousMode)
+void StatusPanel::SetStats(int loops, int updates, int draws, const std::string& awake, bool continuousMode,
+                           const std::string& sleep)
 {
     if (loops == m_loops && updates == m_updates && draws == m_draws
-        && awake == m_awake && continuousMode == m_continuousMode) return;   // 変わらなければ描かない
+        && awake == m_awake && continuousMode == m_continuousMode
+        && sleep == m_sleep) return;   // 変わらなければ描かない
+    m_sleep = sleep;
     m_loops = loops; m_updates = updates; m_draws = draws;
     m_awake = awake;
     m_continuousMode = continuousMode;
+    if (m_visible) m_dirty = true;
+}
+
+void StatusPanel::SetSleeping(bool sleeping)
+{
+    if (sleeping == m_sleeping) return;
+    m_sleeping = sleeping;
+    if (sleeping) { m_loops = m_updates = m_draws = 0; m_awake.clear(); }   // 眠っている間は回らない
     if (m_visible) m_dirty = true;
 }
 
@@ -125,13 +136,17 @@ void StatusPanel::Draw(const DrawContext* dc)
     UiDrawTextClipped(dc, line3, buf, kPad);
     y += lh;
 
-    // 4行目：描画のモード（検証用の常時描画か）
+    // 4行目：描画のモード（検証用の常時描画か）と、放置でのスリープの設定
+    const std::string mode = std::string(m_continuousMode ? "Mode: 常時描画（検証用）" : "Mode: 最適化")
+                           + "   Sleep: " + m_sleep;
     const RECT line4{ 0, y, dc->width, y + lh };
-    UiDrawTextClipped(dc, line4, m_continuousMode ? "Mode: 常時描画（検証用）" : "Mode: 最適化", kPad);
+    UiDrawTextClipped(dc, line4, mode.c_str(), kPad);
     y += lh;
 
     // 5行目：ループを回し続けている理由。段階0のDLLが表示中だと、基盤は眠れない
-    const std::string awake = "Awake: " + (m_awake.empty() ? std::string("なし") : m_awake);
+    // スリープ中は誰も起きていないので、この行で「スリープ中」と見せる
+    const std::string awake = m_sleeping ? std::string("Awake: スリープ中（入力で起きる）")
+        : "Awake: " + (m_awake.empty() ? std::string("なし") : m_awake);
     const RECT line5{ 0, y, dc->width, y + lh };
     UiDrawTextClipped(dc, line5, awake.c_str(), kPad);
 }

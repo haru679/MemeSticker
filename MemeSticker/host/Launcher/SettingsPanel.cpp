@@ -110,9 +110,18 @@ void SettingsPanel::RefreshRows()
 {
     m_rows.clear();
 
-    // 基盤の項目（先頭に見出し無しで並べる）。今は無い。
-    // 3段階目のスリープ（無効／30分／1時間…）をここに足す予定。
+    // 基盤の項目（先頭に見出し無しで並べる）。
     // 全体の常時描画（検証用）は Ctrl+Alt+G のその場限りの切り替えで、ここには置かない。
+    {
+        Row r;
+        r.owner = MEMESTICKER_HOST_PLUGINID;
+        r.key = "sleepSeconds";
+        r.label = "放置したらスリープ";
+        r.note = "操作が無い時間がこれを超えたら、描画と更新を止めます。ロック中・画面が"
+                 "消えている時は、設定に関係なく止めます。押すたびに切り替わります。すぐ反映";
+        r.choice = true;
+        m_rows.push_back(r);
+    }
 
     // 動作中・停止中のプラグイン。読み込めなかったものは出さない
     std::vector<PluginManager::PluginInfo> list = m_plugins->ListPlugins(false);
@@ -179,7 +188,7 @@ bool SettingsPanel::ResetValue(int row)
 
 void SettingsPanel::SaveAll()
 {
-    m_host->Save(m_configDir);
+    m_host->Save(m_configDir);   // 基盤の設定（スリープ）
     int last = -1;
     for (const Row& r : m_rows) {
         if (r.owner == MEMESTICKER_HOST_PLUGINID || r.owner == last) continue;
@@ -268,6 +277,22 @@ bool SettingsPanel::Update()
 
         const bool ht = m_btnToggle[i].hovered;
         const bool hr = m_btnReset[i].hovered;
+
+        // 選択肢の項目（基盤のスリープ）：押すたびに次の選択肢へ
+        if (m_rows[i].choice) {
+            if (m_btnToggle[i].Update(mx, my, down, pressed, released)) {
+                m_host->sleepSeconds = HostSettings::NextSleepChoice(m_host->sleepSeconds);
+                m_unsaved = true;
+                return true;
+            }
+            if (m_btnReset[i].Update(mx, my, down, pressed, released)) {
+                if (!m_host->IsDefault()) { m_host->sleepSeconds = HostSettings().sleepSeconds; m_unsaved = true; }
+                return true;
+            }
+            if (m_btnToggle[i].hovered != ht || m_btnReset[i].hovered != hr) changed = true;
+            continue;
+        }
+
         const Value v = ValueOf((int)i);
 
         if (m_btnToggle[i].Update(mx, my, down, pressed, released)) {
@@ -313,6 +338,16 @@ void SettingsPanel::Draw(const DrawContext* dc)
                 m_style.itemHover.b, m_style.itemHover.a);
 
         const RowRects r = RowLayout(i);
+
+        if (m_rows[i].choice) {
+            std::string label = m_rows[i].label;
+            if (!m_host->IsDefault()) label += " *";
+            UiDrawTextClipped(dc, r.name, label.c_str(), 4);
+            UiDrawButton(dc, m_btnToggle[i], HostSettings::SleepLabel(m_host->sleepSeconds), m_style);
+            UiDrawButton(dc, m_btnReset[i], "Reset", m_style);
+            continue;
+        }
+
         const Value v = ValueOf(i);
 
         // 既定から変えている項目は印を付ける（何を触ったか分かるように）

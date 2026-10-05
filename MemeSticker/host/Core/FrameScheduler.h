@@ -68,6 +68,7 @@ struct PluginFrameState
 	bool woken = false;            // 入力などで起こされたか
 	bool timerDue = false;         // 申請した時刻が来たか
 	bool redrawRequested = false;  // RequestRedraw が呼ばれたか
+	bool asleep = false;           // 基盤がスリープ中か（放置・ロック・画面の消灯）
 };
 
 struct PluginFrameDecision
@@ -80,6 +81,13 @@ struct PluginFrameDecision
 inline PluginFrameDecision DecidePluginFrame(const PluginFrameState& s, bool forceContinuous)
 {
 	PluginFrameDecision d;
+
+	// スリープ中：誰も描かない。動き続けるもの（keepUpdating）だけ、頼んだ時刻に起こす。
+	// 頼んでいなければ起きた時に眠っていた分をまとめて受け取る（オフライン報酬と同じ）
+	if (s.asleep) {
+		d.update = s.keepUpdating && s.timerDue;
+		return d;
+	}
 
 	// A. 見えない間は描かない。更新は keepUpdating の時だけ
 	if (!s.visible) {
@@ -106,13 +114,34 @@ inline PluginFrameDecision DecidePluginFrame(const PluginFrameState& s, bool for
 // このプラグインのためにループを毎フレーム回す必要があるか（表示中で、段階0か一時的に常時）
 inline bool NeedsEveryFrame(const PluginFrameState& s, bool forceContinuous)
 {
+	if (s.asleep) return false;
 	return s.visible && (forceContinuous || s.continuous || s.policy == UpdatePolicy::Always);
 }
 
 // 描画せずに更新だけを一定間隔で回す必要があるか（退避中も動き続けるもの）
 inline bool NeedsPacedUpdate(const PluginFrameState& s)
 {
+	if (s.asleep) return false;   // スリープ中は頼まれた時刻にだけ起こす
 	return !s.visible && s.keepUpdating;
+}
+
+//------------------------------------------------------------
+// 放置でのスリープ（3段階目）
+//   idleSeconds … 設定（0 = 無効）
+//   lastInputMs … 最後に入力があった時刻
+//------------------------------------------------------------
+// 放置の時間に達したか
+inline bool IdleExpired(long long nowMs, long long lastInputMs, int idleSeconds)
+{
+	if (idleSeconds <= 0) return false;
+	return nowMs - lastInputMs >= (long long)idleSeconds * 1000;
+}
+
+// 次に放置を確かめる時刻（無効なら WakeTimer::kNone）。この時刻にだけ起きればよい
+inline long long IdleCheckAt(long long lastInputMs, int idleSeconds)
+{
+	if (idleSeconds <= 0) return WakeTimer::kNone;
+	return lastInputMs + (long long)idleSeconds * 1000;
 }
 
 //------------------------------------------------------------
