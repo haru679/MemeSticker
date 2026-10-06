@@ -1,8 +1,12 @@
 //============================================================
 // NotificationCenter — 基盤の通知（トースト）
 //
-//   システム台帳（層4。基盤専用・いちばん手前）に1枚のサーフェスを置き、
-//   最大3件を縦に並べて出す（新しいものが下）。
+//   システム台帳（層4。基盤専用・いちばん手前）に1枚のサーフェスを置き、縦に4段並べる。
+//     ・モード通知（1段）… 基盤のモードの切り替え（クリック透過・常時描画）。
+//                         何度切り替えても1段を上書きする（3段に積むと読みにくいため）
+//     ・通常の通知（3段）… それ以外。新しいものほどモード通知の近くに出る
+//   段の向きは置き場所に合わせる。下寄り（基準が下）なら下から「モード → 通常」、
+//   上寄り・中央なら上から「モード → 通常」。モード通知が無い時は、通常の通知が端から詰める。
 //     ・文だけの通知 … 2.5秒で消える
 //     ・ボタン付き   … 押されるまで残る（はい／いいえ、詰み防止の逃げ道など）
 //   すべての通知に × を付ける（Windows の通知と同じ）。ボタン付きを × で閉じた時は
@@ -36,6 +40,8 @@ public:
 
 	// 文だけの通知（2.5秒で消える）
 	void Show(const std::string& text);
+	// モード通知（1段を上書き。2.5秒で消える）
+	void ShowMode(const std::string& text);
 	// ボタン付きの通知（押されるか × まで残る）
 	void Show(const std::string& text, const std::vector<std::string>& buttons, Result onResult);
 
@@ -65,9 +71,12 @@ private:
 	void Draw(const DrawContext* dc);
 	int  HitTest(const HitTestContext* hc) const;
 	void Layout();                       // 各通知の × とボタンの矩形を決める
-	RECT SlotRect(int slot) const;       // 下から slot 番目の枠（0 = いちばん下）
+	RECT SlotRect(int slot) const;       // 端から slot 番目の枠（0 = 端。向きは置き場所で決まる）
+	bool FromBottom() const;             // 下から積むか（置き場所の基準が下寄りなら true）
+	void LayoutItem(Item& it, const RECT& r);
 	void Push(Item item);
 	void Finish(size_t index, int result);   // 閉じて、押された時の処理を呼ぶ
+	void FinishMode();                       // モード通知を閉じる
 
 	SurfaceManager* m_ledger = nullptr;
 	InputState*     m_input = nullptr;
@@ -78,6 +87,9 @@ private:
 	bool m_moveMode = false;
 	bool m_dirty = false;
 	long long m_nowMs = 0;
-	std::vector<Item> m_items;           // 古い順（最大3件）
+	std::vector<Item> m_items;           // 通常の通知。古い順（最大3件）
+	Item m_mode;                         // モード通知（1段）
+	bool m_hasMode = false;
+	Anchor m_layoutAnchor = Anchor::BottomCenter;   // 最後に並べた時の基準（向きが変わったら並べ直す）
 	UiStyle m_style;
 };

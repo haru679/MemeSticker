@@ -61,7 +61,11 @@ namespace {
 	SurfaceManager     g_systemSurfaces;
 	NotificationCenter g_notify;
 	HostLayout         g_layout;            // 状態表示・通知の置き場所（config/_host/layout.json）
-	int                g_rejectedCount = 0; // 読み込めなかったプラグインの数（増えたら通知する）            // 状態表示（フォーカス等）
+	int                g_rejectedCount = 0; // 読み込めなかったプラグインの数（増えたら通知する）
+	// 設定画面から位置を変更中か（この間に動かした位置だけを保存する）。
+	// 状態表示の移動モード（ホットキー）は、邪魔な時にどけるためのもので保存しない
+	bool               g_layoutEditStatus = false;
+	bool               g_layoutEditNotify = false;            // 状態表示（フォーカス等）
 	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
 	std::wstring   g_configDir;              // config フォルダ。ユーザーの変更差分を置く
 	int            g_cursorX = 0, g_cursorY = 0;   // 最後のカーソル位置（UIのホバー判定用）
@@ -448,6 +452,11 @@ void ApplyPanelPositions()
 // 右下に置いたものは右下基準で残るので、解像度が変わっても右下に残る
 void SaveDraggedPanel(int surfaceId)
 {
+	// 設定画面から位置を変更している時だけ保存する（ホットキーでどけただけなら残さない）
+	const bool editing = (surfaceId == g_statusPanel.SurfaceId() && g_layoutEditStatus)
+		|| (surfaceId == g_notify.SurfaceId() && g_layoutEditNotify);
+	if (!editing) return;
+
 	Placement pl{};
 	if (!g_systemSurfaces.GetPlacement(surfaceId, pl)) return;
 	// 見た目の位置は同じまま、近い方向の基準に付け替える
@@ -553,8 +562,8 @@ void RunHotkey(const std::string& id)
 	else if (id == "interact") {
 		g_hookActive = !g_hookActive;           // 対話⇄鑑賞をトグル
 		SetHook(g_hookActive, GetModuleHandleW(nullptr));
-		g_notify.Show(g_hookActive ? "クリック透過：OFF（描かれている所はクリックを拾う）"
-		                           : "クリック透過：ON（全部を素通し）");
+		g_notify.ShowMode(g_hookActive ? "クリック透過：OFF（描かれている所はクリックを拾う）"
+		                               : "クリック透過：ON（全部を素通し）");
 	}
 	else if (id == "reload") {
 		// plugins フォルダを再走査し、増減したDLLだけを反映する。
@@ -610,14 +619,13 @@ void RunHotkey(const std::string& id)
 		// （切り替えて直るなら、描き直しの申請漏れ）。設定UIができたらそちらへ移す
 		// 全体を切り替える。その場限りで保存しない（プラグインごとの設定は設定画面で保存する）
 		g_forceContinuous = !g_forceContinuous;
-		g_notify.Show(g_forceContinuous ? "常時描画：ON（検証用・保存しない）" : "常時描画：OFF");
+		g_notify.ShowMode(g_forceContinuous ? "常時描画：ON（検証用・保存しない）" : "常時描画：OFF");
 		g_needsRedraw = true;
 	}
 	else if (id == "status_drag") {
-		// 層4の移動モード：状態表示と、通知の見本の枠をドラッグで動かせる
-		const bool on = !g_statusPanel.IsInteractive();
-		g_statusPanel.SetInteractive(on);
-		g_notify.SetMoveMode(on);
+		// 状態表示の移動モード：邪魔な時にどけるためのもの（動かした位置は保存しない）。
+		// 位置を決めて残したい時は、設定画面の「状態表示の位置」から変更する
+		g_statusPanel.SetInteractive(!g_statusPanel.IsInteractive());
 		g_needsRedraw = true;
 	}
 }
@@ -884,7 +892,23 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	// ランチャーのヘッダから設定画面・キー設定画面を開けるようにする
 	// （ホットキーを覚えていなくても辿り着ける。既に出ていれば手前に出すだけ）
-	g_settingsPanel.SetLayout(&g_layout, []() { ApplyPanelPositions(); });
+	g_settingsPanel.SetLayout(&g_layout, []() { ApplyPanelPositions(); },
+		[](const std::string& key, bool on) {
+			// 設定画面から位置の変更を始める・終える。この間に動かした位置は保存される
+			if (key == "statusPos") { g_layoutEditStatus = on; g_statusPanel.SetInteractive(on); }
+			else if (key == "notifyPos") { g_layoutEditNotify = on; g_notify.SetMoveMode(on); }
+			g_needsRedraw = true;
+		});
+	// ホットキー一覧の「実行」：ホットキーを押したのと同じ経路で実行する
+	g_hotkeyPanel.SetOnRun([](int owner, const std::string& id) {
+		if (g_textInput.IsAnyActive()) g_textInput.Cancel();
+		if (owner == MEMESTICKER_HOST_PLUGINID) { RunHotkey(id); return; }
+		bool deliverOnStart = false;
+		for (const HotkeyEntry& e : g_hotkeys.Entries())
+			if (e.owner == owner && e.id == id) { deliverOnStart = e.deliverOnStart; break; }
+		g_pluginManager.DispatchHotkey(owner, id.c_str(), deliverOnStart);
+		g_needsRedraw = true;
+	});
 	g_settingsPanel.SetOnSaved([]() { g_notify.Show("設定を保存しました"); });
 	g_hotkeyPanel.SetOnSaved([]() { g_notify.Show("キー設定を保存しました"); });
 	g_launcher.SetOpenSettings([]() { g_settingsPanel.SetVisible(true); g_needsRedraw = true; });

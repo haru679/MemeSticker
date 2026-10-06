@@ -50,11 +50,15 @@ public:
     // モニターのリフレッシュレート。描画の上限の表示（実際に何fpsになるか）に使う。
     void SetRefreshHz(int hz) { m_refreshHz = hz; m_dirty = true; }
 
-    // 基盤の画面（状態表示・通知）の置き場所。位置はドラッグで決めてすぐ保存される
-    // （Save・破棄の対象外）。ここでは今の Anchor を見せ、Reset で既定に戻すだけ。
-    // onReset は戻した位置を画面へ当てる処理（main が持つ）
-    void SetLayout(HostLayout* layout, std::function<void()> onReset) {
-        m_layout = layout; m_onLayoutReset = std::move(onReset); m_dirty = true;
+    // 基盤の画面（状態表示・通知）の置き場所。値のボタンを押すと位置の変更を始め、
+    // もう一度押すと終える。変更中はドラッグで動かせ、離した位置がすぐ保存される
+    // （Save・破棄の対象外。起動した時の位置になる）。Reset で既定に戻す。
+    //   onReset … 戻した位置を画面へ当てる処理
+    //   onEdit  … 位置の変更の開始(true)・終了(false)。key は "statusPos" か "notifyPos"
+    using EditFn = std::function<void(const std::string& key, bool on)>;
+    void SetLayout(HostLayout* layout, std::function<void()> onReset, EditFn onEdit) {
+        m_layout = layout; m_onLayoutReset = std::move(onReset); m_onLayoutEdit = std::move(onEdit);
+        m_dirty = true;
     }
 
 private:
@@ -90,6 +94,9 @@ private:
     int  m_refreshHz = 0;
     HostLayout* m_layout = nullptr;
     std::function<void()> m_onLayoutReset;
+    EditFn      m_onLayoutEdit;
+    std::string m_editingKey;      // 位置を変更中の項目（空なら無し）
+    void StopLayoutEdit();         // 位置の変更を終える（閉じる時など）
     // 置き場所の項目か（すぐ保存されるので、Save の対象にしない）
     static bool IsLayoutKey(const std::string& key) { return key == "statusPos" || key == "notifyPos"; }
 

@@ -97,8 +97,18 @@ void SettingsPanel::Create(SurfaceManager& surfaces, PluginManager& plugins, Hos
         [this](const HitTestContext* hc) { return HitTest(hc); });
 }
 
+void SettingsPanel::StopLayoutEdit()
+{
+    if (m_editingKey.empty()) return;
+    const std::string key = m_editingKey;
+    m_editingKey.clear();
+    if (m_onLayoutEdit) m_onLayoutEdit(key, false);
+    m_dirty = true;
+}
+
 void SettingsPanel::SetVisible(bool v)
 {
+    if (!v) StopLayoutEdit();   // 閉じたら位置の変更も終える
     // 保存せずに閉じたら、保存してある状態に戻す（✕・ホットキー・ランチャーのどれでも同じ）
     if (!v && m_visible && m_unsaved) DiscardAll();
     m_visible = v;
@@ -129,8 +139,8 @@ void SettingsPanel::RefreshRows()
         r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "statusPos";
         r.label = "状態表示の位置";
-        r.note = "移動モード（Ctrl+Alt+Shift+F）でドラッグして動かします。動かすとすぐ保存され、"
-                 "近い方向（右上など）を基準に残ります。Reset で既定（右上）に戻します";
+        r.note = "値を押すと位置の変更を始め、ドラッグで動かせます。もう一度押すと終わります。"
+                 "離した位置がすぐ保存され、起動した時の位置になります。Reset で既定（右上）に戻します";
         r.choice = true;
         m_rows.push_back(r);
     }
@@ -139,8 +149,8 @@ void SettingsPanel::RefreshRows()
         r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "notifyPos";
         r.label = "通知の位置";
-        r.note = "移動モード（Ctrl+Alt+Shift+F）で見本の枠をドラッグして動かします。動かすとすぐ保存されます。"
-                 "Reset で既定（下の中央・タスクバーの少し上）に戻します";
+        r.note = "値を押すと見本の枠が出て、ドラッグで動かせます。もう一度押すと終わります。"
+                 "離した位置がすぐ保存されます。Reset で既定（下の中央・タスクバーの少し上）に戻します";
         r.choice = true;
         m_rows.push_back(r);
     }
@@ -315,7 +325,13 @@ bool SettingsPanel::Update()
         if (m_rows[i].choice) {
             const std::string& key = m_rows[i].key;
             if (m_btnToggle[i].Update(mx, my, down, pressed, released)) {
-                if (!IsLayoutKey(key)) { ChoiceNext(key); m_unsaved = true; }   // 置き場所は表示だけ
+                if (IsLayoutKey(key)) {
+                    // 置き場所：押すたびに位置の変更を始める・終える（同時に1つだけ）
+                    const bool on = (m_editingKey != key);
+                    StopLayoutEdit();
+                    if (on) { m_editingKey = key; if (m_onLayoutEdit) m_onLayoutEdit(key, true); }
+                }
+                else { ChoiceNext(key); m_unsaved = true; }
                 return true;
             }
             if (m_btnReset[i].Update(mx, my, down, pressed, released)) {
@@ -443,6 +459,7 @@ std::string SettingsPanel::ChoiceLabel(const std::string& key) const
     if (key == "sleepSeconds") return HostSettings::SleepLabel(m_host->sleepSeconds);
     if (key == "renderLimit")  return HostSettings::RenderLimitLabel(m_host->renderLimit, m_refreshHz);
     if (key == "statusPos" || key == "notifyPos") {
+        if (key == m_editingKey) return "移動中（押して終了）";
         if (!m_layout) return "既定";
         const PanelPosition& p = (key == "statusPos") ? m_layout->status : m_layout->notify;
         return p.custom ? std::string(AnchorName(p.anchor)) + " 基準" : std::string("既定");

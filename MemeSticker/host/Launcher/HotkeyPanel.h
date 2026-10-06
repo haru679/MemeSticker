@@ -5,7 +5,9 @@
 //   見出しを挟む（見出しの文字は plugin.json の displayName）。基盤は先頭に
 //   来るので見出しを付けない。
 //
-//   一覧の各行は [機能名] [今の割り当て] [消す] [既定に戻す]。
+//   一覧の各行は [機能名] [実行] [今の割り当て] [消す] [既定に戻す]。
+//   「実行」はホットキーを押したのと同じことをするボタン。使う頻度が低くて
+//   キーを割り当てるほどではない機能を、この画面から呼べるようにする。
 //   割り当ての欄を押すと「待機中」になり、次に押したキーがそのまま入る。
 //   Esc で取りやめ。
 //
@@ -63,6 +65,10 @@ public:
     // 一覧を取り直す。プラグインの読み込み・アンロードの後に呼ぶ。
     void RefreshRows();
 
+    // 「実行」を押した時に呼ぶ処理（main がホットキーを押したのと同じ経路で実行する）
+    using RunFn = std::function<void(int owner, const std::string& id)>;
+    void SetOnRun(RunFn fn) { m_onRun = std::move(fn); }
+
     // Save した時に呼ぶ処理（main が通知を出す）
     void SetOnSaved(std::function<void()> fn) { m_onSaved = std::move(fn); }
 
@@ -75,7 +81,7 @@ private:
     std::string DetailText() const;      // 選んだ行の詳細（同じキーを持つ相手）
     void ApplyRowRects();
 
-    struct RowRects { RECT name, key, clear, reset; };
+    struct RowRects { RECT name, run, key, clear, reset; };
     RowRects RowLayout(int i) const;
 
     SurfaceManager* m_surfaces = nullptr;
@@ -97,6 +103,7 @@ private:
     std::string m_captureId;
 
     std::function<void()> m_onSaved;
+    RunFn m_onRun;
     bool     m_unsaved = false;   // 未保存の変更があるか（Save の表示に使う）
 
     // 詳細欄に出す行。ボタン以外の場所を押すと選ばれ、同じ場所を押すと外れる。
@@ -107,6 +114,7 @@ private:
     UiList   m_list;
     UiButton m_btnSave;
     UiButton m_btnClose;    // ✕：閉じる（未保存の変更は捨てる）
+    std::vector<UiButton> m_btnRun;     // 実行（ホットキーを押したのと同じ）
     std::vector<UiButton> m_btnKey;     // 割り当ての欄（押すと待機に入る）
     std::vector<UiButton> m_btnClear;   // 割り当てを消す
     std::vector<UiButton> m_btnReset;   // 既定に戻す

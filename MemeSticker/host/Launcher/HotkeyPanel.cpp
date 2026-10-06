@@ -17,10 +17,11 @@ namespace {
     const int kNameW  = 240;   // 機能名（見切る）
     const int kKeyW   = 170;   // 今の割り当て
     const int kMiniW  = 62;    // 消す／既定に戻す
+    const int kRunW   = 62;    // 実行
     const int kSaveW  = 74;    // 保存
     const int kCloseW = 34;    // ✕
 
-    const int kPanelW = kPad + kNameW + kGap + kKeyW + kGap + kMiniW + kGap
+    const int kPanelW = kPad + kNameW + kGap + kRunW + kGap + kKeyW + kGap + kMiniW + kGap
                       + kMiniW + kGap + kScrollW + kPad;
     // 一覧の下に詳細欄。選んだ行について、同じキーを持つ相手を並べる。
     const int kDetailLines = 4;
@@ -54,6 +55,7 @@ HotkeyPanel::RowRects HotkeyPanel::RowLayout(int i) const
     RowRects r{};
     LONG x = row.left;
     r.name  = RECT{ x, row.top, x + kNameW, row.bottom };  x = r.name.right + kGap;
+    r.run   = RECT{ x, row.top, x + kRunW, row.bottom };   x = r.run.right + kGap;
     r.key   = RECT{ x, row.top, x + kKeyW, row.bottom };   x = r.key.right + kGap;
     r.clear = RECT{ x, row.top, x + kMiniW, row.bottom };  x = r.clear.right + kGap;
     r.reset = RECT{ x, row.top, x + kMiniW, row.bottom };
@@ -65,10 +67,11 @@ void HotkeyPanel::ApplyRowRects()
     for (size_t i = 0; i < m_rows.size(); ++i) {
         if (m_rows[i].isHeader) {
             // 見出しにボタンは無い。矩形を潰して当たらないようにする。
-            m_btnKey[i].rect = m_btnClear[i].rect = m_btnReset[i].rect = RECT{ 0, 0, 0, 0 };
+            m_btnRun[i].rect = m_btnKey[i].rect = m_btnClear[i].rect = m_btnReset[i].rect = RECT{ 0, 0, 0, 0 };
             continue;
         }
         const RowRects r = RowLayout((int)i);
+        m_btnRun[i].rect   = r.run;
         m_btnKey[i].rect   = r.key;
         m_btnClear[i].rect = r.clear;
         m_btnReset[i].rect = r.reset;
@@ -180,6 +183,7 @@ void HotkeyPanel::RefreshRows()
     m_selectedRow = -1;
 
     m_list.count = (int)m_rows.size();
+    m_btnRun.assign(m_rows.size(), UiButton{});
     m_btnKey.assign(m_rows.size(), UiButton{});
     m_btnClear.assign(m_rows.size(), UiButton{});
     m_btnReset.assign(m_rows.size(), UiButton{});
@@ -333,6 +337,7 @@ bool HotkeyPanel::Update()
             if (b.hovered || b.pressed) changed = true;
             b.hovered = false; b.pressed = false;
             };
+        for (auto& b : m_btnRun)   clear(b);
         for (auto& b : m_btnKey)   clear(b);
         for (auto& b : m_btnClear) clear(b);
         for (auto& b : m_btnReset) clear(b);
@@ -379,10 +384,16 @@ bool HotkeyPanel::Update()
         if (!m_list.RowVisible((int)i)) continue;
         if (m_rows[i].isHeader) continue;   // 見出しは押せない
 
+        const bool hx = m_btnRun[i].hovered;
         const bool hk = m_btnKey[i].hovered;
         const bool hc = m_btnClear[i].hovered;
         const bool hr = m_btnReset[i].hovered;
 
+        // 実行：ホットキーを押したのと同じ（キーを割り当てていなくても呼べる）
+        if (m_btnRun[i].Update(mx, my, down, pressed, released)) {
+            if (m_onRun) m_onRun(m_rows[i].owner, m_rows[i].id);
+            return true;
+        }
         // 割り当ての欄を押すと待機に入る
         if (m_btnKey[i].Update(mx, my, down, pressed, released)) {
             m_capturing = true;
@@ -402,7 +413,7 @@ bool HotkeyPanel::Update()
             m_unsaved = true;
             return true;
         }
-        if (m_btnKey[i].hovered != hk || m_btnClear[i].hovered != hc
+        if (m_btnRun[i].hovered != hx || m_btnKey[i].hovered != hk || m_btnClear[i].hovered != hc
             || m_btnReset[i].hovered != hr) changed = true;
     }
 
@@ -504,6 +515,7 @@ void HotkeyPanel::Draw(const DrawContext* dc)
         else             dc->FillRect(dc->impl, kb.rect, c.r, c.g, c.b, c.a);
         UiDrawTextCentered(dc, kb.rect, label.c_str());
 
+        UiDrawButton(dc, m_btnRun[i], "実行", m_style);
         UiDrawButton(dc, m_btnClear[i], "Clear", m_style);
         UiDrawButton(dc, m_btnReset[i], "Reset", m_style);
     }
