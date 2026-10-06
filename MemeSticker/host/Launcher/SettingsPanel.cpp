@@ -122,6 +122,16 @@ void SettingsPanel::RefreshRows()
         r.choice = true;
         m_rows.push_back(r);
     }
+    {
+        Row r;
+        r.owner = MEMESTICKER_HOST_PLUGINID;
+        r.key = "renderLimit";
+        r.label = "描画の上限";
+        r.note = "これ以上は描かない、という天井。上限を超えない範囲で、モニターの書き換えが"
+                 "割り切れる一番高い値で描く（間隔が均等になり滑らか）。押すたびに切り替わります。すぐ反映";
+        r.choice = true;
+        m_rows.push_back(r);
+    }
 
     // 動作中・停止中のプラグイン。読み込めなかったものは出さない
     std::vector<PluginManager::PluginInfo> list = m_plugins->ListPlugins(false);
@@ -278,15 +288,16 @@ bool SettingsPanel::Update()
         const bool ht = m_btnToggle[i].hovered;
         const bool hr = m_btnReset[i].hovered;
 
-        // 選択肢の項目（基盤のスリープ）：押すたびに次の選択肢へ
+        // 選択肢の項目（基盤）：押すたびに次の選択肢へ
         if (m_rows[i].choice) {
+            const std::string& key = m_rows[i].key;
             if (m_btnToggle[i].Update(mx, my, down, pressed, released)) {
-                m_host->sleepSeconds = HostSettings::NextSleepChoice(m_host->sleepSeconds);
+                ChoiceNext(key);
                 m_unsaved = true;
                 return true;
             }
             if (m_btnReset[i].Update(mx, my, down, pressed, released)) {
-                if (!m_host->IsDefault()) { m_host->sleepSeconds = HostSettings().sleepSeconds; m_unsaved = true; }
+                if (!ChoiceIsDefault(key)) { ChoiceReset(key); m_unsaved = true; }
                 return true;
             }
             if (m_btnToggle[i].hovered != ht || m_btnReset[i].hovered != hr) changed = true;
@@ -341,9 +352,10 @@ void SettingsPanel::Draw(const DrawContext* dc)
 
         if (m_rows[i].choice) {
             std::string label = m_rows[i].label;
-            if (!m_host->IsDefault()) label += " *";
+            if (!ChoiceIsDefault(m_rows[i].key)) label += " *";
             UiDrawTextClipped(dc, r.name, label.c_str(), 4);
-            UiDrawButton(dc, m_btnToggle[i], HostSettings::SleepLabel(m_host->sleepSeconds), m_style);
+            const std::string value = ChoiceLabel(m_rows[i].key);
+            UiDrawButton(dc, m_btnToggle[i], value.c_str(), m_style);
             UiDrawButton(dc, m_btnReset[i], "Reset", m_style);
             continue;
         }
@@ -366,4 +378,35 @@ void SettingsPanel::Draw(const DrawContext* dc)
     const int hv = m_list.hoveredRow;
     if (hv >= 0 && hv < (int)m_rows.size() && !m_rows[hv].isHeader && !m_rows[hv].note.empty())
         UiDrawTextWrapped(dc, NoteRect(), m_rows[hv].note.c_str(), 4);
+}
+
+//------------------------------------------------------------
+// 選択肢の項目（基盤）
+//------------------------------------------------------------
+bool SettingsPanel::ChoiceIsDefault(const std::string& key) const
+{
+    const HostSettings d;
+    if (key == "sleepSeconds") return m_host->sleepSeconds == d.sleepSeconds;
+    if (key == "renderLimit")  return m_host->renderLimit == d.renderLimit;
+    return true;
+}
+
+void SettingsPanel::ChoiceNext(const std::string& key)
+{
+    if (key == "sleepSeconds") m_host->sleepSeconds = HostSettings::NextSleepChoice(m_host->sleepSeconds);
+    else if (key == "renderLimit") m_host->renderLimit = HostSettings::NextRenderLimit(m_host->renderLimit);
+}
+
+void SettingsPanel::ChoiceReset(const std::string& key)
+{
+    const HostSettings d;
+    if (key == "sleepSeconds") m_host->sleepSeconds = d.sleepSeconds;
+    else if (key == "renderLimit") m_host->renderLimit = d.renderLimit;
+}
+
+std::string SettingsPanel::ChoiceLabel(const std::string& key) const
+{
+    if (key == "sleepSeconds") return HostSettings::SleepLabel(m_host->sleepSeconds);
+    if (key == "renderLimit")  return HostSettings::RenderLimitLabel(m_host->renderLimit, m_refreshHz);
+    return std::string();
 }

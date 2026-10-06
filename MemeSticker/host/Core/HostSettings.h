@@ -8,6 +8,7 @@
 //============================================================
 #pragma once
 #include <string>
+#include <cstdio>
 #include "ConfigPaths.h"
 #include "Json.h"
 #include "JsonWriter.h"
@@ -40,7 +41,34 @@ struct HostSettings
 		return SleepChoice(0);
 	}
 
-	bool IsDefault() const { return sleepSeconds == HostSettings().sleepSeconds; }
+	// 描画の上限（fps。0 = モニターに合わせる）。上限を超えない範囲で、モニターの
+	// 書き換えが割り切れる一番高い値で描く（FrameScheduler.h の RenderDivisor）
+	int renderLimit = 0;
+
+	static int NextRenderLimit(int limit) {
+		static const int v[] = { 0, 60, 30 };
+		for (int i = 0; i < 3; ++i) if (v[i] == limit) return v[(i + 1) % 3];
+		return v[0];
+	}
+	// 設定画面の表示。実際に何fpsになるかも並べる（例：「60（このモニターでは48）」）
+	static std::string RenderLimitLabel(int limit, int refreshHz) {
+		char buf[64];
+		if (limit <= 0) {
+			if (refreshHz > 0) sprintf_s(buf, "モニターに合わせる（%d）", refreshHz);
+			else               sprintf_s(buf, "モニターに合わせる");
+			return buf;
+		}
+		const int divisor = (refreshHz > 0 && limit < refreshHz) ? (refreshHz + limit - 1) / limit : 1;
+		const double fps = refreshHz > 0 ? (double)refreshHz / divisor : (double)limit;
+		if (refreshHz > 0 && (int)(fps + 0.5) != limit) sprintf_s(buf, "%d（このモニターでは%.4g）", limit, fps);
+		else                                            sprintf_s(buf, "%d", limit);
+		return buf;
+	}
+
+	bool IsDefault() const {
+		const HostSettings d;
+		return sleepSeconds == d.sleepSeconds && renderLimit == d.renderLimit;
+	}
 
 	void Load(const std::wstring& configDir) {
 		*this = HostSettings();   // 先に既定へ戻す（ファイルに無い項目は既定のまま）
@@ -50,6 +78,8 @@ struct HostSettings
 		j.Parse(text);
 		sleepSeconds = j.GetInt("sleepSeconds", sleepSeconds);
 		if (sleepSeconds < 0) sleepSeconds = 0;
+		renderLimit = j.GetInt("renderLimit", renderLimit);
+		if (renderLimit < 0) renderLimit = 0;
 	}
 
 	// 既定と同じならファイルを消す（手で消したのと同じ状態に揃える）
@@ -61,6 +91,7 @@ struct HostSettings
 		JsonWriter w;
 		w.BeginObject();
 		w.Int("sleepSeconds", sleepSeconds);
+		w.Int("renderLimit", renderLimit);
 		w.EndObject();
 		ConfigWriteText(path, w.Result());
 	}

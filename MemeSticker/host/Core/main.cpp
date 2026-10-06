@@ -70,8 +70,22 @@ namespace {
 
 	// スリープ（ダーティの3段階目）。放置・ロック・画面の消灯で、描画と更新を止める
 	bool           g_sleeping = false;
-	bool           g_drawSleepFrame = false;
-	bool           g_statWindowReset = false;  // 状態表示の集計を始め直す（スリープの出入り）   // 眠る直前に1回だけ描く（状態表示に「スリープ中」を出す）
+	bool           g_drawSleepFrame = false;   // 眠る直前に1回だけ描く（状態表示に「スリープ中」を出す）
+	bool           g_statWindowReset = false;  // 状態表示の集計を始め直す（スリープの出入り）
+
+	// 描画の上限（設計メモ：フレームレート）。モニターの書き換えが割り切れる値で描く
+	int            g_refreshHz = 60;        // モニターのリフレッシュレート（起動時と解像度変更時に取り直す）
+	long long      g_lastPresentMs = -1;    // 前回描いた時刻（次に描いてよい時刻の基準）
+	// ループの待ちに使う高精度タイマー。timeBeginPeriod（OS全体の精度を変える）を使わずに、
+	// 1ms程度の精度で起きるため。作れない環境（Windows 10 1803 より前）では nullptr のまま
+	HANDLE         g_waitTimer = nullptr;
+	// 次の絵を渡す権利を持っているか（待機オブジェクトで受け取った・確かめて得た）。
+	// 描きたいのに権利が無い時は、待機オブジェクトもループの待ちに入れる
+	bool           g_frameSlot = false;
+	bool           g_wantFrameSlot = false;   // 描きたいのに権利が無い（次の待ちで権利を待つ）
+	// フックが入力（マウス・キー）を見た。入力で起こされた周回を、全体の Loop から除くため
+	bool           g_inputSeen = false;
+	int            g_inputEvents = 0;      // フックが受けた入力の数（状態表示用。1秒ごとに数え直す）
 	long long      g_lastInputMs = 0;       // 最後にフックで入力を見た時刻（NowMs）
 	bool           g_locked = false;        // ロック中
 	bool           g_displayOff = false;    // 画面が消えている
@@ -125,6 +139,17 @@ long long NowMs()
 	return (long long)(c.QuadPart / (freq.QuadPart / 1000));
 }
 
+// モニターのリフレッシュレート(Hz)。取れなければ60とみなす。
+// 59.94Hz のような値は59と返ることがあるので、近い整数に丸めて扱う。
+int QueryRefreshHz()
+{
+	DEVMODEW dm = {};
+	dm.dmSize = sizeof(dm);
+	if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
+		return (int)dm.dmDisplayFrequency;
+	return 60;
+}
+
 // 持ち主を起こす。基盤なら基盤のUIを更新するためにフレームを回し、
 // DLLなら（段階1以上でも）そのDLLの OnUpdate を呼ばせる。
 void WakeOwner(int owner)
@@ -148,6 +173,8 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 	static int s_buttonsDown = 0;                     // 押されているマウスボタンの数
 	if (nCode == HC_ACTION) {
 		g_lastInputMs = NowMs();   // 放置の判定に使う（眠っていれば、次のループで起きる）
+		g_inputSeen = true;
+		++g_inputEvents;
 		MSLLHOOKSTRUCT* ms = (MSLLHOOKSTRUCT*)lParam;   // カーソル座標(スクリーン)
 		int x = ms->pt.x;
 		int y = ms->pt.y;
@@ -245,6 +272,8 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 
 	if (nCode == HC_ACTION) {
 		g_lastInputMs = NowMs();   // 放置の判定に使う
+		g_inputSeen = true;
+		++g_inputEvents;
 		KBDLLHOOKSTRUCT* kb = (KBDLLHOOKSTRUCT*)lParam;
 		int  vk = (int)kb->vkCode;
 		bool down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
@@ -595,6 +624,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		const int w = GetSystemMetrics(SM_CXSCREEN);
 		const int h = GetSystemMetrics(SM_CYSCREEN);
 		g_surfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+		// リフレッシュレートも変わり得る（描画の上限の割り切れる値が変わる）
+		g_refreshHz = QueryRefreshHz();
+		g_settingsPanel.SetRefreshHz(g_refreshHz);
 		g_needsRedraw = true;
 		return 0;
 	}
@@ -713,6 +745,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	}
 
 	// === 状態表示（フォーカス等。既定は非表示、ホットキーで出す）===
+	g_statusPanel.SetInput(g_cursorX, g_cursorY, g_wheelNotches);
 	g_statusPanel.Create(g_surfaces,
 		[](int id) { return g_pluginManager.DisplayNameOf(id); });
 
@@ -736,6 +769,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		});
 
 	// === 設定画面（既定では出さない。ランチャーの Settings から開く）===
+	g_refreshHz = QueryRefreshHz();
+	g_settingsPanel.SetRefreshHz(g_refreshHz);
 	g_settingsPanel.Create(g_surfaces, g_pluginManager, g_hostSettings, g_hostInput,
 		g_cursorX, g_cursorY, g_wheelNotches, g_configDir);
 
@@ -858,11 +893,23 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_nowMs = NowMs();
 	g_pluginManager.SetClockSource(&g_nowMs);
 	long long prevMs = g_nowMs;
+
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+	// 高精度の待機タイマー（初期化時に1回だけ作る）
+	g_waitTimer = CreateWaitableTimerExW(nullptr, nullptr,
+		CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	if (!g_waitTimer) OutputDebugStringW(L"[MemeSticker] 高精度タイマーが使えない環境。通常の待ち方にする\n");
 	g_lastInputMs = g_nowMs;   // 起動した時を最後の入力とみなす
 
 	// 状態表示の数値（1秒ごとに集計）
 	long long statStart = g_nowMs;
+	// 全体の回数。Loop は入力で起こされた周回を除く（マウスを動かすだけで大きく増え、
+	// 「止まっているか」が読めなくなるため）。入力そのものの数は別に数える
 	int statLoops = 0, statUpdates = 0, statDraws = 0;
+	int statFocusId = MEMESTICKER_NO_FOCUS;   // 集計を始めた時のフォーカス
+	long long statFocusUpd = 0, statFocusDraw = 0;   // その時点のフォーカス中プラグインの累計
 
 	bool running = true;
 	while (running)
@@ -882,16 +929,32 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		const bool paused = g_surfaces.IsPaused();
 		// 全体の常時描画（検証用）。プラグインごとの常時描画は設定画面で、PluginManager が扱う
 		const bool forceContinuous = g_forceContinuous;
-		const bool runNow = g_needsRedraw || g_wakeFrame
+		long long nextAt = g_pluginManager.NextWakeAt(paused);
+
+		// 描画の上限：モニターの書き換え何回につき1回描くか。4回以下なら Present の
+		// 同期の間隔だけで均等になる。それ以上の時だけ、次に描いてよい時刻で抑える
+		const int divisor = RenderDivisor(g_refreshHz, g_hostSettings.renderLimit);
+		g_renderer.SetSyncInterval(RenderSyncInterval(divisor));
+		const long long gateAt = RenderGateAt(g_lastPresentMs, g_refreshHz, divisor);
+		const bool frameWanted = g_needsRedraw
 			|| g_surfaces.HasAnimation()   // 基盤の画像アニメ（今は使っていない。あれば毎フレーム）
 			|| g_pluginManager.NeedsEveryFrame(paused, forceContinuous);
-		long long nextAt = g_pluginManager.NextWakeAt(paused);
+		// 入力で起こされた時はすぐ回す（更新はすぐ、描くのは枠が来てから）
+		bool runNow = g_wakeFrame;
+		// 描きたいのに次の絵を渡す権利が無い時は、待機オブジェクトで起きる（空回りしない）
+		const bool waitingSlot = g_wantFrameSlot && !g_frameSlot && g_renderer.FrameWaitHandle();
+		if (frameWanted) {
+			if (gateAt != WakeTimer::kNone && gateAt > g_nowMs) {
+				if (nextAt == WakeTimer::kNone || gateAt < nextAt) nextAt = gateAt;
+			}
+			else if (!waitingSlot) runNow = true;
+		}
 		long long wait = 0;
 		if (g_sleeping) {
 			// 眠っている間：入力・ロック解除・画面の点灯か、keepUpdating のDLLが頼んだ時刻まで眠る。
 			// ただし眠る直前の1回の描画がまだなら、待たずにそれを済ませる
 			//（毎フレーム回っていた時は、ここで眠りに入るので、描かずに眠ってしまう）
-			wait = g_drawSleepFrame ? 0 : ComputeWaitMs(g_nowMs, false, false, nextAt);
+			wait = (g_drawSleepFrame && !waitingSlot) ? 0 : ComputeWaitMs(g_nowMs, false, false, nextAt);
 		}
 		else {
 			if (g_statusPanel.IsVisible()) {
@@ -904,9 +967,33 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			wait = ComputeWaitMs(g_nowMs, runNow, g_pluginManager.NeedsPacedUpdate(paused), nextAt);
 		}
 
-		g_idleWaiting.store(wait != 0);
-		MsgWaitForMultipleObjectsEx(0, nullptr, wait < 0 ? INFINITE : (DWORD)wait,
+		// 待つもの：メッセージ（入力）・高精度タイマー・次の絵を渡せる印（描きたいのに
+		// 権利が無い時だけ）。どれか1つで起きる。Present の中では待たない
+		//（同じスレッドの低レベルフックを止めて、OS全体の入力を遅らせないため）
+		HANDLE handles[2];
+		DWORD  count = 0;
+		DWORD  frameIndex = (DWORD)-1;
+		bool   timerSet = false;
+		if (wait > 0 && g_waitTimer) {
+			LARGE_INTEGER due;
+			due.QuadPart = -(LONGLONG)wait * 10000;   // 100ns単位・負＝今からの相対時間
+			SetWaitableTimer(g_waitTimer, &due, 0, nullptr, nullptr, FALSE);
+			handles[count++] = g_waitTimer;
+			timerSet = true;
+		}
+		HANDLE frameHandle = g_renderer.FrameWaitHandle();
+		if (g_wantFrameSlot && !g_frameSlot && frameHandle && (!g_sleeping || g_drawSleepFrame)) {
+			frameIndex = count;
+			handles[count++] = frameHandle;
+		}
+		const DWORD timeout = timerSet ? INFINITE : (wait < 0 ? INFINITE : (DWORD)wait);
+		g_idleWaiting.store(wait != 0 && frameIndex == (DWORD)-1);
+		const DWORD r = MsgWaitForMultipleObjectsEx(count, count ? handles : nullptr, timeout,
 			QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+		if (timerSet) CancelWaitableTimer(g_waitTimer);
+		if (frameIndex != (DWORD)-1 && r == WAIT_OBJECT_0 + frameIndex) g_frameSlot = true;   // 権利を受け取った
+		// 待っていたのに、入力のメッセージで起きた周回か（予定の時刻・毎フレームで回った周回は含めない）
+		const bool wokeByMessage = (wait != 0) && (r == WAIT_OBJECT_0 + count);
 		g_idleWaiting.store(false);
 
 		// メッセージを捌く。フックもここで呼ばれ、起こす相手が決まる
@@ -924,7 +1011,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		const double deltaMs = (double)(g_nowMs - prevMs);
 		prevMs = g_nowMs;
 		g_wakeFrame = false;
-		++statLoops;
+		// この周回は入力で起きたものか（フックが入力を見て、メッセージで起きた）
+		const bool inputLoop = wokeByMessage && g_inputSeen;
+		g_inputSeen = false;
+		if (!inputLoop) ++statLoops;
 
 		// 基盤の画像アニメを進める。アニメがあれば描画も回す
 		bool animating = g_surfaces.AdvanceAnimations(deltaMs);
@@ -958,13 +1048,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		if (animating || forceContinuous) g_needsRedraw = true;
 
 		// 眠っている間は描かない（描き直しは起きた時にまとめて1回）。
-		// ただし眠る直前に1回だけ描き、状態表示に「スリープ中」を出す
-		if ((g_needsRedraw && !g_sleeping) || g_drawSleepFrame) {
+		// ただし眠る直前に1回だけ描き、状態表示に「スリープ中」を出す。
+		// 描画の上限で、次に描いてよい時刻より前なら描かずに溜めておく（枠が来たら1回描く）
+		const bool gateOpen = (gateAt == WakeTimer::kNone || g_nowMs >= gateAt);
+		const bool wantDraw = (g_needsRedraw && !g_sleeping && gateOpen) || g_drawSleepFrame;
+		// 次の絵を渡す権利が無ければ、描かずに溜めておく（次の待ちで権利を待つ）
+		if (wantDraw && !g_frameSlot) g_frameSlot = g_renderer.TryAcquireFrame();
+		g_wantFrameSlot = wantDraw && !g_frameSlot;
+		if (wantDraw && g_frameSlot) {
+			g_frameSlot = false;
 			g_needsRedraw = false;
 			g_drawSleepFrame = false;
 			g_renderer.BeginFrame();
 			g_renderManager.Draw(g_surfaces, g_renderer, &g_font);   // 台帳の状態を読み取り描画（画像・文字含む）
-			g_renderer.EndFrame();         // Present(1,0) … vsync同期
+			g_renderer.EndFrame();         // Present（同期の間隔は描画の上限で決まる）
+			g_lastPresentMs = NowMs();     // 書き換えの直後。次に描いてよい時刻の基準
 			++statDraws;
 		}
 
@@ -973,16 +1071,46 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			g_statWindowReset = false;
 			statStart = g_nowMs;
 			statLoops = statUpdates = statDraws = 0;
+			g_inputEvents = 0;
+			statFocusId = g_surfaces.FocusedPluginId();
+			statFocusUpd = g_pluginManager.UpdateCountOf(statFocusId);
+			statFocusDraw = g_pluginManager.RedrawCountOf(statFocusId);
 		}
 		if (!g_sleeping && g_nowMs - statStart >= 1000) {
 			const long long span = g_nowMs - statStart;
-			g_statusPanel.SetStats(
-				(int)(statLoops * 1000 / span), (int)(statUpdates * 1000 / span),
-				(int)(statDraws * 1000 / span),
-				g_pluginManager.AwakeReason(paused, forceContinuous), forceContinuous,
-				HostSettings::SleepLabel(g_hostSettings.sleepSeconds));
+			StatusStats st;
+			st.inputEvents = (int)((long long)g_inputEvents * 1000 / span);
+			st.loops   = (int)(statLoops * 1000 / span);
+			st.updates = (int)(statUpdates * 1000 / span);
+			st.draws   = (int)(statDraws * 1000 / span);
+			// フォーカス中のプラグインの回数。集計の途中でフォーカスが変わったら、
+			// その回は出さずに次の1秒から数える（別のプラグインの回数が混ざらないように）
+			const int focusId = g_surfaces.FocusedPluginId();
+			const long long focusUpd = g_pluginManager.UpdateCountOf(focusId);
+			const long long focusDraw = g_pluginManager.RedrawCountOf(focusId);
+			if (focusId == statFocusId && focusUpd >= 0 && statFocusUpd >= 0) {
+				st.focusUpdates = (int)((focusUpd - statFocusUpd) * 1000 / span);
+				st.focusDraws = (int)((focusDraw - statFocusDraw) * 1000 / span);
+			}
+			for (const PluginManager::AwakeEntry& a : g_pluginManager.AwakeList(paused, forceContinuous))
+				st.awake.push_back({ a.name, a.why });
+			st.continuousMode = forceContinuous;
+			st.sleep = HostSettings::SleepLabel(g_hostSettings.sleepSeconds);
+			g_statusPanel.SetStats(st);
+			// 描画の上限（実際の描画FPSと、設定した上限）
+			char limitBuf[96];
+			const double fps = RenderFps(g_refreshHz, g_hostSettings.renderLimit);
+			if (g_hostSettings.renderLimit > 0)
+				sprintf_s(limitBuf, "描画 %.4gfps（上限%d・モニター%dHz）", fps, g_hostSettings.renderLimit, g_refreshHz);
+			else
+				sprintf_s(limitBuf, "描画 %.4gfps（モニターに合わせる）", fps);
+			g_statusPanel.SetLimit(limitBuf);
 			statStart = g_nowMs;
 			statLoops = statUpdates = statDraws = 0;
+			g_inputEvents = 0;
+			statFocusId = g_surfaces.FocusedPluginId();
+			statFocusUpd = g_pluginManager.UpdateCountOf(statFocusId);
+			statFocusDraw = g_pluginManager.RedrawCountOf(statFocusId);
 		}
 	}
 
@@ -994,6 +1122,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	if (g_keyHook)   UnhookWindowsHookEx(g_keyHook);
 	WTSUnRegisterSessionNotification(g_hWnd);
 	if (g_displayNotify) UnregisterPowerSettingNotification(g_displayNotify);
+	if (g_waitTimer) CloseHandle(g_waitTimer);
 	g_pluginManager.UnloadAll();
 	g_font.Uninit();
 	g_audio.Uninit();

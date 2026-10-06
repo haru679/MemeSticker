@@ -44,8 +44,19 @@ public:
     bool NeedsPacedUpdate(bool overlayPaused) const;
     // 一番早い申請時刻（無ければ WakeTimer::kNone）
     long long NextWakeAt(bool overlayPaused) const;
-    // ループを回し続けている理由のDLL名（状態表示用。無ければ空）
-    std::string AwakeReason(bool overlayPaused, bool forceContinuous) const;
+    // OnUpdate を呼んだ回数の累計（状態表示で、フォーカス中のプラグインの回数を出すため）。
+    // 無いIDなら -1
+    long long UpdateCountOf(int pluginId) const;
+    // このプラグインが描き直しを求めた回数の累計（画面全体の描画回数ではなく、
+    // このプラグインの都合で描いた回数）。無いIDなら -1
+    long long RedrawCountOf(int pluginId) const;
+
+    // ループを回し続けている理由（状態表示用）。1件＝名前と理由（「固定60/s」など）
+    struct AwakeEntry {
+        std::string name, why;
+        bool operator==(const AwakeEntry& o) const { return name == o.name && why == o.why; }
+    };
+    std::vector<AwakeEntry> AwakeList(bool overlayPaused, bool forceContinuous) const;
 
     //--- 既定値の設定（設定画面から使う）----------------------------------
     // plugin.json の defaults と、ユーザーの差分（config/<name>/config.json）。
@@ -240,6 +251,13 @@ private:
         bool      woken = false;            // 入力などで起こされた
         bool      redrawRequested = false;  // RequestRedraw が呼ばれた
         long long lastUpdateMs = -1;        // 前回の OnUpdate の時刻（-1=次は経過0から始める）
+
+        // 実行FPS（plugin.json の updateRate。0=時間型、N=固定型で1/N秒ごと）
+        int        updateRate = 0;
+        bool       interpolate = false;     // 固定型で、描画の補間に参加する（plugin.json の interpolate）
+        FixedClock clock;                   // 固定型の時計（実時間を貯めて刻む）
+        long long  updateCalls = 0;         // OnUpdate を呼んだ回数の累計（状態表示用）
+        long long  redrawCalls = 0;         // このプラグインが描き直しを求めた回数の累計（状態表示用）
     };
 
     // 既定値の設定の内部処理
@@ -293,6 +311,7 @@ private:
     static void ApiRequestRedraw(void* host);
     static void ApiSetContinuous(void* host, int on);
     static int  ApiGetHotkeyText(void* host, const char* owner, const char* id, char* out, int outSize);
+    static float ApiGetUpdateAlpha(void* host);
 
     // plugins\ 以下を再帰的に潜り、見つかった *.dll をすべてロードする
     void LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio);

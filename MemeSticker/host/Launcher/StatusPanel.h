@@ -18,8 +18,37 @@
 #include <functional>
 #include "Plugin.h"
 #include "UiWidgets.h"
+#include <vector>
 
 class SurfaceManager;
+
+// 状態表示に出す1秒ごとの集計（毎秒の回数）。
+//   入力 … 低レベルフックが受けたマウス・キーの数。マウスを動かすと大きく増える
+//   全体 … Loop はループが回った回数（入力で起こされた周回を除く。何も起きていなければ0）。
+//           Update・Draw は実際に更新・描画した回数（入力がきっかけでも、仕事をしたら数える）
+//   フォーカス中 … フォーカス中のプラグインの OnUpdate の回数と、そのプラグインの都合で
+//           描いた回数（-1 = プラグインではない）
+struct StatusStats
+{
+	int inputEvents = 0;
+	int loops = 0, updates = 0, draws = 0;
+	int focusUpdates = -1, focusDraws = -1;
+	// ループを回し続けている理由。1件＝名前と理由（「固定60/s」など）
+	struct Awake {
+		std::string name, why;
+		bool operator==(const Awake& o) const { return name == o.name && why == o.why; }
+	};
+	std::vector<Awake> awake;
+	bool continuousMode = false;
+	std::string sleep;
+
+	bool operator==(const StatusStats& o) const {
+		return inputEvents == o.inputEvents
+			&& loops == o.loops && updates == o.updates && draws == o.draws
+			&& focusUpdates == o.focusUpdates && focusDraws == o.focusDraws && awake == o.awake
+			&& continuousMode == o.continuousMode && sleep == o.sleep;
+	}
+};
 
 class StatusPanel
 {
@@ -43,19 +72,21 @@ public:
     void SetInteractive(bool v);
     bool IsInteractive() const { return m_interactive; }
 
-    // 1秒ごとの集計を受け取る（毎秒の回数）。変わった時だけ描き直す。
-    //   loops   … ループが回った回数（入力で起きた分も含む）
-    //   updates … プラグインを1つ以上更新したフレーム数
-    //   draws   … 描画（Present）した回数
-    //   awake   … ループを回し続けている理由のDLL（無ければ空）
-    //   continuousMode … 検証用の常時描画中か
-    //   sleep   … 放置でのスリープの設定（"30分" など）
-    void SetStats(int loops, int updates, int draws, const std::string& awake, bool continuousMode,
-                  const std::string& sleep);
+    // 1秒ごとの集計を受け取る。変わった時だけ描き直す
+    void SetStats(const StatusStats& stats);
 
     // スリープに入った・出た。眠る直前に1回だけ描いて「スリープ中」を見せる
     // （眠っている間は描画が止まるので、入る前の数値のまま残らないように）。
     void SetSleeping(bool sleeping);
+
+    // 描画の上限の表示（例：「描画 48fps（上限60）」）。変わった時だけ描き直す
+    void SetLimit(const std::string& limit);
+
+    // ホイールで Awake の一覧をスクロールするための入力（main が持つ値を読む）。
+    // 普段はクリックを素通しにしているので、移動モードの間だけ受け付ける
+    void SetInput(const int& cursorX, const int& cursorY, const int& wheelNotches) {
+        m_cursorX = &cursorX; m_cursorY = &cursorY; m_wheel = &wheelNotches;
+    }
 
 private:
     void Draw(const DrawContext* dc);
@@ -74,11 +105,15 @@ private:
     int  m_lineHeight  = 0;       // 直近に描いた時の行の高さ（枠の高さ合わせに使う）
 
     // 集計（SetStats で受け取る）
-    int  m_loops = 0, m_updates = 0, m_draws = 0;
-    std::string m_awake;
-    bool m_continuousMode = false;
-    std::string m_sleep;
+    StatusStats m_stats;
     bool m_sleeping = false;
+    std::string m_limit;
+
+    // Awake の一覧（3行ぶん見せ、それ以上はスクロール）
+    int m_awakeScroll = 0;
+    const int* m_cursorX = nullptr;
+    const int* m_cursorY = nullptr;
+    const int* m_wheel = nullptr;
 
     UiStyle m_style;
 };

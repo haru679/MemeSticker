@@ -42,6 +42,9 @@ public:
     // 一覧を取り直す。プラグインの読み込み・アンロード・起動・停止の後に呼ぶ。
     void RefreshRows();
 
+    // モニターのリフレッシュレート。描画の上限の表示（実際に何fpsになるか）に使う。
+    void SetRefreshHz(int hz) { m_refreshHz = hz; m_dirty = true; }
+
 private:
     void Draw(const DrawContext* dc);
     int  HitTest(const HitTestContext* hc);
@@ -71,6 +74,13 @@ private:
     bool m_visible = false;      // 既定では出さない（ランチャーかホットキーで開く）
     bool m_dirty = true;
     bool m_unsaved = false;      // 未保存の変更があるか（Save の表示と、閉じた時の破棄に使う）
+    int  m_refreshHz = 0;
+
+    // 選択肢の項目（基盤）の操作。key ごとに値・次の値・既定・表示を切り替える
+    bool        ChoiceIsDefault(const std::string& key) const;
+    void        ChoiceNext(const std::string& key);
+    void        ChoiceReset(const std::string& key);
+    std::string ChoiceLabel(const std::string& key) const;
 
     UiStyle  m_style;
     UiList   m_list;

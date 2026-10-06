@@ -188,3 +188,75 @@ TEST(FrameSchedulerTest, IdleSleepThreshold)
 	EXPECT_EQ(IdleCheckAt(last, 30 * 60), last + 30LL * 60 * 1000);
 	EXPECT_EQ(IdleCheckAt(last, 0), WakeTimer::kNone);
 }
+
+//============================================================
+// 実行FPS（固定型）と描画の上限
+//============================================================
+
+// 固定型の時計：描画の回数が違っても、1秒で進む回数は同じ
+TEST(FrameSchedulerTest, FixedClockSameStepsAtAnyRefresh)
+{
+	FixedClock a, b;
+	a.SetRate(60); b.SetRate(60);
+	int na = 0, nb = 0;
+	for (int i = 0; i < 60; ++i)  na += a.Advance(1000.0 / 60.0);
+	for (int i = 0; i < 144; ++i) nb += b.Advance(1000.0 / 144.0);
+	EXPECT_EQ(na, 60);
+	EXPECT_TRUE(nb == 59 || nb == 60);   // 端数の扱いで1回の差は出うる
+}
+
+TEST(FrameSchedulerTest, FixedClockCapsCatchUpAndGivesAlpha)
+{
+	FixedClock c;
+	c.SetRate(60);
+	EXPECT_EQ(c.Advance(60.0 * 60.0 * 1000.0), 5);   // 1時間止まっていても100ms分だけ
+	c.Reset();
+	c.Advance(1000.0 / 120.0);                        // 刻みの半分まで進んだ
+	EXPECT_TRUE(c.Alpha() > 0.49 && c.Alpha() < 0.51);
+	EXPECT_EQ(c.NextTickAt(1000), 1000 + 9);          // 残り約8.33ms → 切り上げて9ms後
+
+	// 残りが1ms未満でも「今すぐ」にはしない（同じmsの間に空回りしない）
+	c.Reset();
+	c.accMs = c.stepMs - 0.0005;
+	EXPECT_EQ(c.NextTickAt(1000), 1001);
+}
+
+// 固定型は、毎フレームではなく刻みの時刻に起きる。補間に参加していれば毎フレーム描く
+TEST(FrameSchedulerTest, FixedRateNeedsTicksNotEveryFrame)
+{
+	PluginFrameState s = State(UpdatePolicy::Always);
+	s.fixedRate = true;
+	EXPECT_FALSE(NeedsEveryFrame(s, false));
+	EXPECT_TRUE(RunsContinuously(s, false));
+	PluginFrameDecision d = DecidePluginFrame(s, false);
+	EXPECT_TRUE(d.update);
+	EXPECT_TRUE(d.continuous);
+	EXPECT_FALSE(d.redraw);                     // 刻みで進んだ時だけ描く（呼ぶ側が決める）
+
+	s.interpolate = true;
+	EXPECT_TRUE(NeedsEveryFrame(s, false));
+	EXPECT_TRUE(DecidePluginFrame(s, false).redraw);
+
+	// 段階1で入力に起こされた時は、動き続けている扱いではない（実際の経過で1回）
+	PluginFrameState e = State(UpdatePolicy::OnEvent);
+	e.fixedRate = true; e.woken = true;
+	EXPECT_FALSE(RunsContinuously(e, false));
+	EXPECT_FALSE(DecidePluginFrame(e, false).continuous);
+}
+
+// 上限を超えない範囲で、モニターの書き換えが割り切れる一番高い値
+TEST(FrameSchedulerTest, RenderDivisorPicksEvenRate)
+{
+	EXPECT_EQ(RenderDivisor(144, 0), 1);     // モニターに合わせる
+	EXPECT_EQ(RenderDivisor(144, 60), 3);    // 48fps（72 は上限を超える）
+	EXPECT_EQ(RenderDivisor(60, 60), 1);
+	EXPECT_EQ(RenderDivisor(120, 60), 2);
+	EXPECT_EQ(RenderDivisor(240, 30), 8);
+	EXPECT_EQ((int)RenderFps(144, 60), 48);
+
+	// 4回に1回までは Present の同期の間隔だけで足りる。それ以上は時刻で抑える
+	EXPECT_EQ(RenderSyncInterval(3), 3);
+	EXPECT_EQ(RenderSyncInterval(8), 1);
+	EXPECT_EQ(RenderGateAt(1000, 144, 3), WakeTimer::kNone);
+	EXPECT_EQ(RenderGateAt(1000, 240, 8), 1000 + (long long)(1000.0 / 240 * 7.5));
+}

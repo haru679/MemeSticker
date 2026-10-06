@@ -11,6 +11,7 @@
 #include "PlacementResolve.h"
 #include "TextInput.h"
 #include "ConfigPaths.h"
+#include <cstdio>
 
 // UTF-8パスを wstring 化し、相対パスなら baseDir 基準で絶対化する。
 // baseDir はそのDLLのフォルダ（素材はDLLに同梱＝DLLフォルダ基準で解決）。
@@ -349,6 +350,14 @@ int PluginManager::ApiGetHotkeyText(void* host, const char* owner, const char* i
     return 0;
 }
 
+// 描画の補間に使う割合。固定型で interpolate を立てたものだけ、刻みの途中の位置を返す
+float PluginManager::ApiGetUpdateAlpha(void* host)
+{
+    const Loaded* ld = (const Loaded*)host;
+    if (!ld || ld->updateRate <= 0 || !ld->interpolate) return 1.0f;
+    return (float)ld->clock.Alpha();
+}
+
 void PluginManager::ApiSetContinuous(void* host, int on)
 {
     Loaded* ld = (Loaded*)host;
@@ -537,6 +546,14 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     // ダーティ制御への参加の段階。作者の申告なので defaults の外に書く
     // （ユーザーが変えると、描き直しを申請しないDLLが描かれなくなるため）。
     ld->policy = ParseUpdatePolicy(meta.GetString("updatePolicy"));
+    // 実行FPS。書かなければ時間型（描画の枠ごとに、実際の経過で呼ぶ）。
+    // 数値なら固定型（実時間の 1/N 秒ごとに呼び、経過は常に 1000/N ms）
+    ld->updateRate = meta.GetInt("updateRate", 0);
+    if (ld->updateRate < 0) ld->updateRate = 0;
+    if (ld->updateRate > 1000) ld->updateRate = 1000;
+    ld->clock.SetRate(ld->updateRate);
+    // 描画の補間への参加（任意）。固定型の時だけ意味を持つ
+    ld->interpolate = ld->updateRate > 0 && meta.GetBool("interpolate", false);
     if (ld->name.empty()) {
         size_t slash = path.find_last_of(L"\\/");
         std::wstring file = (slash != std::wstring::npos) ? path.substr(slash + 1) : path;
@@ -611,6 +628,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.RequestRedraw = &PluginManager::ApiRequestRedraw;
     ld->api.SetContinuous = &PluginManager::ApiSetContinuous;
     ld->api.GetHotkeyText = &PluginManager::ApiGetHotkeyText;
+    ld->api.GetUpdateAlpha = &PluginManager::ApiGetUpdateAlpha;
 
     // ホットキーを申告しているプラグインだけ hotkey.json を読む。
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない
@@ -689,6 +707,8 @@ PluginFrameState PluginManager::FrameStateOf(const Loaded* ld, bool overlayPause
     st.timerDue = ld->wake.Due(nowMs);
     st.redrawRequested = ld->redrawRequested;
     st.asleep = m_asleep;
+    st.fixedRate = ld->updateRate > 0;
+    st.interpolate = ld->interpolate;
     return st;
 }
 
@@ -707,21 +727,45 @@ PluginManager::FrameResult PluginManager::UpdateAll(long long nowMs, bool overla
         ld->redrawRequested = false;
         if (d.update && st.timerDue) ld->wake.Clear();
 
+        bool stepped = false;   // 固定型が刻みで1回以上進んだか
         if (d.update) {
             // 経過はこのプラグインの前回の更新からの差分。
             // 止まっていた後（退避から戻った・起動直後）は0から始める
             //（止まっている間の時間を、戻った瞬間にまとめて進めない）。
-            const double deltaMs = (ld->lastUpdateMs < 0) ? 0.0 : (double)(nowMs - ld->lastUpdateMs);
+            const bool fresh = ld->lastUpdateMs < 0;
+            const double deltaMs = fresh ? 0.0 : (double)(nowMs - ld->lastUpdateMs);
             ld->lastUpdateMs = nowMs;
-            if (ld->plugin.OnUpdate) ld->plugin.OnUpdate(ld->plugin.self, deltaMs);
-            ++r.updated;
+
+            if (ld->updateRate > 0 && d.continuous) {
+                if (fresh) ld->clock.Reset();   // 止まっていた後は刻みも0から
+                // 固定型：実時間を貯めて、刻みの数だけ呼ぶ（0回のことも、2回のこともある）。
+                // 経過は常に 1000/N ms。旧来の「1回＝1フレーム」の書き方のまま正しい速さになる
+                const int steps = ld->clock.Advance(deltaMs);
+                for (int i = 0; i < steps; ++i) {
+                    if (ld->plugin.OnUpdate) ld->plugin.OnUpdate(ld->plugin.self, ld->clock.stepMs);
+                    ++ld->updateCalls;
+                }
+                stepped = steps > 0;
+                if (stepped) ++r.updated;
+            }
+            else {
+                // 時間型（と、段階1の固定型が入力で起こされた時）：実際の経過で1回
+                if (ld->plugin.OnUpdate) ld->plugin.OnUpdate(ld->plugin.self, deltaMs);
+                ++ld->updateCalls;
+                ++r.updated;
+            }
         }
         else if (!st.visible) {
             ld->lastUpdateMs = -1;         // 止まっている。戻った時は0から
         }
 
-        // OnUpdate の中で RequestRedraw された分も拾う
-        if (d.redraw || (st.visible && ld->redrawRequested)) r.redraw = true;
+        // OnUpdate の中で RequestRedraw された分も拾う。
+        // 固定型（補間なし）は、刻みで進んだ時だけ描く
+        const bool fixedNoInterp = ld->updateRate > 0 && d.continuous && !ld->interpolate;
+        if (d.redraw || (fixedNoInterp && stepped) || (st.visible && ld->redrawRequested)) {
+            r.redraw = true;
+            ++ld->redrawCalls;
+        }
         ld->redrawRequested = false;
     }
     return r;
@@ -741,6 +785,18 @@ void PluginManager::SetAsleep(bool asleep)
         for (Loaded* ld : m_plugins)
             if (ld->running) ld->woken = true;
     }
+}
+
+long long PluginManager::UpdateCountOf(int pluginId) const
+{
+    const Loaded* ld = Find(pluginId);
+    return ld ? ld->updateCalls : -1;
+}
+
+long long PluginManager::RedrawCountOf(int pluginId) const
+{
+    const Loaded* ld = Find(pluginId);
+    return ld ? ld->redrawCalls : -1;
 }
 
 void PluginManager::Wake(int pluginId)
@@ -776,6 +832,13 @@ long long PluginManager::NextWakeAt(bool overlayPaused) const
         if ((!ld->visible || overlayPaused || m_asleep) && !ld->keepUpdating) continue;
         if (at == WakeTimer::kNone || ld->wake.at < at) at = ld->wake.at;
     }
+    // 固定型で動き続けているものは、次の刻みの時刻に起きる
+    for (const Loaded* ld : m_plugins) {
+        if (!ld->running || ld->updateRate <= 0) continue;
+        if (!::RunsContinuously(FrameStateOf(ld, overlayPaused, NowMs()), false)) continue;
+        const long long tick = (ld->lastUpdateMs < 0) ? NowMs() : ld->clock.NextTickAt(ld->lastUpdateMs);
+        if (at == WakeTimer::kNone || tick < at) at = tick;
+    }
     // 起こされている・描き直しを頼まれているものがあれば、すぐ回す（スリープ中は除く）
     if (!m_asleep)
         for (const Loaded* ld : m_plugins)
@@ -783,22 +846,26 @@ long long PluginManager::NextWakeAt(bool overlayPaused) const
     return at;
 }
 
-std::string PluginManager::AwakeReason(bool overlayPaused, bool forceContinuous) const
+std::vector<PluginManager::AwakeEntry> PluginManager::AwakeList(bool overlayPaused, bool forceContinuous) const
 {
-    if (forceContinuous) return "常時描画モード";
-    std::string names;
+    std::vector<AwakeEntry> out;
+    if (forceContinuous) { out.push_back({ "全体", "常時描画（検証用）" }); return out; }
     for (const Loaded* ld : m_plugins) {
         if (!ld->running) continue;
         const PluginFrameState st = FrameStateOf(ld, overlayPaused, NowMs());
-        const char* why = nullptr;
-        if (::NeedsEveryFrame(st, false))
+        std::string why;
+        if (ld->updateRate > 0 && ::RunsContinuously(st, false)) {
+            char rateBuf[48];
+            sprintf_s(rateBuf, ld->interpolate ? "固定%d/s・補間" : "固定%d/s", ld->updateRate);
+            why = rateBuf;
+        }
+        else if (::NeedsEveryFrame(st, false))
             why = ld->continuous ? "常時中" : (ld->forceContinuous ? "常時描画の設定" : "毎フレーム");
         else if (::NeedsPacedUpdate(st)) why = "退避中も更新";
-        if (!why) continue;
-        if (!names.empty()) names += ", ";
-        names += ld->displayName + " (" + why + ")";
+        if (why.empty()) continue;
+        out.push_back({ ld->displayName, why });
     }
-    return names;
+    return out;
 }
 
 // pluginId のDLLにキーを配る。基盤ID/無しは呼ぶ側で処理済みの前提（ここはDLLのみ）。

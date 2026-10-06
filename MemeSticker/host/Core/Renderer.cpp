@@ -102,8 +102,23 @@ HRESULT Renderer::Init(HWND hwnd, int width, int height)
 	sd.BufferCount = 2;                                  // フリップモデルは2枚以上必須
 	sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
 	sd.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;      // ★透明ウィンドウの鍵
+	// 「次の絵を渡せる」ことを待てる印（待機オブジェクト）を使う。
+	// Present の中で待つと、同じスレッドの低レベルフックが止まり、OS全体のマウスや
+	// キーが遅れる。待機オブジェクトならメッセージと一緒に待てるので、待っている間も
+	// フックは動き続ける（設計メモ：フレームレート）。
+	sd.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 	hr = factory->CreateSwapChainForComposition(m_device.Get(), &sd, nullptr, &m_swapChain);
 	if (FAILED(hr)) return hr;
+
+	// 待ち行列を1枚にする（既定は3枚）。入力から画面までの遅れが短くなり、
+	// 描く間隔がモニターの書き換えに揃う。待機オブジェクトは作り直さず使い回す
+	{
+		ComPtr<IDXGISwapChain2> sc2;
+		if (SUCCEEDED(m_swapChain.As(&sc2))) {
+			sc2->SetMaximumFrameLatency(1);
+			m_frameWait = sc2->GetFrameLatencyWaitableObject();
+		}
+	}
 
 	ComPtr<ID3D11Texture2D> backBuffer;
 	hr = m_swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));          if (FAILED(hr)) return hr;
@@ -405,12 +420,23 @@ void Renderer::EndFrame()
 {
 	// 各Drawが即描画するため、ここでまとめて描く処理は不要。
 	// GPU上の絵がそのままDWM合成へ渡る。CPUコピー・GDIは一切なし。
-	m_swapChain->Present(1, 0);
+	// 同期の間隔：書き換え何回につき1回出すか（描画の上限で決まる。既定は毎回）
+	m_swapChain->Present(m_syncInterval, 0);
 }
 
 //------------------------------------------------------------
+// 次の絵を渡せるか（待たずに確かめる）。渡せる時は true で、その権利を使うこと
+// （確かめると印が消費されるので、true の後は必ず描く）。
+// 待機オブジェクトが無い環境では常に true（Present の中で待つ従来の動き）。
+bool Renderer::TryAcquireFrame()
+{
+	if (!m_frameWait) return true;
+	return WaitForSingleObjectEx(m_frameWait, 0, FALSE) == WAIT_OBJECT_0;
+}
+
 void Renderer::Uninit()
 {
+	if (m_frameWait) { CloseHandle(m_frameWait); m_frameWait = nullptr; }
 	// ComPtrが解放を自動処理。明示破棄が必要になったらここへ。
 	if (m_context) m_context->ClearState();
 }

@@ -12,7 +12,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_3.h>   // IDXGISwapChain2（待機オブジェクト）
 #include <dcomp.h>
 #include <wrl/client.h>
 #include <vector>
@@ -32,6 +32,17 @@ public:
 	void BeginFrame();                                  // クリア(0,0,0,0)＋パイプライン設定
 	void DrawQuad(const RECT& px, float r, float g, float b, float a); // ピクセル座標で矩形描画
 	void EndFrame();                                    // まとめて描画→Present
+
+	// Present の同期の間隔（モニターの書き換え何回につき1回出すか。1〜4）。
+	// 描画の上限で、割り切れる値に揃えるために使う（設計メモ：フレームレート）。
+	void SetSyncInterval(int n) { m_syncInterval = (n < 1) ? 1 : (n > 4 ? 4 : n); }
+
+	// 「次の絵を渡せる」の待機オブジェクト。ループはメッセージと一緒にこれを待ち、
+	// Present の中で止まらないようにする（同じスレッドの低レベルフックを止めないため）。
+	// 作れなかった環境では nullptr（Present の中で待つ従来の動き）。
+	HANDLE FrameWaitHandle() const { return m_frameWait; }
+	// 次の絵を渡せるか（待たずに確かめる）。true なら必ず描くこと（印を消費するため）
+	bool TryAcquireFrame();
 
 	// --- テクスチャ描画（配列テクスチャで統一：静止画=1コマ, GIF/スプライト=Nコマ）---
 	// 全コマのピクセル(RGBA8連続)からテクスチャ配列を作り、インデックスを返す（1始まり、失敗=-1）。
@@ -53,6 +64,8 @@ private:
 
 	int m_width = 0;
 	int m_height = 0;
+	UINT m_syncInterval = 1;   // Present の同期の間隔
+	HANDLE m_frameWait = nullptr;   // 次の絵を渡せる印（待機オブジェクト）
 
 	// デバイス／スワップチェーン
 	ComPtr<ID3D11Device>           m_device;
