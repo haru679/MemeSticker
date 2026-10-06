@@ -2,6 +2,8 @@
 #include "SurfaceManager.h"
 #include "PluginManager.h"
 #include "HostSettings.h"
+#include "HostLayout.h"
+#include "AnchorSnap.h"
 #include "InputState.h"
 #include "PlacementResolve.h"
 #include <algorithm>
@@ -125,6 +127,26 @@ void SettingsPanel::RefreshRows()
     {
         Row r;
         r.owner = MEMESTICKER_HOST_PLUGINID;
+        r.key = "statusPos";
+        r.label = "状態表示の位置";
+        r.note = "移動モード（Ctrl+Alt+Shift+F）でドラッグして動かします。動かすとすぐ保存され、"
+                 "近い方向（右上など）を基準に残ります。Reset で既定（右上）に戻します";
+        r.choice = true;
+        m_rows.push_back(r);
+    }
+    {
+        Row r;
+        r.owner = MEMESTICKER_HOST_PLUGINID;
+        r.key = "notifyPos";
+        r.label = "通知の位置";
+        r.note = "移動モード（Ctrl+Alt+Shift+F）で見本の枠をドラッグして動かします。動かすとすぐ保存されます。"
+                 "Reset で既定（下の中央・タスクバーの少し上）に戻します";
+        r.choice = true;
+        m_rows.push_back(r);
+    }
+    {
+        Row r;
+        r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "renderLimit";
         r.label = "描画の上限";
         r.note = "これ以上は描かない、という天井。上限を超えない範囲で、モニターの書き換えが"
@@ -206,6 +228,7 @@ void SettingsPanel::SaveAll()
         m_plugins->SaveSettings(r.owner);
     }
     m_unsaved = false;
+    if (m_onSaved) m_onSaved();
 }
 
 void SettingsPanel::DiscardAll()
@@ -292,12 +315,14 @@ bool SettingsPanel::Update()
         if (m_rows[i].choice) {
             const std::string& key = m_rows[i].key;
             if (m_btnToggle[i].Update(mx, my, down, pressed, released)) {
-                ChoiceNext(key);
-                m_unsaved = true;
+                if (!IsLayoutKey(key)) { ChoiceNext(key); m_unsaved = true; }   // 置き場所は表示だけ
                 return true;
             }
             if (m_btnReset[i].Update(mx, my, down, pressed, released)) {
-                if (!ChoiceIsDefault(key)) { ChoiceReset(key); m_unsaved = true; }
+                if (!ChoiceIsDefault(key)) {
+                    ChoiceReset(key);
+                    if (!IsLayoutKey(key)) m_unsaved = true;   // 置き場所はすぐ保存済み
+                }
                 return true;
             }
             if (m_btnToggle[i].hovered != ht || m_btnReset[i].hovered != hr) changed = true;
@@ -388,6 +413,8 @@ bool SettingsPanel::ChoiceIsDefault(const std::string& key) const
     const HostSettings d;
     if (key == "sleepSeconds") return m_host->sleepSeconds == d.sleepSeconds;
     if (key == "renderLimit")  return m_host->renderLimit == d.renderLimit;
+    if (key == "statusPos")    return !m_layout || !m_layout->status.custom;
+    if (key == "notifyPos")    return !m_layout || !m_layout->notify.custom;
     return true;
 }
 
@@ -402,11 +429,23 @@ void SettingsPanel::ChoiceReset(const std::string& key)
     const HostSettings d;
     if (key == "sleepSeconds") m_host->sleepSeconds = d.sleepSeconds;
     else if (key == "renderLimit") m_host->renderLimit = d.renderLimit;
+    else if (IsLayoutKey(key) && m_layout) {
+        // 置き場所は Save を待たずにすぐ保存し、画面にも当てる
+        if (key == "statusPos") m_layout->status = PanelPosition();
+        else                    m_layout->notify = PanelPosition();
+        m_layout->Save(m_configDir);
+        if (m_onLayoutReset) m_onLayoutReset();
+    }
 }
 
 std::string SettingsPanel::ChoiceLabel(const std::string& key) const
 {
     if (key == "sleepSeconds") return HostSettings::SleepLabel(m_host->sleepSeconds);
     if (key == "renderLimit")  return HostSettings::RenderLimitLabel(m_host->renderLimit, m_refreshHz);
+    if (key == "statusPos" || key == "notifyPos") {
+        if (!m_layout) return "既定";
+        const PanelPosition& p = (key == "statusPos") ? m_layout->status : m_layout->notify;
+        return p.custom ? std::string(AnchorName(p.anchor)) + " 基準" : std::string("既定");
+    }
     return std::string();
 }

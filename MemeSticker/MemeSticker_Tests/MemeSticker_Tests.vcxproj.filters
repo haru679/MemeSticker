@@ -50,6 +50,9 @@
     <ClCompile Include="PluginSettingsTest.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="SystemLayerTest.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />

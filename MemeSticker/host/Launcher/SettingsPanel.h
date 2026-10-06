@@ -18,10 +18,12 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include <functional>
 #include "Placement.h"
 #include "UiWidgets.h"
 
 class SurfaceManager;
+struct HostLayout;
 class PluginManager;
 class InputState;
 struct HostSettings;
@@ -42,8 +44,18 @@ public:
     // 一覧を取り直す。プラグインの読み込み・アンロード・起動・停止の後に呼ぶ。
     void RefreshRows();
 
+    // Save した時に呼ぶ処理（main が通知を出す）
+    void SetOnSaved(std::function<void()> fn) { m_onSaved = std::move(fn); }
+
     // モニターのリフレッシュレート。描画の上限の表示（実際に何fpsになるか）に使う。
     void SetRefreshHz(int hz) { m_refreshHz = hz; m_dirty = true; }
+
+    // 基盤の画面（状態表示・通知）の置き場所。位置はドラッグで決めてすぐ保存される
+    // （Save・破棄の対象外）。ここでは今の Anchor を見せ、Reset で既定に戻すだけ。
+    // onReset は戻した位置を画面へ当てる処理（main が持つ）
+    void SetLayout(HostLayout* layout, std::function<void()> onReset) {
+        m_layout = layout; m_onLayoutReset = std::move(onReset); m_dirty = true;
+    }
 
 private:
     void Draw(const DrawContext* dc);
@@ -73,8 +85,13 @@ private:
     int  m_surfaceId = 0;
     bool m_visible = false;      // 既定では出さない（ランチャーかホットキーで開く）
     bool m_dirty = true;
+    std::function<void()> m_onSaved;
     bool m_unsaved = false;      // 未保存の変更があるか（Save の表示と、閉じた時の破棄に使う）
     int  m_refreshHz = 0;
+    HostLayout* m_layout = nullptr;
+    std::function<void()> m_onLayoutReset;
+    // 置き場所の項目か（すぐ保存されるので、Save の対象にしない）
+    static bool IsLayoutKey(const std::string& key) { return key == "statusPos" || key == "notifyPos"; }
 
     // 選択肢の項目（基盤）の操作。key ごとに値・次の値・既定・表示を切り替える
     bool        ChoiceIsDefault(const std::string& key) const;

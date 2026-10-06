@@ -30,6 +30,10 @@
 #include "HotkeyManager.h"
 #include "HotkeyPanel.h"
 #include "StatusPanel.h"
+#include "NotificationCenter.h"
+#include "HostLayout.h"
+#include "AnchorSnap.h"
+#include "PlacementResolve.h"
 #include "SettingsPanel.h"
 #include "HostSettings.h"
 #include "ConfigPaths.h"
@@ -51,7 +55,13 @@ namespace {
 	Launcher       g_launcher;               // プラグイン操作UI
 	HotkeyManager  g_hotkeys;                // ホットキーの一覧と判定
 	HotkeyPanel    g_hotkeyPanel;            // キーコンフィグ画面
-	StatusPanel    g_statusPanel;            // 状態表示（フォーカス等）
+	StatusPanel    g_statusPanel;
+	// 層4：基盤専用の台帳（通常の台帳の上にくっつける。描画は後、当たり判定は先）。
+	// 状態表示と通知を置く。DLLの窓口はこの台帳を見ないので、DLLは触れない
+	SurfaceManager     g_systemSurfaces;
+	NotificationCenter g_notify;
+	HostLayout         g_layout;            // 状態表示・通知の置き場所（config/_host/layout.json）
+	int                g_rejectedCount = 0; // 読み込めなかったプラグインの数（増えたら通知する）            // 状態表示（フォーカス等）
 	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
 	std::wstring   g_configDir;              // config フォルダ。ユーザーの変更差分を置く
 	int            g_cursorX = 0, g_cursorY = 0;   // 最後のカーソル位置（UIのホバー判定用）
@@ -224,7 +234,8 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 
 		// 台帳に「この座標は誰の図形の上か？」を問い合わせる（判定だけ。描画はしない）
 		const int owner = g_surfaces.TopmostPluginIdAt(x, y);
-		bool onSurface = (owner != MEMESTICKER_NO_FOCUS) || g_surfaces.IsDragging();
+		bool onSurface = (owner != MEMESTICKER_NO_FOCUS) || g_surfaces.IsDragging()
+			|| g_systemSurfaces.IsDragging();
 
 		// 判定と描画を分ける：誰かを起こす必要がある時だけフレームを回す。
 		// 何も無い所でマウスを動かしても、ここで終わって描画は走らない。
@@ -403,6 +414,74 @@ int CursorTargetPluginId()
 //   非表示・前面喪失を、それぞれの処理に書き足さずにここ1か所で拾う。
 //------------------------------------------------------------
 //------------------------------------------------------------
+// 層4（基盤専用の台帳）の画面の置き場所
+//------------------------------------------------------------
+// 通知の既定の位置：下の中央、タスクバーの少し上。タスクバーの高さは、
+// 画面の下端と作業領域の下端の差で求める（上や横に置いていれば0になり、下端から少し上）
+Placement NotifyDefaultPlacement()
+{
+	RECT work{};
+	SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+	const RECT mon = g_systemSurfaces.MonitorRect();
+	int taskbar = (int)(mon.bottom - work.bottom);
+	if (taskbar < 0) taskbar = 0;
+	return Placement{ Anchor::BottomCenter, 0, taskbar + 24,
+		NotificationCenter::Width(), NotificationCenter::Height() };
+}
+
+// 保存してある置き場所（無ければ既定）を画面に当てる。起動時・解像度の変更・Reset で呼ぶ
+void ApplyPanelPositions()
+{
+	Placement sp{};
+	if (g_systemSurfaces.GetPlacement(g_statusPanel.SurfaceId(), sp)) {   // 大きさは今のまま
+		if (g_layout.status.custom) { sp.anchor = g_layout.status.anchor; sp.offX = g_layout.status.offX; sp.offY = g_layout.status.offY; }
+		else                        { sp.anchor = Anchor::TopRight; sp.offX = 20; sp.offY = 20; }
+		g_systemSurfaces.SetPlacement(g_statusPanel.SurfaceId(), sp);
+	}
+	Placement np = NotifyDefaultPlacement();
+	if (g_layout.notify.custom) { np.anchor = g_layout.notify.anchor; np.offX = g_layout.notify.offX; np.offY = g_layout.notify.offY; }
+	g_systemSurfaces.SetPlacement(g_notify.SurfaceId(), np);
+	g_needsRedraw = true;
+}
+
+// ドラッグを離した時：動かした方の位置を、近い方向（9方向）を基準に付け替えて保存する。
+// 右下に置いたものは右下基準で残るので、解像度が変わっても右下に残る
+void SaveDraggedPanel(int surfaceId)
+{
+	Placement pl{};
+	if (!g_systemSurfaces.GetPlacement(surfaceId, pl)) return;
+	// 見た目の位置は同じまま、近い方向の基準に付け替える
+	const Placement np = ReanchorPlacement(pl, g_systemSurfaces.MonitorRect());
+
+	PanelPosition pos;
+	pos.custom = true;
+	pos.anchor = np.anchor;
+	pos.offX = np.offX;
+	pos.offY = np.offY;
+	if (surfaceId == g_statusPanel.SurfaceId())  g_layout.status = pos;
+	else if (surfaceId == g_notify.SurfaceId())  g_layout.notify = pos;
+	else return;
+
+	g_systemSurfaces.SetPlacement(surfaceId, np);
+	g_layout.Save(g_configDir);
+}
+
+// 読み込めなかったプラグインが増えていたら、ランチャーへの逃げ道を付けて知らせる
+void NotifyRejectedIfIncreased()
+{
+	int count = 0;
+	for (const PluginManager::PluginInfo& p : g_pluginManager.ListPlugins(true))
+		if (!p.valid) ++count;
+	if (count > g_rejectedCount) {
+		g_notify.Show("読み込めないプラグインがあります（ランチャーの「読込失敗も表示」で確認）",
+			{ "ランチャーを開く" }, [](int index) {
+				if (index == 0) { g_launcher.SetVisible(true); g_needsRedraw = true; }
+			});
+	}
+	g_rejectedCount = count;
+}
+
+//------------------------------------------------------------
 // スリープ（ダーティの3段階目）の判断。ループの中で、時刻を取った直後に呼ぶ。
 //   ロック中・画面が消えている … 設定に関係なく眠る（ユーザーが確実にいない）
 //   放置                       … 設定の時間を超えたら眠る（0=無効）
@@ -468,11 +547,14 @@ void RunHotkey(const std::string& id)
 		// 非表示ポーズ：隠したら描画を止める（keepDrawingのサーフェスは残る）。
 		// ホスト自身の処理は止めない。
 		g_surfaces.SetHiddenPause(!g_overlayVisible);
+		g_systemSurfaces.SetHiddenPause(!g_overlayVisible);
 		g_needsRedraw = true;
 	}
 	else if (id == "interact") {
 		g_hookActive = !g_hookActive;           // 対話⇄鑑賞をトグル
 		SetHook(g_hookActive, GetModuleHandleW(nullptr));
+		g_notify.Show(g_hookActive ? "クリック透過：OFF（描かれている所はクリックを拾う）"
+		                           : "クリック透過：ON（全部を素通し）");
 	}
 	else if (id == "reload") {
 		// plugins フォルダを再走査し、増減したDLLだけを反映する。
@@ -501,8 +583,10 @@ void RunHotkey(const std::string& id)
 		// 基盤のサーフェス（ランチャー等）の上では何もしない。
 		// 一括復帰（RestoreAllStashed）は処理として残すが、ホットキーからは外した。
 		const int target = CursorTargetPluginId();
-		if (target == MEMESTICKER_NO_FOCUS)
-			g_pluginManager.RestoreLastStashed();   // 戻したものにフォーカスも返る
+		if (target == MEMESTICKER_NO_FOCUS) {
+			if (!g_pluginManager.RestoreLastStashed())   // 戻したものにフォーカスも返る
+				g_notify.Show("戻すものがありません");
+		}
 		else if (target != MEMESTICKER_HOST_PLUGINID)
 			g_pluginManager.StashPlugin(target);
 		g_launcher.Refresh();
@@ -526,10 +610,14 @@ void RunHotkey(const std::string& id)
 		// （切り替えて直るなら、描き直しの申請漏れ）。設定UIができたらそちらへ移す
 		// 全体を切り替える。その場限りで保存しない（プラグインごとの設定は設定画面で保存する）
 		g_forceContinuous = !g_forceContinuous;
+		g_notify.Show(g_forceContinuous ? "常時描画：ON（検証用・保存しない）" : "常時描画：OFF");
 		g_needsRedraw = true;
 	}
 	else if (id == "status_drag") {
-		g_statusPanel.SetInteractive(!g_statusPanel.IsInteractive());
+		// 層4の移動モード：状態表示と、通知の見本の枠をドラッグで動かせる
+		const bool on = !g_statusPanel.IsInteractive();
+		g_statusPanel.SetInteractive(on);
+		g_notify.SetMoveMode(on);
 		g_needsRedraw = true;
 	}
 }
@@ -546,7 +634,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	case WM_LBUTTONDOWN:
 	{
 		int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
-		if (g_surfaces.BeginDrag(x, y)) {
+		// 手前の台帳（層4）から掴む。拾わなければ通常の台帳
+		if (g_systemSurfaces.BeginDrag(x, y) || g_surfaces.BeginDrag(x, y)) {
 			SetCapture(hWnd);           // ウィンドウ外でもMOUSEMOVEを受け続ける
 			g_needsRedraw = true;
 		}
@@ -554,7 +643,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	}
 	case WM_MOUSEMOVE:
 	{
-		if (g_surfaces.IsDragging()) {
+		if (g_systemSurfaces.IsDragging()) {
+			g_systemSurfaces.UpdateDrag(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+			g_needsRedraw = true;
+		}
+		else if (g_surfaces.IsDragging()) {
 			g_surfaces.UpdateDrag(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
 			g_needsRedraw = true;       // 変化があったフレームだけ再描画される
 		}
@@ -562,7 +655,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	}
 	case WM_LBUTTONUP:
 	{
-		if (g_surfaces.IsDragging()) {
+		if (g_systemSurfaces.IsDragging()) {
+			// 基盤の画面（状態表示・通知）は、離した位置をすぐ保存する
+			const int id = g_systemSurfaces.DraggingId();
+			g_systemSurfaces.EndDrag();
+			ReleaseCapture();
+			SaveDraggedPanel(id);
+		}
+		else if (g_surfaces.IsDragging()) {
 			g_surfaces.EndDrag();
 			ReleaseCapture();
 		}
@@ -624,9 +724,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		const int w = GetSystemMetrics(SM_CXSCREEN);
 		const int h = GetSystemMetrics(SM_CYSCREEN);
 		g_surfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+		g_systemSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
 		// リフレッシュレートも変わり得る（描画の上限の割り切れる値が変わる）
 		g_refreshHz = QueryRefreshHz();
 		g_settingsPanel.SetRefreshHz(g_refreshHz);
+		ApplyPanelPositions();   // タスクバーの高さが変わると通知の既定の位置も変わる
 		g_needsRedraw = true;
 		return 0;
 	}
@@ -690,6 +792,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	}
 
 	g_surfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });   // 今はプライマリ1枚
+	g_systemSurfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });
+	g_surfaces.SetAbove(&g_systemSurfaces);   // 層4を通常の台帳の上にくっつける
 
 	// 音の初期化（XAudio2）。失敗しても致命ではないので続行（無音になるだけ）。
 	g_audio.Init();
@@ -746,8 +850,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	// === 状態表示（フォーカス等。既定は非表示、ホットキーで出す）===
 	g_statusPanel.SetInput(g_cursorX, g_cursorY, g_wheelNotches);
-	g_statusPanel.Create(g_surfaces,
-		[](int id) { return g_pluginManager.DisplayNameOf(id); });
+	g_statusPanel.Create(g_systemSurfaces);   // 層4（基盤専用・いちばん手前）
+
+	// === 通知（層4。下の中央、タスクバーの少し上）===
+	g_notify.Create(g_systemSurfaces, g_hostInput, g_cursorX, g_cursorY);
+	g_layout.Load(g_configDir);
+	ApplyPanelPositions();
 
 	// === ランチャー（プラグイン一覧・再読み込み）===
 	g_launcher.Create(g_surfaces, g_pluginManager, g_assets, g_audio,
@@ -776,6 +884,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	// ランチャーのヘッダから設定画面・キー設定画面を開けるようにする
 	// （ホットキーを覚えていなくても辿り着ける。既に出ていれば手前に出すだけ）
+	g_settingsPanel.SetLayout(&g_layout, []() { ApplyPanelPositions(); });
+	g_settingsPanel.SetOnSaved([]() { g_notify.Show("設定を保存しました"); });
+	g_hotkeyPanel.SetOnSaved([]() { g_notify.Show("キー設定を保存しました"); });
 	g_launcher.SetOpenSettings([]() { g_settingsPanel.SetVisible(true); g_needsRedraw = true; });
 	g_launcher.SetOpenHotkeys([]() { g_hotkeyPanel.SetVisible(true); g_needsRedraw = true; });
 	
@@ -785,8 +896,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		g_launcher.Refresh();
 		g_hotkeyPanel.RefreshRows();
 		g_settingsPanel.RefreshRows();
+		NotifyRejectedIfIncreased();   // 再読み込みで読めないものが増えたら知らせる
 		g_needsRedraw = true;
 		});
+	NotifyRejectedIfIncreased();       // 起動時に読めなかったもの
 
 	// カーソルの表示／非表示はホストのウィンドウの仕事。DLLは申請するだけ。
 	g_pluginManager.SetCursorVisibilitySink([](bool visible) {
@@ -961,6 +1074,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 				const long long statusAt = statStart + 1000;
 				if (nextAt == WakeTimer::kNone || statusAt < nextAt) nextAt = statusAt;
 			}
+			// 通知が消える時刻
+			const long long notifyAt = g_notify.NextExpireAt();
+			if (notifyAt >= 0 && (nextAt == WakeTimer::kNone || notifyAt < nextAt)) nextAt = notifyAt;
 			// 放置の時間に達する時刻にだけ起きて確かめる（見張り続けない）
 			const long long idleAt = IdleCheckAt(g_lastInputMs, g_hostSettings.sleepSeconds);
 			if (idleAt != WakeTimer::kNone && (nextAt == WakeTimer::kNone || idleAt < nextAt)) nextAt = idleAt;
@@ -1041,7 +1157,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		if (g_launcher.Update()) g_needsRedraw = true;
 		if (g_hotkeyPanel.Update()) g_needsRedraw = true;
 		if (g_settingsPanel.Update()) g_needsRedraw = true;
+		// 状態表示に、フォーカス中のプラグインを渡す（状態表示は台帳を知らない）
+		{
+			const int fid = g_surfaces.FocusedPluginId();
+			g_statusPanel.SetFocus(fid, fid >= MEMESTICKER_FIRST_DLL_ID ? g_pluginManager.DisplayNameOf(fid) : std::string());
+		}
 		if (g_statusPanel.Update()) g_needsRedraw = true;
+		if (g_notify.Update(g_nowMs)) g_needsRedraw = true;
 		g_wheelNotches = 0;   // このフレームで使い切る
 		g_hostInput.Update(deltaMs);
 
@@ -1061,6 +1183,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			g_drawSleepFrame = false;
 			g_renderer.BeginFrame();
 			g_renderManager.Draw(g_surfaces, g_renderer, &g_font);   // 台帳の状態を読み取り描画（画像・文字含む）
+			g_renderManager.Draw(g_systemSurfaces, g_renderer, &g_font);   // 層4は後から描く（いちばん手前）
 			g_renderer.EndFrame();         // Present（同期の間隔は描画の上限で決まる）
 			g_lastPresentMs = NowMs();     // 書き換えの直後。次に描いてよい時刻の基準
 			++statDraws;

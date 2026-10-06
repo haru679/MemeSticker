@@ -167,6 +167,9 @@ bool SurfaceManager::BringToFront(int id, int requiredPluginId)
 //------------------------------------------------------------
 int SurfaceManager::FindTopmostAt(int x, int y) const
 {
+	// 上の台帳が拾う場所は、この台帳では「何も無い」
+	if (CoveredAbove(x, y)) return -1;
+
 	// 手前から線形探索。サーフェスは少数想定のため十分（カーソル移動時のみ呼ばれる）。
 	for (int i = (int)m_surfaces.size() - 1; i >= 0; --i) {
 		const Surface& s = m_surfaces[i];
@@ -218,6 +221,8 @@ void SurfaceManager::UpdateFocus(int x, int y)
 	// クリック判定と同じ経路で「実際にクリックを拾うサーフェス」を探す。
 	// 矩形だけでなく OnHitTest（透明部分の素通し）も見るので、全画面透過の
 	// クリック無視部分ではフォーカスを取らず、下のサーフェス／無しに正しく落ちる。
+	// 上の台帳（基盤専用）を触ったら、キー入力の宛先は基盤
+	if (CoveredAbove(x, y)) { m_focusedPluginId = MEMESTICKER_HOST_PLUGINID; return; }
 	int idx = FindTopmostAt(x, y);
 	if (idx >= 0) {
 		m_focusedPluginId = m_surfaces[idx].pluginId;   // 拾ったサーフェスの持ち主
@@ -228,6 +233,7 @@ void SurfaceManager::UpdateFocus(int x, int y)
 
 int SurfaceManager::TopmostPluginIdAt(int x, int y) const
 {
+	if (CoveredAbove(x, y)) return MEMESTICKER_HOST_PLUGINID;   // 上の台帳は基盤専用
 	const int idx = FindTopmostAt(x, y);
 	return idx >= 0 ? m_surfaces[idx].pluginId : MEMESTICKER_NO_FOCUS;
 }

@@ -215,6 +215,7 @@ void HotkeyPanel::SaveAll()
         DeleteFileW(ConfigLegacyHotkeyPath(m_configDir, owner).c_str());
     }
     m_unsaved = false;
+    if (m_onSaved) m_onSaved();
 }
 
 // 保存していない変更を捨てる。持ち主ごとに、いったん全部を作者の既定へ戻してから

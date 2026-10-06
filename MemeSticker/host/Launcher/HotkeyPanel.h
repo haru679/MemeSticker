@@ -63,6 +63,9 @@ public:
     // 一覧を取り直す。プラグインの読み込み・アンロードの後に呼ぶ。
     void RefreshRows();
 
+    // Save した時に呼ぶ処理（main が通知を出す）
+    void SetOnSaved(std::function<void()> fn) { m_onSaved = std::move(fn); }
+
 private:
     void Draw(const DrawContext* dc);
     int  HitTest(const HitTestContext* hc);
@@ -93,6 +96,7 @@ private:
     int         m_captureOwner = 0;
     std::string m_captureId;
 
+    std::function<void()> m_onSaved;
     bool     m_unsaved = false;   // 未保存の変更があるか（Save の表示に使う）
 
     // 詳細欄に出す行。ボタン以外の場所を押すと選ばれ、同じ場所を押すと外れる。

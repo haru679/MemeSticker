@@ -53,12 +53,16 @@ struct StatusStats
 class StatusPanel
 {
 public:
-    // プラグインID → 表示名。基盤と「なし」は自分で答えるので、
-    // 問い合わせるのは DLL の分だけ。
-    using NameLookup = std::function<std::string(int pluginId)>;
+    // サーフェスを生成する。起動時に1回だけ呼ぶ。置く台帳はシステム台帳（層4）。
+    // 状態表示は「基盤が集めた事実を並べる表示板」で、どの台帳に何があるかは知らない。
+    // 出す中身（回数・フォーカス等）は、すべて main が集めて渡す。
+    void Create(SurfaceManager& ledger);
 
-    // サーフェスを生成する。起動時に1回だけ呼ぶ。
-    void Create(SurfaceManager& surfaces, NameLookup lookup);
+    // フォーカス中のプラグイン（キー入力の宛先）。main が毎フレーム渡す。
+    // 変わった時だけ描き直す。name は DLL の時だけ使う（基盤・なしは自分で書く）
+    void SetFocus(int pluginId, const std::string& name);
+
+    int SurfaceId() const { return m_surfaceId; }
 
     // 毎フレーム。戻り値は再描画が要るか。
     bool Update();
@@ -94,14 +98,15 @@ private:
     std::string FocusText() const;   // "WordShot (id=3)" / "基盤" / "(なし)"
 
     SurfaceManager* m_surfaces = nullptr;
-    NameLookup      m_lookup;
+    int             m_focusId = MEMESTICKER_NO_FOCUS;
+    std::string     m_focusName;
 
     int  m_surfaceId   = 0;
     bool m_visible     = false;   // 既定では出さない（ホットキーで開く）
     bool m_interactive = false;   // 既定ではクリックを拾わない
     bool m_dirty       = true;
 
-    int  m_lastFocusId = -1;      // 前回見たフォーカス（変化で再描画するため）
+
     int  m_lineHeight  = 0;       // 直近に描いた時の行の高さ（枠の高さ合わせに使う）
 
     // 集計（SetStats で受け取る）

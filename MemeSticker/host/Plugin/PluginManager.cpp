@@ -11,6 +11,7 @@
 #include "PlacementResolve.h"
 #include "TextInput.h"
 #include "ConfigPaths.h"
+#include "AnchorSnap.h"
 #include <cstdio>
 
 // UTF-8パスを wstring 化し、相対パスなら baseDir 基準で絶対化する。
@@ -358,6 +359,15 @@ float PluginManager::ApiGetUpdateAlpha(void* host)
     return (float)ld->clock.Alpha();
 }
 
+// 置き場所の基準を、近い方向に付け替えて返す（画面座標への変換は基盤の仕事）
+int PluginManager::ApiSnapPlacement(void* host, Placement in, Placement* out)
+{
+    const Loaded* ld = (const Loaded*)host;
+    if (!ld || !ld->surfaces || !out) return 0;
+    *out = ReanchorPlacement(in, ld->surfaces->MonitorRect());
+    return 1;
+}
+
 void PluginManager::ApiSetContinuous(void* host, int on)
 {
     Loaded* ld = (Loaded*)host;
@@ -629,6 +639,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.SetContinuous = &PluginManager::ApiSetContinuous;
     ld->api.GetHotkeyText = &PluginManager::ApiGetHotkeyText;
     ld->api.GetUpdateAlpha = &PluginManager::ApiGetUpdateAlpha;
+    ld->api.SnapPlacement = &PluginManager::ApiSnapPlacement;
 
     // ホットキーを申告しているプラグインだけ hotkey.json を読む。
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない

@@ -13,10 +13,9 @@ namespace {
     int PanelHeight(int lineHeight) { return kPad * 2 + lineHeight * kLines; }
 }
 
-void StatusPanel::Create(SurfaceManager& surfaces, NameLookup lookup)
+void StatusPanel::Create(SurfaceManager& ledger)
 {
-    m_surfaces = &surfaces;
-    m_lookup   = std::move(lookup);
+    m_surfaces = &ledger;
 
     m_surfaceId = m_surfaces->CreateHostDraw(
         Placement{ Anchor::TopRight, 20, 20, kWidth, PanelHeight(kLineHd) },
@@ -90,13 +89,6 @@ bool StatusPanel::Update()
         if (next != m_awakeScroll) { m_awakeScroll = next; m_dirty = true; }
     }
 
-    // フォーカスが変わったら描き直す。隠れている間は描く必要が無いので、
-    // 記録だけ進めて再描画は頼まない（出す時に SetVisible が頼む）。
-    const int fid = m_surfaces->FocusedPluginId();
-    if (fid != m_lastFocusId) {
-        m_lastFocusId = fid;
-        if (m_visible) m_dirty = true;
-    }
 
     // 実測した行の高さに枠を合わせる（フォントが変わっても行がはみ出さない）。
     // 高さが変わった時だけ台帳を更新する（毎フレーム書き換えない）。
@@ -116,13 +108,21 @@ bool StatusPanel::Update()
     return false;
 }
 
+void StatusPanel::SetFocus(int pluginId, const std::string& name)
+{
+    if (pluginId == m_focusId && name == m_focusName) return;   // 変わらなければ描かない
+    m_focusId = pluginId;
+    m_focusName = name;
+    if (m_visible) m_dirty = true;
+}
+
 std::string StatusPanel::FocusText() const
 {
-    const int id = m_surfaces->FocusedPluginId();
+    const int id = m_focusId;
     if (id == MEMESTICKER_NO_FOCUS)      return "(なし)";
     if (id == MEMESTICKER_HOST_PLUGINID) return "Host";
 
-    std::string name = m_lookup ? m_lookup(id) : std::string();
+    std::string name = m_focusName;
     if (name.empty()) name = "(不明)";
 
     char buf[32];

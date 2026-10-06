@@ -7,6 +7,16 @@
 //
 //   ※継承は使わない。Surfaceはただのデータ(POD寄り)であり、
 //     振る舞いの差はプラグインの関数テーブル委譲で表現する。
+//
+//   台帳の鎖（同じウィンドウの中の重なり順）：
+//     システム台帳（層4。基盤専用）  ← 描画は後、当たり判定は先
+//     通常の台帳（層3。プラグイン・ランチャー等）
+//   通常の台帳に「上の台帳」を教えておくと、上の台帳がその場所でクリックを拾う時、
+//   通常の台帳は「何も無い」と答える。既存の「カーソルの下は自分か」の確かめが、
+//   そのまま正しく動く。DLLの窓口は通常の台帳しか見ないので、DLLがシステム台帳に
+//   触る手段は構造上無い。
+//   鎖でつなぐのは同じウィンドウの中だけ。別のウィンドウ（デスクトップ層）との
+//   順序はOSの重なり順で決まるので、鎖にはつながない。
 //============================================================
 #pragma once
 #define WIN32_LEAN_AND_MEAN
@@ -86,6 +96,10 @@ public:
 	// 基準モニタ矩形をセット（resolveToAbsolute の reference）。
 	// 起動時と WM_DISPLAYCHANGE で main から渡す。今はプライマリ1枚。
 	void SetMonitorRect(const RECT& r) { m_monitorRect = r; }
+
+	// この台帳の上に重なる台帳（同じウィンドウの中の、より手前の層）を教える。
+	// 上の台帳がクリックを拾う場所では、この台帳は「何も無い」と答える。
+	void SetAbove(const SurfaceManager* above) { m_above = above; }
 
 	// 生成順=描画順(後ろほど手前)。将来はZ変更APIを足す。
 	// 位置は Placement で受け取る（絶対RECTでは受けない）。
@@ -190,6 +204,7 @@ public:
 	int  TopmostIdAt(int x, int y) const;
 
 	// その座標でクリックを拾う最前面サーフェスの持ち主（無ければ MEMESTICKER_NO_FOCUS）。
+	// 上の台帳（基盤専用）が拾う場所では、基盤（MEMESTICKER_HOST_PLUGINID）を返す。
 	// ホットキーの対象を「カーソルの下」で決めるために使う。
 	// 判定は TopmostIdAt と同じ経路（矩形＋OnHitTest）なので、
 	// クリックが当たる物と対象になる物が一致する。
@@ -204,6 +219,8 @@ public:
 	void UpdateDrag(int x, int y);
 	void EndDrag();
 	bool IsDragging() const { return m_dragIndex >= 0; }
+	// 掴んでいるサーフェスのID（掴んでいなければ0）。離した後に位置を保存する時に使う
+	int  DraggingId() const { return m_dragIndex >= 0 ? m_surfaces[m_dragIndex].id : 0; }
 
 	// --- 描画側（RenderManager）へ状態を読み取り専用で渡す窓口 ---
 	// 台帳は描画の実体を持たない。RenderManager がこれらを使って描く。
@@ -213,6 +230,9 @@ public:
 
 private:
 	int FindTopmostAt(int x, int y) const;   // 手前から探す。見つからなければ-1
+	// 上の台帳がこの場所でクリックを拾うか（拾うなら、この台帳は何も無いと答える）
+	bool CoveredAbove(int x, int y) const { return m_above && m_above->HitTest(x, y); }
+	const SurfaceManager* m_above = nullptr;
 
 	std::vector<Surface> m_surfaces;
 	int   m_nextId = 1;

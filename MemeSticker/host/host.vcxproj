@@ -24,6 +24,7 @@
     <ClCompile Include="Asset\FontManager.cpp" />
     <ClCompile Include="Asset\ImageDecoder.cpp" />
     <ClCompile Include="Core\main.cpp" />
+    <ClCompile Include="Core\NotificationCenter.cpp" />
     <ClCompile Include="Core\Renderer.cpp" />
     <ClCompile Include="Core\RenderManager.cpp" />
     <ClCompile Include="External\stb_image.cpp" />
@@ -43,9 +44,12 @@
     <ClInclude Include="Asset\FontManager.h" />
     <ClInclude Include="Asset\ImageDecoder.h" />
     <ClInclude Include="Asset\SpriteSheet.h" />
+    <ClInclude Include="Core\AnchorSnap.h" />
     <ClInclude Include="Core\ConfigPaths.h" />
     <ClInclude Include="Core\FrameScheduler.h" />
+    <ClInclude Include="Core\HostLayout.h" />
     <ClInclude Include="Core\HostSettings.h" />
+    <ClInclude Include="Core\NotificationCenter.h" />
     <ClInclude Include="Core\PlacementResolve.h" />
     <ClInclude Include="Core\Renderer.h" />
     <ClInclude Include="Core\RenderManager.h" />

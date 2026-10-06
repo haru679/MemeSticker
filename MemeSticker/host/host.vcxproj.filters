@@ -87,6 +87,9 @@
     <ClCompile Include="Launcher\SettingsPanel.cpp">
       <Filter>Launcher</Filter>
     </ClCompile>
+    <ClCompile Include="Core\NotificationCenter.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Asset\AssetManager.h">
@@ -157,6 +160,15 @@
     </ClInclude>
     <ClInclude Include="Plugin\PluginSettings.h">
       <Filter>Plugin</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\AnchorSnap.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\HostLayout.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\NotificationCenter.h">
+      <Filter>Core</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>
