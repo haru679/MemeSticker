@@ -23,10 +23,17 @@
     <ClCompile Include="Asset\AudioManager.cpp" />
     <ClCompile Include="Asset\FontManager.cpp" />
     <ClCompile Include="Asset\ImageDecoder.cpp" />
+    <ClCompile Include="Core\DesktopProbe.cpp">
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="Core\main.cpp" />
     <ClCompile Include="Core\NotificationCenter.cpp" />
     <ClCompile Include="Core\Renderer.cpp" />
     <ClCompile Include="Core\RenderManager.cpp" />
+    <ClCompile Include="Core\RenderOutput.cpp" />
     <ClCompile Include="External\stb_image.cpp" />
     <ClCompile Include="Hotkey\HotkeyManager.cpp" />
     <ClCompile Include="Input\TextInput.cpp" />
@@ -46,6 +53,12 @@
     <ClInclude Include="Asset\SpriteSheet.h" />
     <ClInclude Include="Core\AnchorSnap.h" />
     <ClInclude Include="Core\ConfigPaths.h" />
+    <ClInclude Include="Core\DesktopProbe.h">
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
+    </ClInclude>
     <ClInclude Include="Core\FrameScheduler.h" />
     <ClInclude Include="Core\HostLayout.h" />
     <ClInclude Include="Core\HostSettings.h" />
@@ -53,6 +66,7 @@
     <ClInclude Include="Core\PlacementResolve.h" />
     <ClInclude Include="Core\Renderer.h" />
     <ClInclude Include="Core\RenderManager.h" />
+    <ClInclude Include="Core\RenderOutput.h" />
     <ClInclude Include="External\stb_image.h" />
     <ClInclude Include="Hotkey\HotkeyManager.h" />
     <ClInclude Include="Input\TextInput.h" />

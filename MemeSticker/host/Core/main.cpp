@@ -48,6 +48,7 @@ namespace {
 	const wchar_t* kClassName = L"MemeStickerHost";
 
 	Renderer       g_renderer;
+	RenderOutput*  g_overlayOut = nullptr;   // オーバーレイへの出力（Renderer が持つ。描く時の描き先）
 	SurfaceManager g_surfaces;
 	RenderManager  g_renderManager;   // 描画の実体（台帳から分離）
 	PluginManager  g_pluginManager;
@@ -793,8 +794,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_textInput.Init(hWnd, &g_surfaces);
 	g_pluginManager.SetTextInput(&g_textInput);
 
-	//--- レンダラ初期化（D3D11 + 合成用スワップチェーン + DirectComposition）
-	if (FAILED(g_renderer.Init(hWnd, screenW, screenH))) {
+	//--- レンダラ初期化（D3D11 + DirectComposition）と、オーバーレイへの出力（合成用スワップチェーン）
+	if (FAILED(g_renderer.Init()) || !(g_overlayOut = g_renderer.CreateOutput(hWnd, screenW, screenH))) {
 		MessageBoxW(nullptr, L"Renderer初期化に失敗しました。", L"MemeSticker", MB_OK | MB_ICONERROR);
 		return -1;
 	}
@@ -1071,7 +1072,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 描画の上限：モニターの書き換え何回につき1回描くか。4回以下なら Present の
 		// 同期の間隔だけで均等になる。それ以上の時だけ、次に描いてよい時刻で抑える
 		const int divisor = RenderDivisor(g_refreshHz, g_hostSettings.renderLimit);
-		g_renderer.SetSyncInterval(RenderSyncInterval(divisor));
+		g_overlayOut->SetSyncInterval(RenderSyncInterval(divisor));
 		const long long gateAt = RenderGateAt(g_lastPresentMs, g_refreshHz, divisor);
 		const bool frameWanted = g_needsRedraw
 			|| g_surfaces.HasAnimation()   // 基盤の画像アニメ（今は使っていない。あれば毎フレーム）
@@ -1079,7 +1080,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 入力で起こされた時はすぐ回す（更新はすぐ、描くのは枠が来てから）
 		bool runNow = g_wakeFrame;
 		// 描きたいのに次の絵を渡す権利が無い時は、待機オブジェクトで起きる（空回りしない）
-		const bool waitingSlot = g_wantFrameSlot && !g_frameSlot && g_renderer.FrameWaitHandle();
+		const bool waitingSlot = g_wantFrameSlot && !g_frameSlot && g_overlayOut->FrameWaitHandle();
 		if (frameWanted) {
 			if (gateAt != WakeTimer::kNone && gateAt > g_nowMs) {
 				if (nextAt == WakeTimer::kNone || gateAt < nextAt) nextAt = gateAt;
@@ -1121,7 +1122,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			handles[count++] = g_waitTimer;
 			timerSet = true;
 		}
-		HANDLE frameHandle = g_renderer.FrameWaitHandle();
+		HANDLE frameHandle = g_overlayOut->FrameWaitHandle();
 		if (g_wantFrameSlot && !g_frameSlot && frameHandle && (!g_sleeping || g_drawSleepFrame)) {
 			frameIndex = count;
 			handles[count++] = frameHandle;
@@ -1199,13 +1200,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		const bool gateOpen = (gateAt == WakeTimer::kNone || g_nowMs >= gateAt);
 		const bool wantDraw = (g_needsRedraw && !g_sleeping && gateOpen) || g_drawSleepFrame;
 		// 次の絵を渡す権利が無ければ、描かずに溜めておく（次の待ちで権利を待つ）
-		if (wantDraw && !g_frameSlot) g_frameSlot = g_renderer.TryAcquireFrame();
+		if (wantDraw && !g_frameSlot) g_frameSlot = g_overlayOut->TryAcquireFrame();
 		g_wantFrameSlot = wantDraw && !g_frameSlot;
 		if (wantDraw && g_frameSlot) {
 			g_frameSlot = false;
 			g_needsRedraw = false;
 			g_drawSleepFrame = false;
-			g_renderer.BeginFrame();
+			g_renderer.BeginFrame(*g_overlayOut);
 			g_renderManager.Draw(g_surfaces, g_renderer, &g_font);   // 台帳の状態を読み取り描画（画像・文字含む）
 			g_renderManager.Draw(g_systemSurfaces, g_renderer, &g_font);   // 層4は後から描く（いちばん手前）
 			g_renderer.EndFrame();         // Present（同期の間隔は描画の上限で決まる）
