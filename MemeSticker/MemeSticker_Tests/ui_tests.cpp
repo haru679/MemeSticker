@@ -120,6 +120,154 @@ TEST(UiList, ScrollClampsWhenCountShrinks) {
     EXPECT_EQ(l.scroll, 0);
 }
 
+// --- 長押しで並べ替え -------------------------------------------------
+
+static UiList MakeReorderList() {
+    UiList l; l.rect = RECT{ 0, 0, 200, 100 }; l.rowHeight = 20; l.count = 8;
+    return l;
+}
+
+// 押してすぐ離す（ふつうのクリック）では掴まない
+TEST(UiListReorder, ShortPressDoesNotDrag) {
+    UiList l = MakeReorderList(); UiListReorder r; int f = -1, t = -1;
+    r.Update(l, 10, 10, true, true, false, 0.0, f, t);
+    r.Update(l, 10, 10, true, false, false, 100.0, f, t);
+    EXPECT_FALSE(r.dragging);
+    EXPECT_FALSE(r.Update(l, 10, 10, false, false, true, 16.0, f, t));
+}
+
+TEST(UiListReorder, HoldThenMoveReorders) {
+    UiList l = MakeReorderList(); UiListReorder r; int f = -1, t = -1;
+    r.Update(l, 10, 10, true, true, false, 0.0, f, t);
+    r.Update(l, 10, 10, true, false, false, 450.0, f, t);
+    EXPECT_TRUE(r.dragging);
+    EXPECT_EQ(r.from, 0);
+    r.Update(l, 10, 65, true, false, false, 16.0, f, t);
+    EXPECT_EQ(r.target, 3);
+    EXPECT_TRUE(r.Update(l, 10, 65, false, false, true, 16.0, f, t));
+    EXPECT_EQ(f, 0);
+    EXPECT_EQ(t, 3);
+    EXPECT_FALSE(r.dragging);
+}
+
+// 長押しを待つ間に動いたら取りやめ
+TEST(UiListReorder, MovingBeforeHoldCancels) {
+    UiList l = MakeReorderList(); UiListReorder r; int f = -1, t = -1;
+    r.Update(l, 10, 10, true, true, false, 0.0, f, t);
+    r.Update(l, 10, 30, true, false, false, 100.0, f, t);
+    r.Update(l, 10, 30, true, false, false, 500.0, f, t);
+    EXPECT_FALSE(r.dragging);
+}
+
+TEST(UiListReorder, ReleaseOnSameRowDoesNothing) {
+    UiList l = MakeReorderList(); UiListReorder r; int f = -1, t = -1;
+    r.Update(l, 10, 30, true, true, false, 0.0, f, t);
+    r.Update(l, 10, 30, true, false, false, 450.0, f, t);
+    EXPECT_FALSE(r.Update(l, 10, 30, false, false, true, 16.0, f, t));
+}
+
+// 枠の外でも、入る位置は見えている端の行に留まる
+TEST(UiListReorder, TargetClampsToVisibleRows) {
+    UiList l = MakeReorderList(); UiListReorder r;
+    EXPECT_EQ(r.TargetAt(l, -50), 0);
+    EXPECT_EQ(r.TargetAt(l, 500), 4);
+    l.count = 2;
+    EXPECT_EQ(r.TargetAt(l, 90), 1);
+}
+
+// 押したまま止まっていても掴めるよう、残り時間で起こしてもらう
+TEST(UiListReorder, WakeAfterWhileWaitingForHold) {
+    UiList l = MakeReorderList(); UiListReorder r; int f = -1, t = -1;
+    EXPECT_EQ(r.WakeAfterMs(), -1);
+    r.Update(l, 10, 10, true, true, false, 0.0, f, t);
+    r.Update(l, 10, 10, true, false, false, 100.0, f, t);
+    EXPECT_EQ(r.WakeAfterMs(), 300);
+    r.Update(l, 10, 10, true, false, false, 300.0, f, t);
+    EXPECT_TRUE(r.dragging);
+    EXPECT_EQ(r.WakeAfterMs(), -1);
+}
+
+TEST(UiListReorder, PressOutsideRowsIgnored) {
+    UiList l = MakeReorderList(); l.count = 2; UiListReorder r; int f = -1, t = -1;
+    r.Update(l, 10, 90, true, true, false, 0.0, f, t);
+    r.Update(l, 10, 90, true, false, false, 500.0, f, t);
+    EXPECT_FALSE(r.dragging);
+    EXPECT_EQ(r.WakeAfterMs(), -1);
+}
+
+TEST(UiMoveItem, MovesDownAndUp) {
+    std::vector<int> v{ 0, 1, 2, 3 };
+    UiMoveItem(v, 0, 2);
+    EXPECT_EQ(v, (std::vector<int>{ 1, 2, 0, 3 }));
+    UiMoveItem(v, 3, 0);
+    EXPECT_EQ(v, (std::vector<int>{ 3, 1, 2, 0 }));
+}
+
+TEST(UiMoveItem, OutOfRangeDoesNothing) {
+    std::vector<int> v{ 0, 1, 2 };
+    UiMoveItem(v, -1, 1);
+    UiMoveItem(v, 0, 3);
+    UiMoveItem(v, 1, 1);
+    EXPECT_EQ(v, (std::vector<int>{ 0, 1, 2 }));
+}
+
+// --- プルダウン -------------------------------------------------------
+
+static UiDropdown MakeDropdown() {
+    UiDropdown d; d.rect = RECT{ 10, 10, 110, 36 }; d.rowHeight = 20; d.count = 3; d.selected = 0;
+    return d;
+}
+
+TEST(UiDropdown, PressOnBoxOpens) {
+    UiDropdown d = MakeDropdown();
+    EXPECT_EQ(d.Update(50, 20, true), -1);
+    EXPECT_TRUE(d.open);
+    EXPECT_TRUE(d.consumed);
+}
+
+// 一覧は箱の真下に開く。項目を押すと選んで閉じ、その押下は下の部品へ渡さない
+TEST(UiDropdown, PressOnRowSelectsAndCloses) {
+    UiDropdown d = MakeDropdown();
+    d.Update(50, 20, true);
+    const RECT r2 = d.RowRect(2);
+    EXPECT_EQ(r2.top, 76);
+    EXPECT_EQ(d.Update(50, (int)r2.top + 5, true), 2);
+    EXPECT_EQ(d.selected, 2);
+    EXPECT_FALSE(d.open);
+    EXPECT_TRUE(d.consumed);
+}
+
+TEST(UiDropdown, PressOutsideClosesWithoutSelecting) {
+    UiDropdown d = MakeDropdown();
+    d.Update(50, 20, true);
+    EXPECT_EQ(d.Update(300, 300, true), -1);
+    EXPECT_FALSE(d.open);
+    EXPECT_EQ(d.selected, 0);
+    EXPECT_TRUE(d.consumed);
+}
+
+TEST(UiDropdown, SameRowReturnsNone) {
+    UiDropdown d = MakeDropdown();
+    d.Update(50, 20, true);
+    EXPECT_EQ(d.Update(50, (int)d.RowRect(0).top + 5, true), -1);
+    EXPECT_FALSE(d.open);
+}
+
+TEST(UiDropdown, ClosedIgnoresOutsidePress) {
+    UiDropdown d = MakeDropdown();
+    d.Update(300, 300, true);
+    EXPECT_FALSE(d.open);
+    EXPECT_FALSE(d.consumed);
+}
+
+TEST(UiDropdown, OpensUpwardWhenNoRoomBelow) {
+    UiDropdown d; d.rect = RECT{ 10, 200, 110, 226 }; d.rowHeight = 20; d.count = 3;
+    d.limitBottom = 240;
+    const RECT l = d.ListRect();
+    EXPECT_EQ(l.bottom, 200);
+    EXPECT_EQ(l.top, 140);
+}
+
 // --- 画像を枠に収める -------------------------------------------------
 
 // 1:1 の画像はサイズに関係なく枠ぴったりに収まる
@@ -337,4 +485,35 @@ TEST(UiWrap, EnglishAfterJapaneseWrapsAfterJapaneseChar) {
     ASSERT_EQ(lines.size(), 2u);
     EXPECT_EQ(lines[0], std::string("あいうえお"));
     EXPECT_EQ(lines[1], std::string("Sticker"));
+}
+
+// --- 部分一致の検索 ---------------------------------------------------
+
+TEST(UiTextContains, EmptyQueryMatchesAll) {
+    EXPECT_TRUE(UiTextContains("neko", ""));
+    EXPECT_TRUE(UiTextContains("", ""));
+    EXPECT_TRUE(UiTextContains("neko", nullptr));
+}
+
+TEST(UiTextContains, PartialMatch) {
+    EXPECT_TRUE(UiTextContains("dancing_cat", "cat"));
+    EXPECT_TRUE(UiTextContains("dancing_cat", "ncing"));
+    EXPECT_FALSE(UiTextContains("dancing_cat", "dog"));
+    EXPECT_FALSE(UiTextContains("cat", "cats"));
+}
+
+TEST(UiTextContains, IgnoresAsciiCase) {
+    EXPECT_TRUE(UiTextContains("NekoChan", "neko"));
+    EXPECT_TRUE(UiTextContains("nekochan", "CHAN"));
+}
+
+TEST(UiTextContains, FullWidthEqualsHalfWidth) {
+    EXPECT_TRUE(UiTextContains("ＡＢＣ１２３", "abc"));
+    EXPECT_TRUE(UiTextContains("abc123", "１２"));
+}
+
+TEST(UiTextContains, KatakanaEqualsHiragana) {
+    EXPECT_TRUE(UiTextContains("踊るネコ", "ねこ"));
+    EXPECT_TRUE(UiTextContains("ねこ", "ネコ"));
+    EXPECT_FALSE(UiTextContains("ねこ", "いぬ"));
 }

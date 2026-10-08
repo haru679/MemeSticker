@@ -15,6 +15,7 @@
 #include <vector>
 #include <string>
 #include <cstdint>
+#include <utility>
 #include "Plugin.h"       // DrawContext（描画はこの窓口を通す）
 #include "InputState.h"  // CharFromVk（vk→文字。キー入力の解釈はそちらの担当）
 #include "Utf8.h"        // 文字単位の操作（テキスト欄のキャレット・字数）
@@ -58,7 +59,7 @@ struct UiButton {
 //------------------------------------------------------------
 // 縦リスト
 //   等間隔に並んだ項目から1つを選ぶ。項目数と行の高さから矩形を計算する。
-//   スクロールは持たない（入り切らない数は今のところ想定しない）。
+//   入り切らない時は scroll（先頭に出す行）をずらして見せる。
 //------------------------------------------------------------
 struct UiList {
 	RECT rect = {};            // リスト全体の枠
@@ -110,6 +111,165 @@ struct UiList {
 	}
 };
 
+//------------------------------------------------------------
+// 長押しで並べ替え（UiList に足して使う）
+//   行を holdMs 押し続けると掴み、上下に動かして離すと from 行 → to 行へ移す。
+//   待つ間に slopPx 以上動いたら取りやめ（クリック・ホイールと区別する）。
+//   掴んだまま枠の上下へ出ると少しずつスクロールする。
+//   押したまま止まっていると更新が来ないので、呼ぶ側は WakeAfterMs() 後に起こしてもらう。
+//------------------------------------------------------------
+struct UiListReorder {
+	int  holdMs = 400;
+	int  slopPx = 6;
+	bool dragging = false;
+	int  from = -1;          // 掴んだ行
+	int  target = -1;        // 今離したら入る行
+
+	static const int kScrollStepMs = 120;   // 枠の外で1行スクロールする間隔
+
+	// 戻り値：並べ替えが確定したか（outFrom 行 → outTo 行）
+	bool Update(UiList& l, int mx, int my, bool down, bool pressed_, bool released,
+	            double deltaMs, int& outFrom, int& outTo) {
+		if (pressed_) {
+			Reset();
+			m_row = l.RowAt(mx, my);
+			m_px = mx; m_py = my;
+			return false;
+		}
+		if (m_row >= 0 && down && !dragging) {
+			const int dx = mx - m_px, dy = my - m_py;
+			if (dx > slopPx || -dx > slopPx || dy > slopPx || -dy > slopPx) { m_row = -1; return false; }
+			m_heldMs += deltaMs;
+			if (m_heldMs >= (double)holdMs) { dragging = true; from = target = m_row; }
+		}
+		if (dragging && down) {
+			m_outside = (my < l.rect.top) ? -1 : (my >= l.rect.bottom ? 1 : 0);
+			if (m_outside != 0) {
+				m_scrollMs += deltaMs;
+				if (m_scrollMs >= (double)kScrollStepMs) { l.ScrollBy(m_outside); m_scrollMs = 0.0; }
+			}
+			else m_scrollMs = 0.0;
+			target = TargetAt(l, my);
+			return false;
+		}
+		if (released || !down) {
+			const bool fire = dragging && from >= 0 && target >= 0 && target != from;
+			if (fire) { outFrom = from; outTo = target; }
+			Reset();
+			return fire;
+		}
+		return false;
+	}
+
+	// カーソルの高さ → 入る行（枠の外なら端の見えている行）
+	int TargetAt(const UiList& l, int my) const {
+		if (l.count <= 0 || l.rowHeight <= 0) return -1;
+		int rel = my - (int)l.rect.top;
+		const int visibleBottom = l.VisibleRows() * l.rowHeight - 1;
+		if (rel < 0) rel = 0;
+		if (rel > visibleBottom) rel = visibleBottom;
+		int i = l.scroll + rel / l.rowHeight;
+		if (i >= l.count) i = l.count - 1;
+		if (i < 0) i = 0;
+		return i;
+	}
+
+	// 次に起こしてほしいまでの時間(ms)。要らなければ -1
+	int WakeAfterMs() const {
+		if (m_row >= 0 && !dragging) {
+			const int rest = holdMs - (int)m_heldMs;
+			return rest > 1 ? rest : 1;
+		}
+		if (dragging && m_outside != 0) {
+			const int rest = kScrollStepMs - (int)m_scrollMs;
+			return rest > 1 ? rest : 1;
+		}
+		return -1;
+	}
+
+	void Reset() {
+		dragging = false; from = target = -1;
+		m_row = -1; m_heldMs = 0.0; m_scrollMs = 0.0; m_outside = 0;
+	}
+
+private:
+	int    m_row = -1;       // 押した行（長押しを待っている）
+	int    m_px = 0, m_py = 0;
+	double m_heldMs = 0.0;
+	double m_scrollMs = 0.0;
+	int    m_outside = 0;    // 掴んだまま枠の上(-1)・下(+1)に出ている
+};
+
+// 並べ替えの結果を配列に当てる（from の要素を取り出して to に入れ直す）
+template <class T>
+inline void UiMoveItem(std::vector<T>& v, int from, int to) {
+	const int n = (int)v.size();
+	if (from < 0 || to < 0 || from >= n || to >= n || from == to) return;
+	T x = std::move(v[(size_t)from]);
+	v.erase(v.begin() + from);
+	v.insert(v.begin() + to, std::move(x));
+}
+
+//------------------------------------------------------------
+// プルダウン
+//   押すと一覧が開き、項目を押すと選んで閉じる。外を押すと選ばずに閉じる。
+//   一覧は一時的な物なので、押した瞬間に反応する。
+//   開いた一覧は下の部品に重なるため：
+//     ・Update は他の部品より先に呼び、consumed ならその押下を他へ渡さない
+//     ・UiDrawDropdown はパネルの中で最後に描く
+//   limitBottom を入れると、下にはみ出す時は上に開く。
+//------------------------------------------------------------
+struct UiDropdown {
+	RECT rect = {};          // 閉じている時の箱（選んでいる項目を出す）
+	int  count = 0;
+	int  selected = 0;
+	int  rowHeight = 26;
+	int  limitBottom = 0;    // 0=見ない
+	bool open = false;
+	bool hovered = false;
+	int  hoveredRow = -1;
+	bool consumed = false;   // このフレームの押下を受け取った
+
+	RECT ListRect() const {
+		const LONG h = (LONG)count * rowHeight;
+		if (limitBottom > 0 && rect.bottom + h > limitBottom && rect.top - h >= 0)
+			return RECT{ rect.left, rect.top - h, rect.right, rect.top };
+		return RECT{ rect.left, rect.bottom, rect.right, rect.bottom + h };
+	}
+	RECT RowRect(int i) const {
+		const RECT l = ListRect();
+		const LONG top = l.top + (LONG)i * rowHeight;
+		return RECT{ l.left, top, l.right, top + rowHeight };
+	}
+	int RowAt(int mx, int my) const {
+		const RECT l = ListRect();
+		if (!UiHit(l, mx, my) || rowHeight <= 0) return -1;
+		const int i = (my - (int)l.top) / rowHeight;
+		return (i >= 0 && i < count) ? i : -1;
+	}
+
+	// 戻り値：選び直した項目（-1=なし。同じ項目を選んだ時も -1）
+	int Update(int mx, int my, bool pressed_) {
+		hovered = UiHit(rect, mx, my);
+		hoveredRow = open ? RowAt(mx, my) : -1;
+		consumed = false;
+		if (!pressed_) return -1;
+		if (!open) {
+			if (hovered && count > 0) { open = true; consumed = true; }
+			return -1;
+		}
+		// 開いている時の押下は、どこを押しても一覧が受け取って閉じる
+		consumed = true;
+		open = false;
+		const int row = hoveredRow;
+		hoveredRow = -1;
+		if (row < 0 || row == selected) return -1;
+		selected = row;
+		return row;
+	}
+	void Close() { open = false; hoveredRow = -1; }
+};
+
 // 受け付ける文字の判定（UiTextField::accept に差す）。
 // 数値：半角の数字と小数点だけ。
 inline bool UiAcceptNumber(uint32_t cp) {
@@ -124,6 +284,46 @@ inline bool UiAcceptFileName(uint32_t cp) {
 	default:
 		return cp >= 0x20;
 	}
+}
+
+//------------------------------------------------------------
+// 部分一致の検索（一覧の絞り込み用）
+//   大文字小文字・全角半角の英数記号・カタカナとひらがなは同じ文字として扱う。
+//   空の検索語はすべてに一致する。
+//------------------------------------------------------------
+namespace UiSearchDetail
+{
+	inline uint32_t Fold(uint32_t cp) {
+		if (cp >= 0xFF01 && cp <= 0xFF5E) cp -= 0xFEE0;   // 全角 → 半角
+		if (cp == 0x3000) cp = ' ';
+		if (cp >= 'A' && cp <= 'Z') cp += 'a' - 'A';
+		if (cp >= 0x30A1 && cp <= 0x30F6) cp -= 0x60;       // カタカナ → ひらがな
+		return cp;
+	}
+	inline void Decode(const char* s, std::vector<uint32_t>& out) {
+		out.clear();
+		if (!s) return;
+		for (const char* p = s; *p; ) {
+			int len = 1;
+			const uint32_t cp = Utf8Decode(p, len);
+			p += len;
+			if (cp != 0) out.push_back(Fold(cp));
+		}
+	}
+}
+
+inline bool UiTextContains(const char* text, const char* query) {
+	std::vector<uint32_t> t, q;
+	UiSearchDetail::Decode(query, q);
+	if (q.empty()) return true;
+	UiSearchDetail::Decode(text, t);
+	if (q.size() > t.size()) return false;
+	for (size_t i = 0; i + q.size() <= t.size(); ++i) {
+		size_t k = 0;
+		while (k < q.size() && t[i + k] == q[k]) ++k;
+		if (k == q.size()) return true;
+	}
+	return false;
 }
 
 //------------------------------------------------------------
@@ -748,6 +948,13 @@ inline void UiDrawTextField(const DrawContext* dc, const UiTextField& f, const U
 	f.caretX = x; f.caretY = top; f.caretH = h;
 }
 
+// テキスト欄＋空の時の案内（「名前で探す」など）。打ち始めたら消える
+inline void UiDrawTextFieldHint(const DrawContext* dc, const UiTextField& f, const char* hint,
+	const UiStyle& st) {
+	UiDrawTextField(dc, f, st);
+	if (f.text.empty() && !f.focused && hint) UiDrawTextClipped(dc, f.rect, hint, st.padX);
+}
+
 // リストの1行（選択・ホバーで背景が変わる）。文字は呼ぶ側が用意する。
 inline void UiDrawListRow(const DrawContext* dc, const UiList& l, int i,
 	const char* label, const UiStyle& st) {
@@ -755,6 +962,40 @@ inline void UiDrawListRow(const DrawContext* dc, const UiList& l, int i,
 	if (i == l.selected)         dc->FillRect(dc->impl, row, st.selected.r, st.selected.g, st.selected.b, st.selected.a);
 	else if (i == l.hoveredRow)  dc->FillRect(dc->impl, row, st.itemHover.r, st.itemHover.g, st.itemHover.b, st.itemHover.a);
 	UiDrawTextClipped(dc, row, label, st.padX);
+}
+
+// 並べ替えの目印。掴んだ行を薄く塗り、入る位置に線を引く（行を描いた後に呼ぶ）
+inline void UiDrawReorderMarker(const DrawContext* dc, const UiList& l, const UiListReorder& r,
+	const UiStyle& st) {
+	if (!r.dragging) return;
+	if (l.RowVisible(r.from))
+		dc->FillRect(dc->impl, l.RowRect(r.from), st.itemActive.r, st.itemActive.g, st.itemActive.b, 0.5f);
+	if (r.target < 0 || r.target == r.from || !l.RowVisible(r.target)) return;
+	const RECT row = l.RowRect(r.target);
+	const LONG y = (r.target > r.from) ? row.bottom - 2 : row.top;   // 下へ動かす時は行の下、上へは行の上
+	dc->FillRect(dc->impl, RECT{ row.left, y, row.right, y + 2 }, 1.0f, 1.0f, 1.0f, 0.9f);
+}
+
+// プルダウン。開くと他の部品に重なるので、パネルの中で最後に描く
+inline void UiDrawDropdown(const DrawContext* dc, const UiDropdown& d, const char* const* labels,
+	const UiStyle& st) {
+	const UiColor& c = d.open ? st.itemActive : (d.hovered ? st.itemHover : st.item);
+	dc->FillRect(dc->impl, d.rect, c.r, c.g, c.b, c.a);
+	const char* mark = d.open ? "▲" : "▼";
+	const int mw = dc->TextWidth ? dc->TextWidth(dc->impl, mark) : 12;
+	const RECT text{ d.rect.left, d.rect.top, d.rect.right - mw - st.padX, d.rect.bottom };
+	if (labels && d.selected >= 0 && d.selected < d.count) UiDrawTextClipped(dc, text, labels[d.selected], st.padX);
+	if (dc->DrawText) dc->DrawText(dc->impl, mark, (int)d.rect.right - mw - st.padX, UiTextTop(dc, d.rect));
+	if (!d.open || !labels) return;
+
+	const RECT l = d.ListRect();
+	dc->FillRect(dc->impl, l, st.panel.r, st.panel.g, st.panel.b, 1.0f);   // 下の部品が透けないよう不透明に
+	for (int i = 0; i < d.count; ++i) {
+		const RECT row = d.RowRect(i);
+		if (i == d.hoveredRow)    dc->FillRect(dc->impl, row, st.itemHover.r, st.itemHover.g, st.itemHover.b, st.itemHover.a);
+		else if (i == d.selected) dc->FillRect(dc->impl, row, st.selected.r, st.selected.g, st.selected.b, st.selected.a);
+		UiDrawTextClipped(dc, row, labels[i], st.padX);
+	}
 }
 
 // 画像を枠の中に、縦横比を保ったまま最大の大きさで収める。
@@ -772,6 +1013,29 @@ inline RECT UiFitRect(const RECT& box, int imgW, int imgH) {
 	const int x = (int)box.left + (bw - w) / 2;   // 余りは中央に寄せる
 	const int y = (int)box.top + (bh - h) / 2;
 	return RECT{ x, y, x + w, y + h };
+}
+
+// 画像つきの1行（左に画像、続けて名前）。画像は行の高さの正方形に縦横比を保って収める。
+// tex <= 0（未読み込み・読めない）なら、画像の場所を薄い四角にする
+inline void UiDrawListRowImage(const DrawContext* dc, const UiList& l, int i, int tex, int frame,
+	int imgW, int imgH, const char* label, const UiStyle& st) {
+	const RECT row = l.RowRect(i);
+	if (i == l.selected)         dc->FillRect(dc->impl, row, st.selected.r, st.selected.g, st.selected.b, st.selected.a);
+	else if (i == l.hoveredRow)  dc->FillRect(dc->impl, row, st.itemHover.r, st.itemHover.g, st.itemHover.b, st.itemHover.a);
+
+	const int pad = 2;
+	const int size = l.rowHeight - pad * 2;
+	const RECT box{ row.left + pad, row.top + pad, row.left + pad + size, row.top + pad + size };
+	if (tex > 0 && dc->DrawImage && imgW > 0 && imgH > 0) {
+		const RECT f = UiFitRect(box, imgW, imgH);
+		dc->DrawImage(dc->impl, Placement{ Anchor::TopLeft, (int)f.left, (int)f.top,
+			(int)(f.right - f.left), (int)(f.bottom - f.top) }, tex, frame);
+	}
+	else {
+		dc->FillRect(dc->impl, box, st.item.r, st.item.g, st.item.b, st.item.a * 0.6f);
+	}
+	const RECT text{ box.right, row.top, row.right, row.bottom };
+	UiDrawTextClipped(dc, text, label, st.padX);
 }
 
 // 文字列を幅に収まるよう複数行へ折り返す。
