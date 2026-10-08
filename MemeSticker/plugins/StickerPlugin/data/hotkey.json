@@ -1,6 +1,11 @@
 {
   "hotkeys": [
     { "id": "panel", "name": "設定画面 開く／閉じる", "key": "Ctrl+Alt+D",
-      "whileStopped": true, "deliverOnStart": true }
+      "whileStopped": true, "deliverOnStart": true },
+    { "id": "preset1", "name": "ステッカー プリセット1 出す／消す", "key": "" },
+    { "id": "preset2", "name": "ステッカー プリセット2 出す／消す", "key": "" },
+    { "id": "preset3", "name": "ステッカー プリセット3 出す／消す", "key": "" },
+    { "id": "preset4", "name": "ステッカー プリセット4 出す／消す", "key": "" },
+    { "id": "preset5", "name": "ステッカー プリセット5 出す／消す", "key": "" }
   ]
 }
