@@ -388,6 +388,27 @@ int PluginManager::ApiSnapPlacement(void* host, Placement in, Placement* out)
     return 1;
 }
 
+// 層の移動。台帳の間で移すだけなので、IDも位置もそのまま（DLLが覚えているIDが使い続けられる）
+int PluginManager::ApiSetSurfaceLayer(void* host, int surfaceId, int layer)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!OwnsSurface(ld, surfaceId)) return 0;
+    SurfaceManager* to = nullptr;
+    if (layer == MS_LAYER_OVERLAY)      to = ld->surfaces;
+    else if (layer == MS_LAYER_DESKTOP) to = ld->desktop;
+    if (!to) return 0;                       // 知らない層・デスクトップ層が無い基盤
+    SurfaceManager* from = LedgerOf(ld, surfaceId);
+    if (from == to) return 1;                // 既にその層
+    return SurfaceManager::Transfer(*from, *to, surfaceId) ? 1 : 0;
+}
+
+int PluginManager::ApiGetSurfaceLayer(void* host, int surfaceId)
+{
+    const Loaded* ld = (const Loaded*)host;
+    if (!OwnsSurface(ld, surfaceId)) return -1;
+    return LedgerOf(ld, surfaceId) == ld->desktop ? MS_LAYER_DESKTOP : MS_LAYER_OVERLAY;
+}
+
 void PluginManager::ApiSetContinuous(void* host, int on)
 {
     Loaded* ld = (Loaded*)host;
@@ -662,6 +683,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.GetHotkeyText = &PluginManager::ApiGetHotkeyText;
     ld->api.GetUpdateAlpha = &PluginManager::ApiGetUpdateAlpha;
     ld->api.SnapPlacement = &PluginManager::ApiSnapPlacement;
+    ld->api.SetSurfaceLayer = &PluginManager::ApiSetSurfaceLayer;
+    ld->api.GetSurfaceLayer = &PluginManager::ApiGetSurfaceLayer;
 
     // ホットキーを申告しているプラグインだけ hotkey.json を読む。
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない

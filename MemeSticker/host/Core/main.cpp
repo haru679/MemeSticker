@@ -585,11 +585,15 @@ void ValidateTextInput()
 	const bool alive = (owner == MEMESTICKER_HOST_PLUGINID)
 		|| (g_pluginManager.IsRunning(owner) && g_pluginManager.IsPluginVisible(owner));
 
+	// 欄はオーバーレイ・デスクトップ層のどちらにもありうる（層を移っても入力は続く）
+	const int sid = g_textInput.SurfaceId();
+	const int surfaceOwner = g_surfaces.Contains(sid) ? g_surfaces.PluginIdOf(sid)
+		: g_desktopSurfaces.PluginIdOf(sid);
 	const bool ok = alive
 		&& g_overlayVisible
 		&& GetForegroundWindow() == g_hWnd
 		&& g_surfaces.FocusedPluginId() == owner
-		&& g_surfaces.PluginIdOf(g_textInput.SurfaceId()) == owner;
+		&& surfaceOwner == owner;
 
 	if (!ok) {
 		g_textInput.Cancel();
@@ -953,6 +957,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		DEVICE_NOTIFY_WINDOW_HANDLE);
 	// 文字入力の受付。ここでオーバーレイのIMEを無効にしておく（既定は無効）
 	g_textInput.Init(hWnd, &g_surfaces);
+	g_textInput.SetDesktopSurfaces(&g_desktopSurfaces);   // デスクトップ層の欄でも打てるように
 	g_pluginManager.SetTextInput(&g_textInput);
 
 	//--- レンダラ初期化（D3D11 + DirectComposition）と、オーバーレイへの出力（合成用スワップチェーン）

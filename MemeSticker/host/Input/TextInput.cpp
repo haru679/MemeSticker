@@ -27,8 +27,11 @@ void TextInput::Begin(int owner, int surfaceId, int caretX, int caretY, int care
 		m_owner = owner;
 		m_surfaceId = surfaceId;
 		// 入力を受けるにはオーバーレイが前面である必要がある。
-		// 普段は欄をクリックした時点で前面になっているので、ここは保険。
-		if (GetForegroundWindow() != m_hwnd) SetForegroundWindow(m_hwnd);
+		// オーバーレイの欄は、クリックした時点で前面になっている。
+		// デスクトップ層の欄は、一番下のウィンドウが前に出ないので、ここで前面にする
+		//（直前のクリックを自分のプロセスが受けているので、OSに止められない）
+		if (GetForegroundWindow() != m_hwnd && !SetForegroundWindow(m_hwnd))
+			OutputDebugStringW(L"[TextInput] オーバーレイを前面にできなかった（文字入力は取り消される）\n");
 	}
 
 	bool place = fresh;
@@ -130,10 +133,13 @@ void TextInput::PlaceImeWindows()
 {
 	if (!m_hwnd || !m_surfaces) return;
 
-	// サーフェスのローカル座標 → 画面座標 → ウィンドウのクライアント座標
+	// サーフェスのローカル座標 → 画面座標 → ウィンドウのクライアント座標。
+	// 欄はオーバーレイ・デスクトップ層のどちらにもありうる（層を移っても同じID）
+	const SurfaceManager* ledger = LedgerOf(m_surfaceId);
+	if (!ledger) return;
 	Placement pl{};
-	if (!m_surfaces->GetPlacement(m_surfaceId, pl)) return;
-	const RECT abs = resolveToAbsolute(pl, m_surfaces->MonitorRect());
+	if (!ledger->GetPlacement(m_surfaceId, pl)) return;
+	const RECT abs = resolveToAbsolute(pl, ledger->MonitorRect());
 	POINT pt = { abs.left + m_caretX, abs.top + m_caretY };
 	ScreenToClient(m_hwnd, &pt);
 
@@ -155,6 +161,13 @@ void TextInput::PlaceImeWindows()
 	ImmSetCandidateWindow(himc, &cand);
 
 	ImmReleaseContext(m_hwnd, himc);
+}
+
+const SurfaceManager* TextInput::LedgerOf(int surfaceId) const
+{
+	if (m_surfaces && m_surfaces->Contains(surfaceId)) return m_surfaces;
+	if (m_desktop && m_desktop->Contains(surfaceId)) return m_desktop;
+	return nullptr;
 }
 
 int TextInput::GetClipboardUtf8(char* out, int outSize) const

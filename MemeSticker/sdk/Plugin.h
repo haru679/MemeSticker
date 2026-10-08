@@ -15,7 +15,7 @@
 // 関数テーブルは「何番目か」で位置が決まるので、並びが変わった古いDLLは
 // 別の関数を呼んで落ちる。合わない版のDLLはホストが読み込まない。
 // 窓口を精査している間は変更が多いため、prealpha のうちは互換を取らない。
-#define MEMESTICKER_ABI_VERSION "v0.6-prealpha"   // v0.6: 置き場所の基準を選び直す窓口を追加
+#define MEMESTICKER_ABI_VERSION "v0.7-prealpha"   // v0.7: サーフェスの層（オーバーレイ／デスクトップ）を選ぶ窓口を追加
 
 // DLLが自分のPlugin.hのverを答える関数。実体は各DLLの.cppがdllexportで定義する。
 // HostApiの並びとは無関係に名前で引くので、varそのものはずれない。
@@ -81,6 +81,16 @@ extern "C" {
         char utf8[8];   // CHAR：1文字（UTF-8、終端あり。サロゲートはホストが結合済み）
         int  key;       // KEY：MsEditKey
         int  mods;      // KEY：MsTextMod の組み合わせ
+    };
+
+    //------------------------------------------------------------
+    // サーフェスの層（SetSurfaceLayer / GetSurfaceLayer）
+    //   どの層でも、描画・クリック・キー入力・位置の窓口は同じように使える。
+    //   違うのは他のアプリとの重なりだけ。
+    //------------------------------------------------------------
+    enum MsSurfaceLayer {
+        MS_LAYER_OVERLAY = 0,   // 常に手前（作った直後はこちら）。他のアプリの上に出る
+        MS_LAYER_DESKTOP = 1,   // デスクトップ（アイコンのすぐ上）。他のアプリの奥に隠れる
     };
 
     // 座標・サイズをここでまとめて渡す。将来ボタン種別や修飾キーを足せる。
@@ -268,6 +278,16 @@ extern "C" {
         // 画面座標への変換は基盤の仕事なので、DLLは計算を基盤に頼む。
         // 戻り値：1=返した / 0=失敗（out は変えない）
         int  (*SnapPlacement)(void* host, Placement in, Placement* out);
+
+        //--- サーフェスの層 --------------------------------------------------
+        // サーフェスを別の層（MsSurfaceLayer）へ移す。IDも位置も中身もそのままで、
+        // 移った層の一番手前に置く。作った直後はオーバーレイ層。自分のサーフェスだけ移せる。
+        // デスクトップ層の物は、他のアプリに隠れている所ではクリックを拾わず、
+        // IsTopmostAt も 0 になる（隠れている所を触らせないため）。
+        // 戻り値：1=移した（既にその層なら何もせず 1）/ 0=他人の・無効なID、知らない層
+        int  (*SetSurfaceLayer)(void* host, int surfaceId, int layer);
+        // 今いる層（MsSurfaceLayer）。他人の・無効なIDは -1
+        int  (*GetSurfaceLayer)(void* host, int surfaceId);
     };
 
     //------------------------------------------------------------
@@ -327,4 +347,4 @@ extern "C" {
     typedef int (*CreatePluginFn)(IPlugin* out);
 #define MEMESTICKER_ENTRY_NAME "MemeStickerCreatePlugin"
 
-} // extern "C"
+} // extern "C"

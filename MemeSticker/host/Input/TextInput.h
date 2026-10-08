@@ -13,6 +13,9 @@
 //
 //   オーバーレイのIMEは既定で無効。ステッカー等を触ってオーバーレイが前面に
 //   なった時に、打鍵で変換窓が出ないようにするため。
+//
+//   デスクトップ層の欄でも、文字を受けるのはオーバーレイ（一番下のウィンドウは前面に
+//   しない）。欄がどちらの層にあるかは、変換窓の位置を画面座標に直す時にだけ使う。
 //============================================================
 #pragma once
 #include <windows.h>
@@ -25,6 +28,8 @@ class TextInput
 public:
 	// 起動時に1回。ここでオーバーレイのIMEを無効にしておく。
 	void Init(HWND hwnd, SurfaceManager* surfaces);
+	// デスクトップ層の台帳。差しておくと、デスクトップ層の欄でも変換窓が欄に寄る
+	void SetDesktopSurfaces(SurfaceManager* desktop) { m_desktop = desktop; }
 
 	// 文字入力を始める／位置を更新する。何度呼んでもよい。
 	// 持ち主やサーフェスが変わった時だけ、入力をやり直す（溜まった分は捨てる）。
@@ -64,9 +69,11 @@ private:
 	void EnableIme(bool on);
 	void PlaceImeWindows();       // 変換窓・候補窓をキャレットに寄せる
 	void CancelComposition();     // 変換途中の文字列を捨てる（終えた後に残らないように）
+	const SurfaceManager* LedgerOf(int surfaceId) const;   // 欄のサーフェスがいる台帳（無ければ nullptr）
 
 	HWND            m_hwnd = nullptr;
 	SurfaceManager* m_surfaces = nullptr;
+	SurfaceManager* m_desktop = nullptr;
 
 	int  m_owner = MEMESTICKER_NO_FOCUS;
 	int  m_surfaceId = 0;
