@@ -39,6 +39,8 @@
 #include "ConfigPaths.h"
 #include "DesktopZ.h"
 #include "DesktopWatch.h"
+#include "AutoStart.h"
+#include "TrayIcon.h"
 #include <wtsapi32.h>
 #pragma comment(lib, "wtsapi32.lib")
 
@@ -125,6 +127,8 @@ namespace {
 	const GUID     kConsoleDisplayState =
 		{ 0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 } };
 	SettingsPanel  g_settingsPanel;         // 設定画面
+	TrayIcon       g_tray;                  // 通知領域のアイコン
+	bool           g_restartRequested = false;   // 終わった後に、同じ exe を起動し直す
 	long long      g_nowMs = 0;             // このフレームの時刻(ms)。NowMs() でループの頭に更新
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 	bool           g_cursorVisible = true;    // カーソルの表示状態
@@ -940,6 +944,44 @@ LRESULT CALLBACK DesktopWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPar
 }
 
 //------------------------------------------------------------
+// 通知領域のアイコンのメニュー（左クリックはランチャー）
+//   表示を丸ごと隠している時に画面を開いたら、表示も戻す（開いても見えないのを防ぐ）
+//------------------------------------------------------------
+void OnTrayCommand(TrayIcon::Command cmd)
+{
+	g_lastInputMs = NowMs();   // 眠っていたら起こす
+	const bool opensPanel = cmd == TrayIcon::kLauncher || cmd == TrayIcon::kSettings || cmd == TrayIcon::kHotkeys;
+	if (opensPanel && !g_overlayVisible) RunHotkey("overlay");
+
+	switch (cmd) {
+	case TrayIcon::kLauncher: g_launcher.SetVisible(true); break;
+	case TrayIcon::kSettings: g_settingsPanel.SetVisible(true); break;
+	case TrayIcon::kHotkeys:  g_hotkeyPanel.SetVisible(true); break;
+	case TrayIcon::kRestart:  g_restartRequested = true; DestroyWindow(g_hWnd); break;
+	case TrayIcon::kQuit:     DestroyWindow(g_hWnd); break;
+	}
+	g_needsRedraw = true;
+}
+
+// 同じ exe を起動し直す。片付けがすべて終わった後に呼ぶ（設定の保存・フックの解除の後）
+void RestartSelf()
+{
+	wchar_t exePath[MAX_PATH] = {};
+	GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+	std::wstring dir = exePath;
+	dir = dir.substr(0, dir.find_last_of(L"\\/"));
+	std::wstring cmd = L"\"" + std::wstring(exePath) + L"\"";   // 自動起動の印は付けない（ランチャーを出す）
+
+	STARTUPINFOW si = {};
+	si.cb = sizeof(si);
+	PROCESS_INFORMATION pi = {};
+	if (CreateProcessW(exePath, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi)) {
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+	}
+}
+
+//------------------------------------------------------------
 // エントリポイント
 //------------------------------------------------------------
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
@@ -953,6 +995,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	wc.lpfnWndProc = WndProc;
 	wc.hInstance = hInstance;
 	wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+	wc.hIcon = LoadIconW(hInstance, L"APPICON");   // res\MemeSticker.rc
 	wc.lpszClassName = kClassName;
 	RegisterClassExW(&wc);
 
@@ -1092,6 +1135,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// === ランチャー（プラグイン一覧・再読み込み）===
 	g_launcher.Create(g_surfaces, g_pluginManager, g_assets, g_audio,
 		g_hostInput, g_cursorX, g_cursorY, g_wheelNotches, g_pluginDir);
+	// PC起動時の自動起動では出さない（通知領域のアイコンかホットキーで出す）
+	if (AutoStart::LaunchedAtStartup()) g_launcher.SetVisible(false);
 
 	// === キーコンフィグ画面（既定では出さない。ホットキーで開く）===
 	g_hotkeyPanel.Create(g_surfaces, g_hotkeys, g_hostInput,
@@ -1148,6 +1193,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		g_needsRedraw = true;
 		});
 	NotifyRejectedIfIncreased();       // 起動時に読めなかったもの
+
+	// === 通知領域のアイコン ===
+	g_tray.Create(hInstance, L"APPICON", L"MemeSticker（メメステ）", OnTrayCommand);
 
 	// カーソルの表示／非表示はホストのウィンドウの仕事。DLLは申請するだけ。
 	g_pluginManager.SetCursorVisibilitySink([](bool visible) {
@@ -1548,6 +1596,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	}
 
 	// 監視を止めてから片付ける
+	g_tray.Destroy();
 	g_watchdogQuit.store(true);
 	
 	if (watchdog.joinable()) watchdog.join();
@@ -1564,5 +1613,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	if (g_hDesktopWnd) DestroyWindow(g_hDesktopWnd);
 	UnregisterClassW(kClassName, hInstance);
 	UnregisterClassW(kDesktopClassName, hInstance);
+	if (g_restartRequested) RestartSelf();
 	return 0;
 }

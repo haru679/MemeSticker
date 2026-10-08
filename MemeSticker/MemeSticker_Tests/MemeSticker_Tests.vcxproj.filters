@@ -53,6 +53,9 @@
     <ClCompile Include="SystemLayerTest.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="AutoStartTest.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />

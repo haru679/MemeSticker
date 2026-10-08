@@ -5,6 +5,8 @@
 //   ファイルに無い項目は既定値のまま（古い設定ファイルでも動く）。
 //
 //   全体の常時描画（検証用）は Ctrl+Alt+G のその場限りの切り替えで、ここには置かない。
+//   自動起動は正がレジストリ（AutoStart）なので、config.json には書かない。
+//   読み書きの窓口だけここに揃え、設定画面の Save・破棄を他の項目と同じに扱う。
 //============================================================
 #pragma once
 #include <string>
@@ -12,9 +14,13 @@
 #include "ConfigPaths.h"
 #include "Json.h"
 #include "JsonWriter.h"
+#include "AutoStart.h"
 
 struct HostSettings
 {
+	// PC起動時に自動で起動する（既定は OFF）
+	bool autoStart = false;
+
 	// 放置したらスリープするまでの秒（0 = 無効）。ロック・画面の消灯では設定に関係なく眠る
 	int sleepSeconds = 30 * 60;
 
@@ -67,11 +73,12 @@ struct HostSettings
 
 	bool IsDefault() const {
 		const HostSettings d;
-		return sleepSeconds == d.sleepSeconds && renderLimit == d.renderLimit;
+		return sleepSeconds == d.sleepSeconds && renderLimit == d.renderLimit;   // autoStart はファイルに無い
 	}
 
 	void Load(const std::wstring& configDir) {
 		*this = HostSettings();   // 先に既定へ戻す（ファイルに無い項目は既定のまま）
+		autoStart = AutoStart::IsEnabled();
 		std::string text;
 		if (!ConfigReadText(ConfigFilePath(configDir, kHostConfigName, L"config.json"), text)) return;
 		Json j;
@@ -84,6 +91,8 @@ struct HostSettings
 
 	// 既定と同じならファイルを消す（手で消したのと同じ状態に揃える）
 	void Save(const std::wstring& configDir) const {
+		if (autoStart != AutoStart::IsEnabled()) AutoStart::SetEnabled(autoStart);
+
 		const std::wstring path = ConfigFilePath(configDir, kHostConfigName, L"config.json");
 		if (IsDefault()) { DeleteFileW(path.c_str()); return; }
 

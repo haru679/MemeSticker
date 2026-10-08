@@ -123,6 +123,7 @@
     <ClCompile Include="..\host\Surface\SurfaceManager.cpp" />
     <ClCompile Include="anim_tests.cpp" />
     <ClCompile Include="asset_tests.cpp" />
+    <ClCompile Include="AutoStartTest.cpp" />
     <ClCompile Include="cursor_tests.cpp" />
     <ClCompile Include="FrameSchedulerTest.cpp" />
     <ClCompile Include="hotkey_tests.cpp" />

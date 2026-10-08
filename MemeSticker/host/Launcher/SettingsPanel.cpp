@@ -6,6 +6,7 @@
 #include "AnchorSnap.h"
 #include "InputState.h"
 #include "PlacementResolve.h"
+#include "AutoStart.h"
 #include <algorithm>
 
 namespace {
@@ -112,6 +113,8 @@ void SettingsPanel::SetVisible(bool v)
     // 保存せずに閉じたら、保存してある状態に戻す（✕・ホットキー・ランチャーのどれでも同じ）
     if (!v && m_visible && m_unsaved) DiscardAll();
     m_visible = v;
+    // 自動起動はタスクマネージャーでも変えられるので、開くたびに今の状態を読み直す
+    if (v && !m_unsaved) m_host->autoStart = AutoStart::IsEnabled();
     if (v) RefreshRows();
     m_surfaces->BringToFront(m_surfaceId, MEMESTICKER_HOST_PLUGINID);   // 奥に隠れると操作できない
     m_dirty = true;
@@ -124,6 +127,16 @@ void SettingsPanel::RefreshRows()
 
     // 基盤の項目（先頭に見出し無しで並べる）。
     // 全体の常時描画（検証用）は Ctrl+Alt+G のその場限りの切り替えで、ここには置かない。
+    {
+        Row r;
+        r.owner = MEMESTICKER_HOST_PLUGINID;
+        r.key = "autoStart";
+        r.label = "PCの起動時に自動で起動";
+        r.note = "サインインした時に起動します（ランチャーは出しません）。Save で反映。"
+                 "タスクマネージャーの「スタートアップ」で無効にした時は OFF と出ます";
+        r.choice = true;
+        m_rows.push_back(r);
+    }
     {
         Row r;
         r.owner = MEMESTICKER_HOST_PLUGINID;
@@ -395,8 +408,8 @@ void SettingsPanel::Draw(const DrawContext* dc)
             std::string label = m_rows[i].label;
             if (!ChoiceIsDefault(m_rows[i].key)) label += " *";
             UiDrawTextClipped(dc, r.name, label.c_str(), 4);
-            const std::string value = ChoiceLabel(m_rows[i].key);
-            UiDrawButton(dc, m_btnToggle[i], value.c_str(), m_style);
+            if (m_rows[i].key == "autoStart") UiDrawToggle(dc, m_btnToggle[i], m_host->autoStart, true, m_style);
+            else UiDrawButton(dc, m_btnToggle[i], ChoiceLabel(m_rows[i].key).c_str(), m_style);
             UiDrawButton(dc, m_btnReset[i], "Reset", m_style);
             continue;
         }
@@ -427,6 +440,7 @@ void SettingsPanel::Draw(const DrawContext* dc)
 bool SettingsPanel::ChoiceIsDefault(const std::string& key) const
 {
     const HostSettings d;
+    if (key == "autoStart")    return m_host->autoStart == d.autoStart;
     if (key == "sleepSeconds") return m_host->sleepSeconds == d.sleepSeconds;
     if (key == "renderLimit")  return m_host->renderLimit == d.renderLimit;
     if (key == "statusPos")    return !m_layout || !m_layout->status.custom;
@@ -436,14 +450,16 @@ bool SettingsPanel::ChoiceIsDefault(const std::string& key) const
 
 void SettingsPanel::ChoiceNext(const std::string& key)
 {
-    if (key == "sleepSeconds") m_host->sleepSeconds = HostSettings::NextSleepChoice(m_host->sleepSeconds);
+    if (key == "autoStart") m_host->autoStart = !m_host->autoStart;
+    else if (key == "sleepSeconds") m_host->sleepSeconds = HostSettings::NextSleepChoice(m_host->sleepSeconds);
     else if (key == "renderLimit") m_host->renderLimit = HostSettings::NextRenderLimit(m_host->renderLimit);
 }
 
 void SettingsPanel::ChoiceReset(const std::string& key)
 {
     const HostSettings d;
-    if (key == "sleepSeconds") m_host->sleepSeconds = d.sleepSeconds;
+    if (key == "autoStart") m_host->autoStart = d.autoStart;
+    else if (key == "sleepSeconds") m_host->sleepSeconds = d.sleepSeconds;
     else if (key == "renderLimit") m_host->renderLimit = d.renderLimit;
     else if (IsLayoutKey(key) && m_layout) {
         // 置き場所は Save を待たずにすぐ保存し、画面にも当てる
@@ -456,6 +472,7 @@ void SettingsPanel::ChoiceReset(const std::string& key)
 
 std::string SettingsPanel::ChoiceLabel(const std::string& key) const
 {
+    if (key == "autoStart")    return m_host->autoStart ? "ON" : "OFF";
     if (key == "sleepSeconds") return HostSettings::SleepLabel(m_host->sleepSeconds);
     if (key == "renderLimit")  return HostSettings::RenderLimitLabel(m_host->renderLimit, m_refreshHz);
     if (key == "statusPos" || key == "notifyPos") {

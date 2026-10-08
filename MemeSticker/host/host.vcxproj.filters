@@ -102,6 +102,12 @@
     <ClCompile Include="Core\DesktopWatch.cpp">
       <Filter>Core</Filter>
     </ClCompile>
+    <ClCompile Include="Core\AutoStart.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\TrayIcon.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Asset\AssetManager.h">
@@ -197,5 +203,19 @@
     <ClInclude Include="Core\RectMath.h">
       <Filter>Core</Filter>
     </ClInclude>
+    <ClInclude Include="Core\AutoStart.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\AutoStartRules.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\TrayIcon.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="res\MemeSticker.rc">
+      <Filter>リソース ファイル</Filter>
+    </ResourceCompile>
   </ItemGroup>
 </Project>
