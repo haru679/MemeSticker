@@ -8,7 +8,8 @@
 int SurfaceManager::Create(const Placement& p, float r, float g, float b, float a)
 {
 	Surface s;
-	s.id = m_nextId++;
+	s.id = NewId();
+	s.layer = m_layer;
 	s.placement = p;
 	s.r = r; s.g = g; s.b = b; s.a = a;
 	m_surfaces.push_back(s);
@@ -21,7 +22,8 @@ int SurfaceManager::CreateImage(const Placement& p, int textureIndex,
 {
 	// 所有者なし＝基盤自身のサーフェス（DLLアンロードで消えない）
 	Surface s;
-	s.id = m_nextId++;
+	s.id = NewId();
+	s.layer = m_layer;
 	s.placement = p;
 	s.textureIndex = textureIndex;   // 描画時にDrawTexturedQuadで使う
 	s.frameCount = frameCount;
@@ -35,7 +37,8 @@ int SurfaceManager::CreateImage(const Placement& p, int textureIndex,
 int SurfaceManager::CreateImageClip(const Placement& p, int textureIndex, int frameCount, const AnimationClip& clip)
 {
 	Surface s;
-	s.id = m_nextId++;
+	s.id = NewId();
+	s.layer = m_layer;
 	s.placement = p;
 	s.textureIndex = textureIndex;
 	s.frameCount = frameCount;   // AdvanceAnimations が「アニメあり」と判定するため
@@ -51,7 +54,8 @@ int SurfaceManager::CreateHostDraw(const Placement& p, std::function<void(const 
 {
 	// ホストが中身を描くサーフェス（所有者は基盤自身）
 	Surface s;
-	s.id = m_nextId++;
+	s.id = NewId();
+	s.layer = m_layer;
 	s.placement = p;
 	s.onDrawHost = std::move(onDraw);
 	s.onHitTestHost = std::move(onHitTest);   // 省略時は矩形全体が不透明
@@ -85,7 +89,8 @@ int SurfaceManager::CreateOwned(const Placement& p, const IPlugin* plugin,
 	int pluginSurfaceId, const void* owner, int pluginId)
 {
 	Surface s;
-	s.id = m_nextId++;
+	s.id = NewId();
+	s.layer = m_layer;
 	s.placement = p;
 	s.plugin = plugin;
 	s.pluginSurfaceId = pluginSurfaceId;
@@ -243,6 +248,37 @@ int SurfaceManager::PluginIdOf(int id) const
 	for (const Surface& s : m_surfaces)
 		if (s.id == id) return s.pluginId;
 	return MEMESTICKER_NO_FOCUS;
+}
+
+bool SurfaceManager::Contains(int id) const
+{
+	for (const Surface& s : m_surfaces)
+		if (s.id == id) return true;
+	return false;
+}
+
+//------------------------------------------------------------
+// 台帳の間の移動。取り出して、別の台帳の一番手前に置く（IDも中身もそのまま）。
+bool SurfaceManager::Detach(int id, Surface& out)
+{
+	for (size_t k = 0; k < m_surfaces.size(); ++k) {
+		if (m_surfaces[k].id != id) continue;
+		const int i = (int)k;
+		if (m_dragIndex == i)     EndDrag();        // 掴んでいた物は離す
+		else if (m_dragIndex > i) --m_dragIndex;    // 奥の物が抜けると添字が1つ詰まる
+		out = std::move(m_surfaces[k]);
+		m_surfaces.erase(m_surfaces.begin() + k);
+		return true;
+	}
+	return false;
+}
+
+bool SurfaceManager::Attach(const Surface& s)
+{
+	if (s.id <= 0 || Contains(s.id)) return false;
+	m_surfaces.push_back(s);              // 末尾＝一番手前（移した物が見えるように）
+	m_surfaces.back().layer = m_layer;
+	return true;
 }
 
 //------------------------------------------------------------

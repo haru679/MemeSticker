@@ -318,3 +318,136 @@ TEST(SurfaceBoundary, TopmostIdAt_SkipsTransparentPart) {
     EXPECT_NE(m.TopmostIdAt(10, 50), back);    // 不透明側は手前が拾う
     EXPECT_EQ(m.TopmostIdAt(80, 50), back);    // 透明側は下へ抜ける
 }
+
+// ============================================================
+// サーフェスIDの共有と、台帳の間の移動（デスクトップ層）
+//   ステッカーをオーバーレイ⇔デスクトップ層で移しても、IDと中身が変わらないこと。
+//   DLLは自分のサーフェスをIDで覚えているので、移った後もそのIDで触れる必要がある。
+// ============================================================
+namespace {
+    const Placement kBox{ Anchor::TopLeft, 0, 0, 100, 100 };
+}
+
+// 発行元を共有した台帳どうしでは、IDが重ならない
+TEST(SurfaceLedgers, SharedIdSource_IdsNeverCollide) {
+    SurfaceIdSource ids;
+    SurfaceManager a = MakeManager();
+    SurfaceManager b = MakeManager();
+    a.SetIdSource(&ids);
+    b.SetIdSource(&ids);
+    const int a1 = a.Create(kBox, 1, 1, 1, 1);
+    const int b1 = b.Create(kBox, 1, 1, 1, 1);
+    const int a2 = a.Create(kBox, 1, 1, 1, 1);
+    EXPECT_NE(a1, b1);
+    EXPECT_NE(a1, a2);
+    EXPECT_NE(b1, a2);
+    EXPECT_TRUE(a.Contains(a1));
+    EXPECT_FALSE(b.Contains(a1));
+}
+
+// 発行元を差さない台帳は、今までどおり1から数える
+TEST(SurfaceLedgers, WithoutSource_CountsFromOne) {
+    SurfaceManager m = MakeManager();
+    EXPECT_EQ(m.Create(kBox, 1, 1, 1, 1), 1);
+    EXPECT_EQ(m.Create(kBox, 1, 1, 1, 1), 2);
+}
+
+// 台帳の層が、作ったサーフェスに書かれる
+TEST(SurfaceLedgers, CreateUsesLedgerLayer) {
+    SurfaceManager m = MakeManager();
+    m.SetLayer(Layer::Desktop);
+    m.Create(kBox, 1, 1, 1, 1);
+    EXPECT_EQ(m.Surfaces().back().layer, Layer::Desktop);
+}
+
+// 移してもIDと位置はそのまま。元の台帳からは消える
+TEST(SurfaceLedgers, MoveKeepsIdAndPlacement) {
+    SurfaceIdSource ids;
+    SurfaceManager a = MakeManager();
+    SurfaceManager b = MakeManager();
+    a.SetIdSource(&ids);
+    b.SetIdSource(&ids);
+    b.SetLayer(Layer::Desktop);
+    const int id = a.Create(Placement{ Anchor::TopLeft, 30, 40, 100, 50 }, 1, 1, 1, 1);
+
+    Surface s;
+    ASSERT_TRUE(a.Detach(id, s));
+    EXPECT_FALSE(a.Contains(id));
+    ASSERT_TRUE(b.Attach(s));
+    EXPECT_TRUE(b.Contains(id));
+
+    Placement got{};
+    ASSERT_TRUE(b.GetPlacement(id, got));
+    EXPECT_EQ(got.offX, 30);
+    EXPECT_EQ(got.offY, 40);
+    EXPECT_EQ(got.w, 100);
+    EXPECT_EQ(got.h, 50);
+    EXPECT_EQ(b.Surfaces().back().layer, Layer::Desktop);   // 移った先の層になる
+}
+
+// 移した物は、移った先で一番手前に来る（既にある物に隠れない）
+TEST(SurfaceLedgers, AttachPutsOnTop) {
+    SurfaceIdSource ids;
+    SurfaceManager a = MakeManager();
+    SurfaceManager b = MakeManager();
+    a.SetIdSource(&ids);
+    b.SetIdSource(&ids);
+    b.Create(kBox, 1, 1, 1, 1);                 // 移す先に、同じ場所の物が既にある
+    const int moved = a.Create(kBox, 1, 1, 1, 1);
+
+    Surface s;
+    ASSERT_TRUE(a.Detach(moved, s));
+    ASSERT_TRUE(b.Attach(s));
+    EXPECT_EQ(b.TopmostIdAt(50, 50), moved);
+}
+
+// 無いIDは取り出せず、out も触らない
+TEST(SurfaceLedgers, DetachUnknownId_ReturnsFalse) {
+    SurfaceManager m = MakeManager();
+    m.Create(kBox, 1, 1, 1, 1);
+    Surface s;
+    s.id = -5;
+    EXPECT_FALSE(m.Detach(99999, s));
+    EXPECT_EQ(s.id, -5);
+    EXPECT_EQ(m.Count(), 1);
+}
+
+// 同じIDは二重に受け入れない（IDの重複で、別の物を触ってしまわないように）
+TEST(SurfaceLedgers, AttachDuplicateId_Rejected) {
+    SurfaceManager m = MakeManager();
+    m.Create(kBox, 1, 1, 1, 1);
+    const Surface copy = m.Surfaces().front();
+    EXPECT_FALSE(m.Attach(copy));
+    EXPECT_EQ(m.Count(), 1);
+}
+
+// IDが無効な物は受け入れない
+TEST(SurfaceLedgers, AttachInvalidId_Rejected) {
+    SurfaceManager m = MakeManager();
+    Surface s;   // id = 0
+    EXPECT_FALSE(m.Attach(s));
+    EXPECT_EQ(m.Count(), 0);
+}
+
+// 掴んでいる物を取り出したら、ドラッグは終わる（消えた物を動かし続けない）
+TEST(SurfaceLedgers, DetachDraggedSurface_EndsDrag) {
+    SurfaceManager m = MakeManager();
+    const int id = m.Create(kBox, 1, 1, 1, 1);
+    ASSERT_TRUE(m.BeginDrag(50, 50));
+    Surface s;
+    ASSERT_TRUE(m.Detach(id, s));
+    EXPECT_FALSE(m.IsDragging());
+}
+
+// 掴んでいる物より奥の物を取り出しても、掴んでいる物は変わらない
+TEST(SurfaceLedgers, DetachBelowDragged_KeepsSameSurface) {
+    SurfaceManager m = MakeManager();
+    const int back = m.Create(kBox, 1, 1, 1, 1);
+    const int front = m.Create(Placement{ Anchor::TopLeft, 200, 0, 100, 100 }, 1, 1, 1, 1);
+    ASSERT_TRUE(m.BeginDrag(250, 50));
+    ASSERT_EQ(m.DraggingId(), front);
+    Surface s;
+    ASSERT_TRUE(m.Detach(back, s));
+    EXPECT_TRUE(m.IsDragging());
+    EXPECT_EQ(m.DraggingId(), front);
+}

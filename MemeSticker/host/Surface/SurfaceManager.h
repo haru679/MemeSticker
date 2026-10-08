@@ -17,6 +17,10 @@
 //   触る手段は構造上無い。
 //   鎖でつなぐのは同じウィンドウの中だけ。別のウィンドウ（デスクトップ層）との
 //   順序はOSの重なり順で決まるので、鎖にはつながない。
+//
+//   サーフェスIDは、全部の台帳で1つの発行元（SurfaceIdSource）を共有する。
+//   IDが台帳をまたいで重ならないので、層を移ってもIDが変わらない
+//   （DLLが覚えているIDが、デスクトップ層に移った後もそのまま使える）。
 //============================================================
 #pragma once
 #define WIN32_LEAN_AND_MEAN
@@ -33,6 +37,16 @@
 //   Game    … Frontの手前。ゲーム実行画面用（構造はFrontと同じ、今は器のみ）
 //   System  … 最前面の通知層。基盤だけが使える（DLL不可）。今は器のみ
 enum class Layer { Desktop, Front, Game, System };
+
+// サーフェスIDの発行元。複数の台帳で共有すると、IDが台帳をまたいで重ならない。
+// 共有しない台帳は、自分で1から数える（テスト・単体での利用）。
+class SurfaceIdSource
+{
+public:
+	int Next() { return m_next++; }
+private:
+	int m_next = 1;
+};
 
 struct Surface
 {
@@ -100,6 +114,13 @@ public:
 	// この台帳の上に重なる台帳（同じウィンドウの中の、より手前の層）を教える。
 	// 上の台帳がクリックを拾う場所では、この台帳は「何も無い」と答える。
 	void SetAbove(const SurfaceManager* above) { m_above = above; }
+
+	// IDの発行元を共有する（最初の Create より前に呼ぶ）。差さなければ台帳ごとに1から数える
+	void SetIdSource(SurfaceIdSource* source) { m_idSource = source; }
+
+	// この台帳の層。作ったサーフェス・受け入れたサーフェスの layer にこの値を書く
+	void  SetLayer(Layer layer) { m_layer = layer; }
+	Layer GetLayer() const { return m_layer; }
 
 	// 生成順=描画順(後ろほど手前)。将来はZ変更APIを足す。
 	// 位置は Placement で受け取る（絶対RECTでは受けない）。
@@ -214,6 +235,17 @@ public:
 	// DLLが他人のサーフェスで文字入力を始めないよう、窓口で確かめるのに使う。
 	int  PluginIdOf(int id) const;
 
+	// このIDのサーフェスがこの台帳にあるか
+	bool Contains(int id) const;
+
+	//--- 台帳の間の移動（層の切替）---------------------------------------
+	// 取り出す：この台帳から外して out に渡す。見つからなければ false（out は変えない）。
+	// 掴んでいる物を取り出したら、ドラッグは終える。
+	bool Detach(int id, Surface& out);
+	// 受け入れる：一番手前に置く。IDはそのまま（同じ発行元を共有する台帳の間で使う）。
+	// IDが無効・同じIDが既にある時は何もしない（false）。
+	bool Attach(const Surface& s);
+
 	// ドラッグ（ホストの責務。プラグインは自分が動いたことを知らなくてよい）
 	bool BeginDrag(int x, int y);         // 掴めたらtrue（同時に最前面へ）
 	void UpdateDrag(int x, int y);
@@ -234,8 +266,13 @@ private:
 	bool CoveredAbove(int x, int y) const { return m_above && m_above->HitTest(x, y); }
 	const SurfaceManager* m_above = nullptr;
 
+	// 新しいID。発行元を共有していればそこから、無ければ自分で数える
+	int NewId() { return m_idSource ? m_idSource->Next() : m_nextId++; }
+
 	std::vector<Surface> m_surfaces;
+	SurfaceIdSource* m_idSource = nullptr;
 	int   m_nextId = 1;
+	Layer m_layer = Layer::Front;     // この台帳の層
 	int   m_dragIndex = -1;      // ドラッグ中のインデックス（m_surfaces基準）
 	POINT m_dragGrab = {};      // 掴んだ位置と(絶対)左上の差分
 	RECT  m_monitorRect = {};    // 座標解決の基準。main からセットされる
