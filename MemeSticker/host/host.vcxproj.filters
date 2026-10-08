@@ -99,6 +99,9 @@
     <ClCompile Include="Core\DesktopZ.cpp">
       <Filter>Core</Filter>
     </ClCompile>
+    <ClCompile Include="Core\DesktopWatch.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Asset\AssetManager.h">
@@ -186,6 +189,12 @@
       <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="Core\DesktopZ.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\DesktopWatch.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\RectMath.h">
       <Filter>Core</Filter>
     </ClInclude>
   </ItemGroup>

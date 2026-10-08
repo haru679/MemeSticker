@@ -88,6 +88,28 @@ HWND DesktopZ::CoverAt(POINT pt)
 	return VisibleAt(zOrder, pt) ? nullptr : cover;
 }
 
+DesktopZ::Scan DesktopZ::ScanAbove(HWND self)
+{
+	Scan sc;
+	const DWORD shellTid = GetWindowThreadProcessId(GetShellWindow(), nullptr);
+	const DWORD selfPid = GetCurrentProcessId();
+	for (HWND h = GetTopWindow(nullptr); h; h = GetWindow(h, GW_HWNDNEXT)) {
+		if (h == self) break;                       // 自分より奥は関係ない
+		if (!IsWindowVisible(h) || IsIconic(h)) continue;
+		if (IsShellDesktop(h, shellTid)) { sc.raised = true; break; }   // 持ち上がっている
+		DWORD pid = 0;
+		GetWindowThreadProcessId(h, &pid);
+		if (pid == selfPid) continue;
+		if (MayPassClicks(h, GetWindowLongPtrW(h, GWL_EXSTYLE))) continue;   // 透明な所は隠さない
+		if (IsCloaked(h)) continue;
+		RECT r{};
+		if (FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r)))) GetWindowRect(h, &r);
+		if (r.right <= r.left || r.bottom <= r.top) continue;
+		sc.above.push_back(r);
+	}
+	return sc;
+}
+
 void DesktopZ::Describe(HWND h, wchar_t* out, int outLen)
 {
 	if (!out || outLen <= 0) return;

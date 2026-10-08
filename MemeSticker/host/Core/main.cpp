@@ -38,6 +38,7 @@
 #include "HostSettings.h"
 #include "ConfigPaths.h"
 #include "DesktopZ.h"
+#include "DesktopWatch.h"
 #include <wtsapi32.h>
 #pragma comment(lib, "wtsapi32.lib")
 
@@ -48,6 +49,8 @@ namespace {
 
 	const wchar_t* kClassName = L"MemeStickerHost";
 	const wchar_t* kDesktopClassName = L"MemeStickerDesktop";   // デスクトップ層のウィンドウ
+	// オーバーレイのタイマー：Win+D でデスクトップ層のウィンドウが隠された時に、少し後に出し直す
+	const UINT_PTR kTimerRestoreDesktop = 1;
 
 	Renderer       g_renderer;
 	RenderOutput*  g_overlayOut = nullptr;   // オーバーレイへの出力（Renderer が持つ。描く時の描き先）
@@ -294,8 +297,12 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		// 掴んでいる間は、掴んだ側のウィンドウだけがクリックを受ける
 		//（デスクトップ層の物を、オーバーレイの物の上まで引きずっても持ち替えない）
 		const bool desktopDragging = g_desktopSurfaces.IsDragging();
-		const bool onSurface = overlayDragging || (!desktopDragging && owner != MEMESTICKER_NO_FOCUS);
-		const bool onDesktop = desktopDragging || (!onSurface && deskHit);
+		// Win+D でデスクトップが持ち上がっている間は、デスクトップ層の物もオーバーレイが受ける
+		//（下のウィンドウはデスクトップの裏にいてクリックが届かない。描いているのもオーバーレイ）
+		const bool raised = DesktopWatch::Raised();
+		const bool onSurface = overlayDragging || (!desktopDragging && owner != MEMESTICKER_NO_FOCUS)
+			|| (raised && (desktopDragging || deskId != 0));
+		const bool onDesktop = !raised && (desktopDragging || (!onSurface && deskHit));
 
 		// 判定と描画を分ける：誰かを起こす必要がある時だけフレームを回す。
 		// 何も無い所でマウスを動かしても、ここで終わって描画は走らない。
@@ -723,11 +730,37 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		//--------------------------------------------------------
 		// マウス入力（TRANSPARENTを外している間＝図形上だけ届く）
 		//--------------------------------------------------------
+	case WM_MOUSEACTIVATE:
+	{
+		// Win+D の間にデスクトップ層の物を触っても、オーバーレイを前面にしない
+		//（前面が変わると、デスクトップの持ち上がりが解けうる。下のウィンドウと同じ扱い）
+		POINT pt;
+		if (DesktopWatch::Raised() && GetCursorPos(&pt)
+			&& g_surfaces.TopmostPluginIdAt(pt.x, pt.y) == MEMESTICKER_NO_FOCUS
+			&& DesktopSurfaceAt(pt.x, pt.y) != 0)
+			return MA_NOACTIVATE;
+		break;
+	}
+	case WM_TIMER:
+		if (wParam == kTimerRestoreDesktop) {
+			// 他にウィンドウが無い時の Win+D で隠されたデスクトップ層を出し直す（表示トグルで隠した時は除く）
+			KillTimer(hWnd, kTimerRestoreDesktop);
+			if (g_overlayVisible && !IsWindowVisible(g_hDesktopWnd)) {
+				ShowWindow(g_hDesktopWnd, SW_SHOWNOACTIVATE);
+				g_desktopNeedsRedraw = true;
+			}
+			return 0;
+		}
+		break;
 	case WM_LBUTTONDOWN:
 	{
 		int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
-		// 手前の台帳（層4）から掴む。拾わなければ通常の台帳
-		if (g_systemSurfaces.BeginDrag(x, y) || g_surfaces.BeginDrag(x, y)) {
+		// 手前の台帳（層4）から掴む。拾わなければ通常の台帳。
+		// Win+D の間は、オーバーレイ側に何も無い所でデスクトップ層の物も掴む
+		const bool grabbed = g_systemSurfaces.BeginDrag(x, y) || g_surfaces.BeginDrag(x, y)
+			|| (DesktopWatch::Raised() && g_surfaces.TopmostPluginIdAt(x, y) == MEMESTICKER_NO_FOCUS
+				&& DesktopSurfaceAt(x, y) != 0 && g_desktopSurfaces.BeginDrag(x, y));
+		if (grabbed) {
 			SetCapture(hWnd);           // ウィンドウ外でもMOUSEMOVEを受け続ける
 			g_needsRedraw = true;
 		}
@@ -743,6 +776,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 			g_surfaces.UpdateDrag(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
 			g_needsRedraw = true;       // 変化があったフレームだけ再描画される
 		}
+		else if (g_desktopSurfaces.IsDragging() && GetCapture() == hWnd) {
+			// Win+D の間にオーバーレイで掴んだデスクトップ層の物（描き直しは Revision で）
+			g_desktopSurfaces.UpdateDrag(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+		}
 		return 0;
 	}
 	case WM_LBUTTONUP:
@@ -756,6 +793,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		}
 		else if (g_surfaces.IsDragging()) {
 			g_surfaces.EndDrag();
+			ReleaseCapture();
+		}
+		else if (g_desktopSurfaces.IsDragging() && GetCapture() == hWnd) {
+			g_desktopSurfaces.EndDrag();
 			ReleaseCapture();
 		}
 		// 掴んでいた物が途中で消えた・層を移った時は、ドラッグだけ先に終わっている。
@@ -821,6 +862,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		g_surfaces.SetMonitorRect(RECT{ 0, 0, w, h });
 		g_systemSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
 		g_desktopSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+		DesktopWatch::SetScreen(RECT{ 0, 0, w, h });
 		g_desktopNeedsRedraw = true;
 		// リフレッシュレートも変わり得る（描画の上限の割り切れる値が変わる）
 		g_refreshHz = QueryRefreshHz();
@@ -1165,6 +1207,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	ShowWindow(hWnd, SW_SHOW);
 	ShowWindow(g_hDesktopWnd, SW_SHOWNOACTIVATE);
 	SetWindowPos(g_hDesktopWnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	// デスクトップ層の見え方を見張る（Win+D・全体が隠れている）。OSの通知で調べる
+	DesktopWatch::Start(g_hDesktopWnd, RECT{ 0, 0, screenW, screenH });
 
 	// メインループを監視。メインスレッドが固まっても、こちらは別スレッドなので動き続ける。
 	std::thread watchdog([]() {
@@ -1258,9 +1302,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		g_overlayOut->SetSyncInterval(RenderSyncInterval(divisor));
 		g_desktopOut->SetSyncInterval(RenderSyncInterval(divisor));
 		const long long gateAt = RenderGateAt(g_lastPresentMs, g_refreshHz, divisor);
-		const bool frameWanted = g_needsRedraw || g_desktopNeedsRedraw
+		// デスクトップ層は、全体が隠れている間は描かない（見えない物は止める）
+		const bool desktopVisible = !DesktopWatch::Covered();
+		const bool frameWanted = g_needsRedraw || (g_desktopNeedsRedraw && desktopVisible)
 			|| g_surfaces.HasAnimation()   // 基盤の画像アニメ（今は使っていない。あれば毎フレーム）
-			|| g_desktopSurfaces.HasAnimation()
+			|| (g_desktopSurfaces.HasAnimation() && desktopVisible)
 			|| g_pluginManager.NeedsEveryFrame(paused, forceContinuous);
 		// 入力で起こされた時はすぐ回す（更新はすぐ、描くのは枠が来てから）
 		bool runNow = g_wakeFrame;
@@ -1340,6 +1386,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		}
 		if (!running) break;
 
+		// デスクトップ層の見え方が変わった（Win+D で持ち上がった・戻った、全体が隠れた・現れた）。
+		// オーバーレイは代わりに描く物が変わり、下のウィンドウは描くかどうかが変わる
+		if (DesktopWatch::TakeChanged()) { g_needsRedraw = true; g_desktopNeedsRedraw = true; }
+		if (DesktopWatch::TakeHidden() && g_overlayVisible) SetTimer(g_hWnd, kTimerRestoreDesktop, 150, nullptr);
+
 		// 前フレームからの経過（基盤の分）。DLLには各自の前回からの経過を渡す
 		g_nowMs = NowMs();
 		UpdateSleep();   // 待っている間の入力・ロック解除で起きる
@@ -1353,14 +1404,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 		// 基盤の画像アニメを進める。アニメがあれば描画も回す
 		bool animating = g_surfaces.AdvanceAnimations(deltaMs);
-		if (g_desktopSurfaces.AdvanceAnimations(deltaMs)) g_desktopNeedsRedraw = true;
+		if (g_desktopSurfaces.AdvanceAnimations(deltaMs)) {
+			g_desktopNeedsRedraw = true;
+			if (DesktopWatch::Raised()) g_needsRedraw = true;   // Win+D の間はオーバーレイが描いている
+		}
 
 		// プラグインの更新。誰を回し、描き直しが要るかは段階と状態で決まる
 		const PluginManager::FrameResult fr =
 			g_pluginManager.UpdateAll(g_nowMs, paused, forceContinuous);
 		if (fr.updated > 0) ++statUpdates;
 		if (fr.redraw) g_needsRedraw = true;
-		if (fr.redrawDesktop) g_desktopNeedsRedraw = true;   // そのDLLがデスクトップ層にいる時だけ
+		if (fr.redrawDesktop) {   // そのDLLがデスクトップ層にいる時だけ
+			g_desktopNeedsRedraw = true;
+			if (DesktopWatch::Raised()) g_needsRedraw = true;
+		}
 
 		// フックが積んだホットキーをここで実行する（入力経路に重い処理を置かない）
 		for (const HotkeyFired& f : g_hotkeys.TakeFired()) {
@@ -1393,7 +1450,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 台帳の中身が変わっていれば、その層を描き直す
 		if (LedgerChanged(g_surfaces, g_seenRevSurfaces)) g_needsRedraw = true;
 		if (LedgerChanged(g_systemSurfaces, g_seenRevSystem)) g_needsRedraw = true;
-		if (LedgerChanged(g_desktopSurfaces, g_seenRevDesktop)) g_desktopNeedsRedraw = true;
+		if (LedgerChanged(g_desktopSurfaces, g_seenRevDesktop)) {
+			g_desktopNeedsRedraw = true;
+			if (DesktopWatch::Raised()) g_needsRedraw = true;
+		}
 
 		// 眠っている間は描かない（描き直しは起きた時にまとめて1回）。
 		// ただし眠る直前に1回だけ描き、状態表示に「スリープ中」を出す。
@@ -1408,6 +1468,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			g_needsRedraw = false;
 			g_drawSleepFrame = false;
 			g_renderer.BeginFrame(*g_overlayOut);
+			// Win+D でデスクトップが持ち上がっている間は、デスクトップ層もここで描く（一番奥）。
+			// デスクトップより手前のウィンドウ（後から開いたアプリ・タスクバー）の範囲は避ける
+			if (DesktopWatch::Raised()) {
+				for (const RECT& piece : DesktopWatch::Pieces()) {
+					g_renderer.SetClip(&piece);
+					g_renderManager.Draw(g_desktopSurfaces, g_renderer, &g_font);
+				}
+				g_renderer.SetClip(nullptr);
+			}
 			g_renderManager.Draw(g_surfaces, g_renderer, &g_font);   // 台帳の状態を読み取り描画（画像・文字含む）
 			g_renderManager.Draw(g_systemSurfaces, g_renderer, &g_font);   // 層4は後から描く（いちばん手前）
 			g_renderer.EndFrame();         // Present（同期の間隔は描画の上限で決まる）
@@ -1417,7 +1486,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 		// デスクトップ層。描き直しの印と次の絵を渡す権利は、オーバーレイとは別に持つ
 		//（オーバーレイだけが変わったフレームでは、デスクトップ層は描かない）
-		const bool wantDesktop = g_desktopNeedsRedraw && !g_sleeping && gateOpen;
+		const bool wantDesktop = g_desktopNeedsRedraw && !g_sleeping && gateOpen && !DesktopWatch::Covered();
 		if (wantDesktop && !g_desktopFrameSlot) g_desktopFrameSlot = g_desktopOut->TryAcquireFrame();
 		g_desktopWantSlot = wantDesktop && !g_desktopFrameSlot;
 		if (wantDesktop && g_desktopFrameSlot) {
@@ -1484,6 +1553,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	if (watchdog.joinable()) watchdog.join();
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
 	if (g_keyHook)   UnhookWindowsHookEx(g_keyHook);
+	DesktopWatch::Stop();
 	WTSUnRegisterSessionNotification(g_hWnd);
 	if (g_displayNotify) UnregisterPowerSettingNotification(g_displayNotify);
 	if (g_waitTimer) CloseHandle(g_waitTimer);

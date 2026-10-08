@@ -49,6 +49,17 @@ namespace DesktopZ
 	HWND CoverAt(POINT pt);
 	inline bool IsDesktopVisibleAt(POINT pt) { return CoverAt(pt) == nullptr; }
 
+	// 自分の一番下のウィンドウ（self）より手前を、上からたどる（数え方は CoverAt と同じ）。
+	//   raised … self より手前にエクスプローラーのデスクトップがある（Win+D で持ち上がっている）
+	//   above  … 見えているウィンドウの範囲。raised ならデスクトップより手前の物だけ
+	//            （Win+D の後に開いたアプリ・タスクバー）、そうでなければ self より手前の全部
+	struct Scan
+	{
+		bool raised = false;
+		std::vector<RECT> above;
+	};
+	Scan ScanAbove(HWND self);
+
 	// ウィンドウの説明（クラス名・題名・プロセス・拡張スタイル・矩形）。判定の食い違いを記録する時に使う
 	void Describe(HWND h, wchar_t* out, int outLen);
 }

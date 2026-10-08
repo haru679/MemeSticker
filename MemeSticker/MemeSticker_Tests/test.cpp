@@ -8,6 +8,7 @@
 #include "PlacementResolve.h"
 #include "SurfaceManager.h"
 #include "DesktopZ.h"
+#include "RectMath.h"
 
 // ============================================================
 // Placement 変換テスト
@@ -572,4 +573,77 @@ TEST(DesktopZ, RightEdgeIsOutside) {
 // デスクトップが見つからない時（エクスプローラーが居ない等）は、見えているとみなす
 TEST(DesktopZ, NoDesktop_TreatedAsVisible) {
     EXPECT_TRUE(DesktopZ::VisibleAt({}, POINT{ 100, 100 }));
+}
+
+// ============================================================
+// 矩形の引き算（RectMath::Subtract）
+//   Win+D の間、オーバーレイはデスクトップより手前のウィンドウを避けて描く。
+//   描く範囲＝画面から手前のウィンドウを引いた残り。残りが重なっていると
+//   同じ所を2回描いて半透明が濃くなり、足りないと描けない所が出る。
+// ============================================================
+namespace {
+    const RECT kScreen{ 0, 0, 1920, 1080 };
+
+    long long TotalArea(const std::vector<RECT>& v) {
+        long long a = 0;
+        for (const RECT& r : v) a += RectMath::Area(r);
+        return a;
+    }
+    // 残りの矩形どうしが重なっていないか
+    bool Disjoint(const std::vector<RECT>& v) {
+        for (size_t i = 0; i < v.size(); ++i)
+            for (size_t j = i + 1; j < v.size(); ++j) {
+                RECT x;
+                if (IntersectRect(&x, &v[i], &v[j])) return false;
+            }
+        return true;
+    }
+}
+
+// 何も引かなければ、画面そのまま
+TEST(RectMath, NoHoles_ReturnsBase) {
+    const auto p = RectMath::Subtract(kScreen, {});
+    ASSERT_EQ(p.size(), 1u);
+    EXPECT_TRUE(EqualRect(&p[0], &kScreen));
+}
+
+// 画面全体を覆うウィンドウを引けば、何も残らない（全体が隠れている）
+TEST(RectMath, FullCover_Empty) {
+    EXPECT_TRUE(RectMath::Subtract(kScreen, { RECT{ -10, -10, 2000, 1200 } }).empty());
+}
+
+// 真ん中に穴：周りの4つが残り、面積は画面−穴
+TEST(RectMath, HoleInMiddle_FourPieces) {
+    const RECT hole{ 500, 300, 900, 700 };
+    const auto p = RectMath::Subtract(kScreen, { hole });
+    EXPECT_EQ(p.size(), 4u);
+    EXPECT_EQ(TotalArea(p), RectMath::Area(kScreen) - RectMath::Area(hole));
+    EXPECT_TRUE(Disjoint(p));
+    EXPECT_FALSE(RectMath::Contains(p, POINT{ 600, 400 }));   // 穴の中は描かない
+    EXPECT_TRUE(RectMath::Contains(p, POINT{ 100, 100 }));    // 外は描く
+}
+
+// 画面の外のウィンドウは関係ない（別のモニターのタスクバー等）
+TEST(RectMath, HoleOutside_NoChange) {
+    const auto p = RectMath::Subtract(kScreen, { RECT{ 1920, 0, 3840, 40 } });
+    ASSERT_EQ(p.size(), 1u);
+    EXPECT_TRUE(EqualRect(&p[0], &kScreen));
+}
+
+// 下の帯（タスクバー）と、重なり合う2枚のウィンドウ：面積は重なりを1回だけ引いた値
+TEST(RectMath, OverlappingHoles_AreaIsUnion) {
+    const RECT taskbar{ 0, 1040, 1920, 1080 };
+    const RECT a{ 100, 100, 600, 500 };
+    const RECT b{ 400, 300, 900, 800 };     // a と 200x200 重なる
+    const auto p = RectMath::Subtract(kScreen, { taskbar, a, b });
+    const long long unionArea = RectMath::Area(taskbar) + RectMath::Area(a) + RectMath::Area(b) - 200 * 200;
+    EXPECT_EQ(TotalArea(p), RectMath::Area(kScreen) - unionArea);
+    EXPECT_TRUE(Disjoint(p));
+    EXPECT_FALSE(RectMath::Contains(p, POINT{ 10, 1060 }));   // タスクバーの上には描かない
+}
+
+// 空の矩形は穴として扱わない
+TEST(RectMath, EmptyHoleIgnored) {
+    const auto p = RectMath::Subtract(kScreen, { RECT{ 100, 100, 100, 500 } });
+    ASSERT_EQ(p.size(), 1u);
 }
