@@ -706,6 +706,11 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     if (ld->autoStart) {
         if (ld->plugin.OnInit) ld->plugin.OnInit(ld->plugin.self, &ld->api);
         ld->running = true;
+        // 最初のフレームで必ず更新・描画する（StartPlugin と同じ）。段階1以上のDLLは
+        // 起こされない限り OnUpdate が呼ばれないので、これが無いと、起動時に出した物の
+        // GIF の再生（OnUpdate で次のコマの時刻を頼む）が、触るまで始まらない
+        ld->woken = true;
+        ld->redrawRequested = true;
     }
 
     m_plugins.push_back(ld);
