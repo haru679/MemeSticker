@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DataCopy.props — プロジェクトの data\ を、ビルド後に出力先（exe・DLLの隣）へコピーする
+  基盤（host）とプラグインの両方で使う。
+
+  <プロジェクト>\data\ に「出力先に置くものの原本」を置く。
+    host\data\               … hotkey.json / assets\（フォント・既定のアイコン等）
+                               → x64\<構成>\ へ
+    plugins\<名前>\data\     … plugin.json / hotkey.json / pages.json など / assets\
+                               → x64\<構成>\plugins\<名前>\ へ
+  x64\ はGitの管理外なので、原本をプロジェクト側に置いてソースと一緒に管理する。
+  x64\ を丸ごと消してもビルドし直せば揃う（新しく clone した時と同じ状態から動く）。
+
+  data\ に入れない物（実行中に作られる・別のビルドが置く）：
+    ・config\                 … ユーザーの変更差分。基盤が実行中に作る
+    ・plugins\                … 各プラグインのビルドが置く
+    ・プラグインが実行中に作る物（ステッカーの stickers\ や layouts\ など）
+
+  ・data\ が無いプロジェクトでは何もしない（エラーにしない）
+  ・出力先の方が新しいファイルは上書きしない（/XO）
+  ・data\ から消したファイルは、出力先からは消えない（手で消す）
+  ・出力先の他のファイルには触らない（/MIR は使わない。config\ や plugins\ を消さないため）
+
+  robocopy は「コピーした」も 1〜7 を返すので、8以上（本当の失敗）だけをエラーにする。
+  出力先の末尾の \ が引用符を食うので、"$(OutDir)." と書く。
+-->
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemDefinitionGroup>
+    <PostBuildEvent>
+      <Command>if exist "$(ProjectDir)data\" (
+  robocopy "$(ProjectDir)data" "$(OutDir)." /E /XO /NFL /NDL /NJH /NJS /NP
+  if errorlevel 8 exit /b 1
+)
+exit /b 0</Command>
+      <Message>data\ の中身を出力先へコピー</Message>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+</Project>

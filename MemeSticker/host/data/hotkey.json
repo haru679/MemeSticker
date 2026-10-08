@@ -1,0 +1,18 @@
+{
+  "hotkeys": [
+    { "id": "quit",        "name": "終了",                 "key": "Ctrl+Alt+Esc", "exclusive": true },
+    { "id": "overlay",     "name": "オーバーレイ表示切替", "key": "Ctrl+Alt+Q", "exclusive": true },
+    { "id": "interact",    "name": "マウスのクリック透過切替",     "key": "Ctrl+Alt+E", "exclusive": true },
+    { "id": "reload",      "name": "プラグイン再読み込み", "key": "Ctrl+Alt+R", "exclusive": true },
+    { "id": "launcher",    "name": "ランチャー表示切替",   "key": "Ctrl+Alt+A", "exclusive": true },
+    { "id": "settings", "name": "設定を開く", "key": "", "exclusive": true },
+    { "id": "hotkeys",     "name": "キー設定を開く",       "key": "Ctrl+Alt+S", "exclusive": true },
+    { "id": "status",      "name": "状態表示の切替",               "key": "Ctrl+Alt+I", "exclusive": true },
+    { "id": "status_drag", "name": "状態表示の移動モード切替",     "key": "Ctrl+Alt+Shift+I", "exclusive": true },
+    { "id": "stash",       "name": "プラグインを退避／一括復帰",       "key": "Ctrl+Alt+W", "exclusive": true },
+    { "id": "restore_one", "name": "プラグインを1つ復帰",              "key": "Ctrl+Alt+Shift+W", "exclusive": true },
+    { "id": "stop_focus",  "name": "プラグインを停止",   "key": "Ctrl+Alt+Z ", "exclusive": true },
+    { "id": "render_continuous", "name": "常時描画の切替（検証用）", "key": "Ctrl+Alt+G", "exclusive": true }
+{ "id": "layer_toggle", "name": "カーソルの下を別の層へ（検証用）", "key": "Ctrl+Alt+L", "exclusive": true }
+  ]
+}
