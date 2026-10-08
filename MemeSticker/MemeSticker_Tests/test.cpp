@@ -451,3 +451,83 @@ TEST(SurfaceLedgers, DetachBelowDragged_KeepsSameSurface) {
     EXPECT_TRUE(m.IsDragging());
     EXPECT_EQ(m.DraggingId(), front);
 }
+
+// --- 層の切替（Transfer）と、描き直しの目印（Revision）---------------------
+
+// Transfer：IDそのままで移り、元の台帳からは消える
+TEST(SurfaceLedgers, Transfer_MovesSurface) {
+    SurfaceIdSource ids;
+    SurfaceManager a = MakeManager();
+    SurfaceManager b = MakeManager();
+    a.SetIdSource(&ids);
+    b.SetIdSource(&ids);
+    const int id = a.Create(kBox, 1, 1, 1, 1);
+    EXPECT_TRUE(SurfaceManager::Transfer(a, b, id));
+    EXPECT_FALSE(a.Contains(id));
+    EXPECT_TRUE(b.Contains(id));
+}
+
+// Transfer：無いIDは何もしない。同じ台帳への移動も何もしない
+TEST(SurfaceLedgers, Transfer_InvalidDoesNothing) {
+    SurfaceManager a = MakeManager();
+    SurfaceManager b = MakeManager();
+    const int id = a.Create(kBox, 1, 1, 1, 1);
+    EXPECT_FALSE(SurfaceManager::Transfer(a, b, 99999));
+    EXPECT_FALSE(SurfaceManager::Transfer(a, a, id));
+    EXPECT_EQ(a.Count(), 1);
+    EXPECT_EQ(b.Count(), 0);
+}
+
+// 持ち主のサーフェスがあるか（描き直しを、そのDLLがいる層にだけ回す）
+TEST(SurfaceLedgers, HasOwner) {
+    SurfaceManager m = MakeManager();
+    int ownerA = 0, ownerB = 0;   // 持ち主の識別はアドレスだけを使う
+    m.CreateOwned(kBox, nullptr, 1, &ownerA, MEMESTICKER_FIRST_DLL_ID);
+    EXPECT_TRUE(m.HasOwner(&ownerA));
+    EXPECT_FALSE(m.HasOwner(&ownerB));
+}
+
+// 中身が変わると Revision が進む（作る・動かす・消す・移す）
+TEST(SurfaceRevision, AdvancesOnChange) {
+    SurfaceIdSource ids;
+    SurfaceManager a = MakeManager();
+    SurfaceManager b = MakeManager();
+    a.SetIdSource(&ids);
+    b.SetIdSource(&ids);
+
+    unsigned r = a.Revision();
+    const int id = a.Create(kBox, 1, 1, 1, 1);
+    EXPECT_NE(a.Revision(), r);
+
+    r = a.Revision();
+    a.SetPlacement(id, Placement{ Anchor::TopLeft, 10, 0, 100, 100 });
+    EXPECT_NE(a.Revision(), r);
+
+    r = a.Revision();
+    const unsigned rb = b.Revision();
+    ASSERT_TRUE(SurfaceManager::Transfer(a, b, id));
+    EXPECT_NE(a.Revision(), r);    // 抜けた側も描き直す（古い絵を消す）
+    EXPECT_NE(b.Revision(), rb);   // 入った側も描き直す
+
+    r = b.Revision();
+    b.Destroy(id);
+    EXPECT_NE(b.Revision(), r);
+}
+
+// 同じ位置を渡し直しても Revision は進まない（毎フレーム渡すDLLで描きっぱなしにしない）
+TEST(SurfaceRevision, SamePlacementDoesNotAdvance) {
+    SurfaceManager m = MakeManager();
+    const int id = m.Create(kBox, 1, 1, 1, 1);
+    const unsigned r = m.Revision();
+    m.SetPlacement(id, kBox);
+    EXPECT_EQ(m.Revision(), r);
+}
+
+// 無いIDを消しても Revision は進まない
+TEST(SurfaceRevision, DestroyUnknownDoesNotAdvance) {
+    SurfaceManager m = MakeManager();
+    m.Create(kBox, 1, 1, 1, 1);
+    const unsigned r = m.Revision();
+    m.Destroy(99999);
+    EXPECT_EQ(m.Revision(), r);
+}

@@ -245,6 +245,16 @@ public:
 	// 受け入れる：一番手前に置く。IDはそのまま（同じ発行元を共有する台帳の間で使う）。
 	// IDが無効・同じIDが既にある時は何もしない（false）。
 	bool Attach(const Surface& s);
+	// from の id を、to の一番手前へ移す。無い・移す先に同じIDがある時は何もしない（false）
+	static bool Transfer(SurfaceManager& from, SurfaceManager& to, int id);
+
+	// この持ち主のサーフェスが1枚でもあるか（描き直しを、そのDLLがいる層にだけ回すため）
+	bool HasOwner(const void* owner) const;
+
+	// 中身が変わった回数（作る・消す・動かす・見せる/隠す・並び替え・移動）。
+	// 描く側は前回の値と比べ、変わっていたら描き直す。DLLが描き直しを頼み忘れても、
+	// 消えた・動いたサーフェスの古い絵が残らないようにするため。
+	unsigned Revision() const { return m_revision; }
 
 	// ドラッグ（ホストの責務。プラグインは自分が動いたことを知らなくてよい）
 	bool BeginDrag(int x, int y);         // 掴めたらtrue（同時に最前面へ）
@@ -271,6 +281,7 @@ private:
 
 	std::vector<Surface> m_surfaces;
 	SurfaceIdSource* m_idSource = nullptr;
+	unsigned m_revision = 0;          // 中身が変わった回数（Revision）
 	int   m_nextId = 1;
 	Layer m_layer = Layer::Front;     // この台帳の層
 	int   m_dragIndex = -1;      // ドラッグ中のインデックス（m_surfaces基準）

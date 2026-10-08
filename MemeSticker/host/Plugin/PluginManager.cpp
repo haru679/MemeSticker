@@ -37,7 +37,17 @@ static std::wstring ResolveAssetPath(const char* utf8Path, const std::wstring& b
 // 扱う、という線引きを窓口全体で一貫させる（ローカル座標しか見せないのと同じ考え方）。
 bool PluginManager::OwnsSurface(const Loaded* ld, int surfaceId)
 {
-    return ld && ld->surfaces && ld->surfaces->PluginIdOf(surfaceId) == ld->pluginId;
+    const SurfaceManager* m = LedgerOf(ld, surfaceId);
+    return m && m->PluginIdOf(surfaceId) == ld->pluginId;
+}
+
+// サーフェスIDがいる台帳。IDは全部の台帳で通し番号なので、どちらか一方にしか無い
+SurfaceManager* PluginManager::LedgerOf(const Loaded* ld, int surfaceId)
+{
+    if (!ld) return nullptr;
+    if (ld->surfaces && ld->surfaces->Contains(surfaceId)) return ld->surfaces;
+    if (ld->desktop && ld->desktop->Contains(surfaceId)) return ld->desktop;
+    return nullptr;
 }
 
 // host トークン = Loaded* 。CreateSurface 実体はここから Loaded を復元し、
@@ -54,21 +64,21 @@ void PluginManager::ApiDestroySurface(void* host, int surfaceId)
 {
     Loaded* ld = (Loaded*)host;
     if (!OwnsSurface(ld, surfaceId)) return;   // 他人の物（基盤のランチャー等）は消せない
-    ld->surfaces->Destroy(surfaceId);
+    LedgerOf(ld, surfaceId)->Destroy(surfaceId);
 }
 
 void PluginManager::ApiMoveSurface(void* host, int surfaceId, Placement placement)
 {
     Loaded* ld = (Loaded*)host;
     if (!OwnsSurface(ld, surfaceId)) return;
-    ld->surfaces->SetPlacement(surfaceId, placement);
+    LedgerOf(ld, surfaceId)->SetPlacement(surfaceId, placement);
 }
 
 int PluginManager::ApiGetSurfaceRect(void* host, int surfaceId, Placement* out)
 {
     Loaded* ld = (Loaded*)host;
     if (!out || !OwnsSurface(ld, surfaceId)) return 0;
-    return ld->surfaces->GetPlacement(surfaceId, *out) ? 1 : 0;
+    return LedgerOf(ld, surfaceId)->GetPlacement(surfaceId, *out) ? 1 : 0;
 }
 
 // Placement→絶対RECT の変換はホストの責務（DLLに逆変換を書かせない）。
@@ -77,11 +87,12 @@ int PluginManager::ApiGetCursorLocal(void* host, int surfaceId, int* lx, int* ly
     Loaded* ld = (Loaded*)host;
     if (!OwnsSurface(ld, surfaceId) || !ld->cursorX || !ld->cursorY) return 0;
 
+    const SurfaceManager* m = LedgerOf(ld, surfaceId);
     Placement pl{};
-    if (!ld->surfaces->GetPlacement(surfaceId, pl)) return 0;
+    if (!m->GetPlacement(surfaceId, pl)) return 0;
 
     int x = 0, y = 0;
-    const bool inside = cursorToLocal(pl, ld->surfaces->MonitorRect(),
+    const bool inside = cursorToLocal(pl, m->MonitorRect(),
                                       *ld->cursorX, *ld->cursorY, x, y);
     if (lx) *lx = x;
     if (ly) *ly = y;
@@ -101,7 +112,13 @@ int PluginManager::ApiIsTopmostAt(void* host, int surfaceId)
 {
     Loaded* ld = (Loaded*)host;
     if (!OwnsSurface(ld, surfaceId) || !ld->cursorX || !ld->cursorY) return 0;
-    return (ld->surfaces->TopmostIdAt(*ld->cursorX, *ld->cursorY) == surfaceId) ? 1 : 0;
+    const int x = *ld->cursorX, y = *ld->cursorY;
+    if (LedgerOf(ld, surfaceId) == ld->surfaces)
+        return (ld->surfaces->TopmostIdAt(x, y) == surfaceId) ? 1 : 0;
+    // デスクトップ層：オーバーレイ側（通常・システムの台帳）が拾う場所では、手前に別の物がある
+    //（他のアプリのウィンドウに隠れているかは、クリックの判定と一緒に ③-5 で見る）
+    if (ld->surfaces && ld->surfaces->TopmostPluginIdAt(x, y) != MEMESTICKER_NO_FOCUS) return 0;
+    return (ld->desktop->TopmostIdAt(x, y) == surfaceId) ? 1 : 0;
 }
 
 // オーバーレイが覆っている範囲。全画面サーフェスの大きさをDLLが決めるのに使う。
@@ -380,15 +397,16 @@ void PluginManager::ApiSetContinuous(void* host, int on)
 void PluginManager::ApiBringToFront(void* host, int surfaceId)
 {
     Loaded* ld = (Loaded*)host;
-    if (!ld || !ld->surfaces) return;
-    ld->surfaces->BringToFront(surfaceId, ld->pluginId);
+    SurfaceManager* m = LedgerOf(ld, surfaceId);
+    if (!m) return;
+    m->BringToFront(surfaceId, ld->pluginId);   // 前に出すのは、その層の中で
 }
 
 void PluginManager::ApiSetDraggable(void* host, int surfaceId, int draggable)
 {
     Loaded* ld = (Loaded*)host;
     if (!OwnsSurface(ld, surfaceId)) return;
-    ld->surfaces->SetDraggable(surfaceId, draggable != 0);
+    LedgerOf(ld, surfaceId)->SetDraggable(surfaceId, draggable != 0);
 }
 
 // 画像ロード窓口の実体。UTF-8パスを受け、AssetManagerでロード→texIndexを返す。
@@ -527,6 +545,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     Loaded* ld = new Loaded();          // アドレス固定のため new（vector 再確保に影響されない）
     ld->dll = dll;
     ld->surfaces = &surfaces;
+    ld->desktop = m_desktop;
     ld->assets = &assets;
     ld->audio = &audio;
     ld->manager = this;                 // RequestStop でここへ戻ってくる
@@ -774,7 +793,9 @@ PluginManager::FrameResult PluginManager::UpdateAll(long long nowMs, bool overla
         // 固定型（補間なし）は、刻みで進んだ時だけ描く
         const bool fixedNoInterp = ld->updateRate > 0 && d.continuous && !ld->interpolate;
         if (d.redraw || (fixedNoInterp && stepped) || (st.visible && ld->redrawRequested)) {
-            r.redraw = true;
+            // そのDLLのサーフェスがいる層だけを描き直す
+            if (ld->surfaces && ld->surfaces->HasOwner(ld)) r.redraw = true;
+            if (ld->desktop && ld->desktop->HasOwner(ld))   r.redrawDesktop = true;
             ++ld->redrawCalls;
         }
         ld->redrawRequested = false;
@@ -899,11 +920,9 @@ bool PluginManager::StopPlugin(int pluginId)
         if (ld->pluginId != pluginId) continue;
         if (!ld->running) return false;
         RestoreCursorIfOwnedBy(pluginId);
-        if (ld->surfaces) {
-            ld->surfaces->DestroyByOwner(ld);
-            if (ld->surfaces->FocusedPluginId() == ld->pluginId)
-                ld->surfaces->ClearFocus();
-        }
+        ForEachLedger(ld, [ld](SurfaceManager& m) { m.DestroyByOwner(ld); });
+        if (ld->surfaces && ld->surfaces->FocusedPluginId() == ld->pluginId)
+            ld->surfaces->ClearFocus();
         if (ld->plugin.OnShutdown) ld->plugin.OnShutdown(ld->plugin.self);
         ld->running = false;
         ForgetStashed(pluginId);
@@ -950,12 +969,10 @@ bool PluginManager::HidePlugin(int pluginId)
     for (Loaded* ld : m_plugins) {
         if (ld->pluginId != pluginId) continue;
         if (!ld->visible) return false;
-        if (ld->surfaces) {
-            ld->surfaces->SetVisibleByOwner(ld, false);
-            // 見えないものへ入力を送らない
-            if (ld->surfaces->FocusedPluginId() == ld->pluginId)
-                ld->surfaces->ClearFocus();
-        }
+        ForEachLedger(ld, [ld](SurfaceManager& m) { m.SetVisibleByOwner(ld, false); });
+        // 見えないものへ入力を送らない
+        if (ld->surfaces && ld->surfaces->FocusedPluginId() == ld->pluginId)
+            ld->surfaces->ClearFocus();
         ld->visible = false;
         return true;
     }
@@ -967,7 +984,7 @@ bool PluginManager::ShowPlugin(int pluginId)
     for (Loaded* ld : m_plugins) {
         if (ld->pluginId != pluginId) continue;
         if (ld->visible) return false;
-        if (ld->surfaces) ld->surfaces->SetVisibleByOwner(ld, true);
+        ForEachLedger(ld, [ld](SurfaceManager& m) { m.SetVisibleByOwner(ld, true); });
         ld->visible = true;
         ld->woken = true;          // 戻ったフレームで更新・描画する
         ForgetStashed(pluginId);   // 別経路で戻したので退避の記録は捨てる
@@ -1011,10 +1028,8 @@ bool PluginManager::RestoreLastStashed()
             if (ld->pluginId != id) continue;
             if (!ld->running) break;           // 停止済み＝復帰対象にしない
             if (ld->visible) break;            // 既に表示されている
-            if (ld->surfaces) {
-                ld->surfaces->SetVisibleByOwner(ld, true);
-                ld->surfaces->SetFocus(id);    // また触る前提なのでフォーカスも返す
-            }
+            ForEachLedger(ld, [ld](SurfaceManager& m) { m.SetVisibleByOwner(ld, true); });
+            if (ld->surfaces) ld->surfaces->SetFocus(id);   // また触る前提なのでフォーカスも返す
             ld->visible = true;
             ld->woken = true;                  // 戻ったフレームで更新・描画する
             return true;
@@ -1032,7 +1047,7 @@ int PluginManager::RestoreAllStashed()
         for (Loaded* ld : m_plugins) {
             if (ld->pluginId != id) continue;
             if (!ld->running || ld->visible) break;   // 停止済み・既に表示は対象外
-            if (ld->surfaces) ld->surfaces->SetVisibleByOwner(ld, true);
+            ForEachLedger(ld, [ld](SurfaceManager& m) { m.SetVisibleByOwner(ld, true); });
             ld->visible = true;
             ld->woken = true;
             ++restored;
@@ -1088,12 +1103,10 @@ void PluginManager::UnloadOne(Loaded* ld)
     RestoreCursorIfOwnedBy(ld->pluginId);
     NotifyChanged();
     // 1) このプラグイン所有のサーフェスを先に全削除（描画・判定の呼び出しを止める）
-    if (ld->surfaces) {
-        ld->surfaces->DestroyByOwner(ld);
-        // 2) フォーカスが自分なら外す（消えたDLLへキーを配らない）
-        if (ld->surfaces->FocusedPluginId() == ld->pluginId)
-            ld->surfaces->ClearFocus();
-    }
+    ForEachLedger(ld, [ld](SurfaceManager& m) { m.DestroyByOwner(ld); });
+    // 2) フォーカスが自分なら外す（消えたDLLへキーを配らない）
+    if (ld->surfaces && ld->surfaces->FocusedPluginId() == ld->pluginId)
+        ld->surfaces->ClearFocus();
     // 3) OnShutdown（まだDLLは生きているので呼べる）。停止済みなら二重に呼ばない。
     if (ld->running && ld->plugin.OnShutdown) ld->plugin.OnShutdown(ld->plugin.self);
     ld->running = false;

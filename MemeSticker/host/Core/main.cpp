@@ -46,10 +46,12 @@
 namespace {
 
 	const wchar_t* kClassName = L"MemeStickerHost";
+	const wchar_t* kDesktopClassName = L"MemeStickerDesktop";   // デスクトップ層のウィンドウ
 
 	Renderer       g_renderer;
 	RenderOutput*  g_overlayOut = nullptr;   // オーバーレイへの出力（Renderer が持つ。描く時の描き先）
 	SurfaceManager g_surfaces;
+	SurfaceIdSource g_surfaceIds;   // サーフェスIDの発行元（全部の台帳で共有。層を移ってもIDが変わらない）
 	RenderManager  g_renderManager;   // 描画の実体（台帳から分離）
 	PluginManager  g_pluginManager;
 	TextInput      g_textInput;              // テキスト入力（ホストもDLLも使う）
@@ -60,6 +62,16 @@ namespace {
 	// 層4：基盤専用の台帳（通常の台帳の上にくっつける。描画は後、当たり判定は先）。
 	// 状態表示と通知を置く。DLLの窓口はこの台帳を見ないので、DLLは触れない
 	SurfaceManager     g_systemSurfaces;
+	// デスクトップ層：一番下の別ウィンドウに描く台帳（アイコンのすぐ上・他のアプリより奥）。
+	// 別のウィンドウなので鎖にはつながない（オーバーレイとの重なり順はOSが決める）
+	SurfaceManager     g_desktopSurfaces;
+	HWND               g_hDesktopWnd = nullptr;
+	RenderOutput*      g_desktopOut = nullptr;
+	bool               g_desktopNeedsRedraw = true;   // デスクトップ層の描き直しが要る（オーバーレイとは別）
+	bool               g_desktopFrameSlot = false;    // デスクトップ層の次の絵を渡す権利を持っている
+	bool               g_desktopWantSlot = false;     // デスクトップ層を描きたいのに権利が無い
+	// 台帳の中身が最後に描いた時から変わったか（Revision を覚えておいて比べる）
+	unsigned           g_seenRevSurfaces = 0, g_seenRevSystem = 0, g_seenRevDesktop = 0;
 	NotificationCenter g_notify;
 	HostLayout         g_layout;            // 状態表示・通知の置き場所（config/_host/layout.json）
 	int                g_rejectedCount = 0; // 読み込めなかったプラグインの数（増えたら通知する）
@@ -546,6 +558,15 @@ void ValidateTextInput()
 	}
 }
 
+// 台帳の中身が前回見た時から変わったか。変わっていたら覚え直して true。
+// DLLが描き直しを頼み忘れても、消えた・動いた・層を移ったサーフェスの古い絵を残さない
+bool LedgerChanged(const SurfaceManager& m, unsigned& seen)
+{
+	if (m.Revision() == seen) return false;
+	seen = m.Revision();
+	return true;
+}
+
 void RunHotkey(const std::string& id)
 {
 	if (id == "quit") {
@@ -558,7 +579,11 @@ void RunHotkey(const std::string& id)
 		// ホスト自身の処理は止めない。
 		g_surfaces.SetHiddenPause(!g_overlayVisible);
 		g_systemSurfaces.SetHiddenPause(!g_overlayVisible);
+		// デスクトップ層も一緒に隠す（メメステの表示を丸ごと消すキー）
+		ShowWindow(g_hDesktopWnd, g_overlayVisible ? SW_SHOWNOACTIVATE : SW_HIDE);
+		g_desktopSurfaces.SetHiddenPause(!g_overlayVisible);
 		g_needsRedraw = true;
+		g_desktopNeedsRedraw = true;
 	}
 	else if (id == "interact") {
 		g_hookActive = !g_hookActive;           // 対話⇄鑑賞をトグル
@@ -623,6 +648,21 @@ void RunHotkey(const std::string& id)
 		g_notify.ShowMode(g_forceContinuous ? "常時描画：ON（検証用・保存しない）" : "常時描画：OFF");
 		g_needsRedraw = true;
 	}
+	else if (id == "layer_toggle") {
+		// 検証用：カーソルの下のDLLのサーフェスを、もう一方の層へ移す。
+		// DLLが自分で層を選ぶ窓口（③-6）ができたら外す
+		POINT pt;
+		if (!GetCursorPos(&pt)) return;
+		bool toDesktop = true;
+		int sid = g_surfaces.TopmostIdAt(pt.x, pt.y);       // オーバーレイ側を先に見る（手前）
+		if (sid == 0) { sid = g_desktopSurfaces.TopmostIdAt(pt.x, pt.y); toDesktop = false; }
+		if (sid == 0) { g_notify.Show("カーソルの下にサーフェスがありません"); return; }
+		SurfaceManager& from = toDesktop ? g_surfaces : g_desktopSurfaces;
+		SurfaceManager& to   = toDesktop ? g_desktopSurfaces : g_surfaces;
+		if (from.PluginIdOf(sid) < MEMESTICKER_FIRST_DLL_ID) { g_notify.Show("基盤の画面は移せません"); return; }
+		if (SurfaceManager::Transfer(from, to, sid))
+			g_notify.ShowMode(toDesktop ? "デスクトップ層へ移しました（検証用）" : "オーバーレイへ戻しました（検証用）");
+	}
 	else if (id == "status_drag") {
 		// 状態表示の移動モード：邪魔な時にどけるためのもの（動かした位置は保存しない）。
 		// 位置を決めて残したい時は、設定画面の「状態表示の位置」から変更する
@@ -675,6 +715,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 			g_surfaces.EndDrag();
 			ReleaseCapture();
 		}
+		// 掴んでいた物が途中で消えた・層を移った時は、ドラッグだけ先に終わっている。
+		// マウスのキャプチャが残らないように、ここで必ず外す
+		if (GetCapture() == hWnd) ReleaseCapture();
 		return 0;
 	}
 	//--------------------------------------------------------
@@ -734,6 +777,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		const int h = GetSystemMetrics(SM_CYSCREEN);
 		g_surfaces.SetMonitorRect(RECT{ 0, 0, w, h });
 		g_systemSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+		g_desktopSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+		g_desktopNeedsRedraw = true;
 		// リフレッシュレートも変わり得る（描画の上限の割り切れる値が変わる）
 		g_refreshHz = QueryRefreshHz();
 		g_settingsPanel.SetRefreshHz(g_refreshHz);
@@ -745,6 +790,28 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	case WM_DESTROY:
 		PostQuitMessage(0);
 		return 0;
+	}
+	return DefWindowProcW(hWnd, uMsg, wParam, lParam);
+}
+
+//------------------------------------------------------------
+// デスクトップ層のウィンドウ（一番下・触っても前に出ない）
+//   検証（DesktopProbe）と同じ作り。他のアプリのウィンドウとの重なりはOSが正しく扱う。
+//   クリックを拾う・ドラッグするのは ③-5 で足す。今は描くだけで、全面素通し。
+//------------------------------------------------------------
+LRESULT CALLBACK DesktopWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+	switch (uMsg)
+	{
+	case WM_MOUSEACTIVATE:
+		return MA_NOACTIVATE;   // 触ってもアクティブにならない（前に出てこない）
+	case WM_WINDOWPOSCHANGING:
+	{
+		// 常に一番下。並びを変えられそうになっても一番下に戻す
+		WINDOWPOS* wp = (WINDOWPOS*)lParam;
+		if (!(wp->flags & SWP_NOZORDER)) wp->hwndInsertAfter = HWND_BOTTOM;
+		return 0;
+	}
 	}
 	return DefWindowProcW(hWnd, uMsg, wParam, lParam);
 }
@@ -786,6 +853,23 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	g_hWnd = hWnd;   // フック用に保存
 
+	//--- デスクトップ層のウィンドウ（一番下。常に手前にはしない＝他のアプリより奥に描ける）
+	//  WS_EX_NOACTIVATE  : 触っても前面にならない
+	//  WS_EX_TRANSPARENT : 今は全面素通し（クリックを拾うのは ③-5 から）
+	{
+		WNDCLASSEXW dwc = wc;
+		dwc.lpfnWndProc = DesktopWndProc;
+		dwc.lpszClassName = kDesktopClassName;
+		RegisterClassExW(&dwc);
+	}
+	g_hDesktopWnd = CreateWindowExW(
+		WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+		kDesktopClassName, L"MemeSticker Desktop",
+		WS_POPUP,
+		0, 0, screenW, screenH,
+		nullptr, nullptr, hInstance, nullptr);
+	if (!g_hDesktopWnd) return -1;
+
 	// スリープの合図を受け取る（ロック・解除、画面の消灯・点灯）。見張り続けずに済む
 	WTSRegisterSessionNotification(hWnd, NOTIFY_FOR_THIS_SESSION);
 	g_displayNotify = RegisterPowerSettingNotification(hWnd, &kConsoleDisplayState,
@@ -799,10 +883,23 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		MessageBoxW(nullptr, L"Renderer初期化に失敗しました。", L"MemeSticker", MB_OK | MB_ICONERROR);
 		return -1;
 	}
+	// デスクトップ層への出力（デバイスと画像はオーバーレイと共有）
+	g_desktopOut = g_renderer.CreateOutput(g_hDesktopWnd, screenW, screenH);
+	if (!g_desktopOut) {
+		MessageBoxW(nullptr, L"デスクトップ層の初期化に失敗しました。", L"MemeSticker", MB_OK | MB_ICONERROR);
+		return -1;
+	}
 
 	g_surfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });   // 今はプライマリ1枚
 	g_systemSurfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });
 	g_surfaces.SetAbove(&g_systemSurfaces);   // 層4を通常の台帳の上にくっつける
+	g_surfaces.SetIdSource(&g_surfaceIds);         // IDは全部の台帳で通し番号
+	g_systemSurfaces.SetIdSource(&g_surfaceIds);
+	g_systemSurfaces.SetLayer(Layer::System);
+	g_desktopSurfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });
+	g_desktopSurfaces.SetIdSource(&g_surfaceIds);
+	g_desktopSurfaces.SetLayer(Layer::Desktop);
+	g_pluginManager.SetDesktopSurfaces(&g_desktopSurfaces);   // DLLの窓口が両方の台帳を引けるように
 
 	// 音の初期化（XAudio2）。失敗しても致命ではないので続行（無音になるだけ）。
 	g_audio.Init();
@@ -982,6 +1079,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	SetHook(true, hInstance);      // マウス（対話モードで開始）
 
 	ShowWindow(hWnd, SW_SHOW);
+	ShowWindow(g_hDesktopWnd, SW_SHOWNOACTIVATE);
+	SetWindowPos(g_hDesktopWnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
 	// メインループを監視。メインスレッドが固まっても、こちらは別スレッドなので動き続ける。
 	std::thread watchdog([]() {
@@ -1073,14 +1172,18 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 同期の間隔だけで均等になる。それ以上の時だけ、次に描いてよい時刻で抑える
 		const int divisor = RenderDivisor(g_refreshHz, g_hostSettings.renderLimit);
 		g_overlayOut->SetSyncInterval(RenderSyncInterval(divisor));
+		g_desktopOut->SetSyncInterval(RenderSyncInterval(divisor));
 		const long long gateAt = RenderGateAt(g_lastPresentMs, g_refreshHz, divisor);
-		const bool frameWanted = g_needsRedraw
+		const bool frameWanted = g_needsRedraw || g_desktopNeedsRedraw
 			|| g_surfaces.HasAnimation()   // 基盤の画像アニメ（今は使っていない。あれば毎フレーム）
+			|| g_desktopSurfaces.HasAnimation()
 			|| g_pluginManager.NeedsEveryFrame(paused, forceContinuous);
 		// 入力で起こされた時はすぐ回す（更新はすぐ、描くのは枠が来てから）
 		bool runNow = g_wakeFrame;
 		// 描きたいのに次の絵を渡す権利が無い時は、待機オブジェクトで起きる（空回りしない）
-		const bool waitingSlot = g_wantFrameSlot && !g_frameSlot && g_overlayOut->FrameWaitHandle();
+		// 出力はウィンドウごと（オーバーレイ・デスクトップ層）に権利を持つ
+		const bool waitingSlot = (g_wantFrameSlot && !g_frameSlot && g_overlayOut->FrameWaitHandle())
+			|| (g_desktopWantSlot && !g_desktopFrameSlot && g_desktopOut->FrameWaitHandle());
 		if (frameWanted) {
 			if (gateAt != WakeTimer::kNone && gateAt > g_nowMs) {
 				if (nextAt == WakeTimer::kNone || gateAt < nextAt) nextAt = gateAt;
@@ -1111,7 +1214,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 待つもの：メッセージ（入力）・高精度タイマー・次の絵を渡せる印（描きたいのに
 		// 権利が無い時だけ）。どれか1つで起きる。Present の中では待たない
 		//（同じスレッドの低レベルフックを止めて、OS全体の入力を遅らせないため）
-		HANDLE handles[2];
+		HANDLE handles[3];
 		DWORD  count = 0;
 		DWORD  frameIndex = (DWORD)-1;
 		bool   timerSet = false;
@@ -1127,12 +1230,19 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			frameIndex = count;
 			handles[count++] = frameHandle;
 		}
+		DWORD  desktopIndex = (DWORD)-1;
+		HANDLE desktopHandle = g_desktopOut->FrameWaitHandle();
+		if (g_desktopWantSlot && !g_desktopFrameSlot && desktopHandle && !g_sleeping) {
+			desktopIndex = count;
+			handles[count++] = desktopHandle;
+		}
 		const DWORD timeout = timerSet ? INFINITE : (wait < 0 ? INFINITE : (DWORD)wait);
-		g_idleWaiting.store(wait != 0 && frameIndex == (DWORD)-1);
+		g_idleWaiting.store(wait != 0 && frameIndex == (DWORD)-1 && desktopIndex == (DWORD)-1);
 		const DWORD r = MsgWaitForMultipleObjectsEx(count, count ? handles : nullptr, timeout,
 			QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 		if (timerSet) CancelWaitableTimer(g_waitTimer);
 		if (frameIndex != (DWORD)-1 && r == WAIT_OBJECT_0 + frameIndex) g_frameSlot = true;   // 権利を受け取った
+		if (desktopIndex != (DWORD)-1 && r == WAIT_OBJECT_0 + desktopIndex) g_desktopFrameSlot = true;
 		// 待っていたのに、入力のメッセージで起きた周回か（予定の時刻・毎フレームで回った周回は含めない）
 		const bool wokeByMessage = (wait != 0) && (r == WAIT_OBJECT_0 + count);
 		g_idleWaiting.store(false);
@@ -1159,12 +1269,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 		// 基盤の画像アニメを進める。アニメがあれば描画も回す
 		bool animating = g_surfaces.AdvanceAnimations(deltaMs);
+		if (g_desktopSurfaces.AdvanceAnimations(deltaMs)) g_desktopNeedsRedraw = true;
 
 		// プラグインの更新。誰を回し、描き直しが要るかは段階と状態で決まる
 		const PluginManager::FrameResult fr =
 			g_pluginManager.UpdateAll(g_nowMs, paused, forceContinuous);
 		if (fr.updated > 0) ++statUpdates;
 		if (fr.redraw) g_needsRedraw = true;
+		if (fr.redrawDesktop) g_desktopNeedsRedraw = true;   // そのDLLがデスクトップ層にいる時だけ
 
 		// フックが積んだホットキーをここで実行する（入力経路に重い処理を置かない）
 		for (const HotkeyFired& f : g_hotkeys.TakeFired()) {
@@ -1193,6 +1305,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		g_hostInput.Update(deltaMs);
 
 		if (animating || forceContinuous) g_needsRedraw = true;
+		if (forceContinuous) g_desktopNeedsRedraw = true;
+		// 台帳の中身が変わっていれば、その層を描き直す
+		if (LedgerChanged(g_surfaces, g_seenRevSurfaces)) g_needsRedraw = true;
+		if (LedgerChanged(g_systemSurfaces, g_seenRevSystem)) g_needsRedraw = true;
+		if (LedgerChanged(g_desktopSurfaces, g_seenRevDesktop)) g_desktopNeedsRedraw = true;
 
 		// 眠っている間は描かない（描き直しは起きた時にまとめて1回）。
 		// ただし眠る直前に1回だけ描き、状態表示に「スリープ中」を出す。
@@ -1211,6 +1328,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			g_renderManager.Draw(g_systemSurfaces, g_renderer, &g_font);   // 層4は後から描く（いちばん手前）
 			g_renderer.EndFrame();         // Present（同期の間隔は描画の上限で決まる）
 			g_lastPresentMs = NowMs();     // 書き換えの直後。次に描いてよい時刻の基準
+			++statDraws;
+		}
+
+		// デスクトップ層。描き直しの印と次の絵を渡す権利は、オーバーレイとは別に持つ
+		//（オーバーレイだけが変わったフレームでは、デスクトップ層は描かない）
+		const bool wantDesktop = g_desktopNeedsRedraw && !g_sleeping && gateOpen;
+		if (wantDesktop && !g_desktopFrameSlot) g_desktopFrameSlot = g_desktopOut->TryAcquireFrame();
+		g_desktopWantSlot = wantDesktop && !g_desktopFrameSlot;
+		if (wantDesktop && g_desktopFrameSlot) {
+			g_desktopFrameSlot = false;
+			g_desktopNeedsRedraw = false;
+			g_renderer.BeginFrame(*g_desktopOut);
+			g_renderManager.Draw(g_desktopSurfaces, g_renderer, &g_font);
+			g_renderer.EndFrame();
+			g_lastPresentMs = NowMs();
 			++statDraws;
 		}
 
@@ -1275,6 +1407,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_font.Uninit();
 	g_audio.Uninit();
 	g_renderer.Uninit();
+	if (g_hDesktopWnd) DestroyWindow(g_hDesktopWnd);
 	UnregisterClassW(kClassName, hInstance);
+	UnregisterClassW(kDesktopClassName, hInstance);
 	return 0;
 }

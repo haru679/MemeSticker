@@ -31,7 +31,10 @@ public:
     //   overlayPaused   … オーバーレイ全体を隠している（全員が「見えない」扱い）
     //   forceContinuous … 検証用の常時描画。全員を段階0として扱う
     // 戻り値：描き直しが要るか、何件更新したか。
-    struct FrameResult { bool redraw = false; int updated = 0; };
+    // redraw はオーバーレイ、redrawDesktop はデスクトップ層。描き直しは、
+    // そのDLLのサーフェスがある層だけに回す（オーバーレイのゲームが毎フレーム描いても、
+    // デスクトップ層は止まったまま）。
+    struct FrameResult { bool redraw = false; bool redrawDesktop = false; int updated = 0; };
     FrameResult UpdateAll(long long nowMs, bool overlayPaused, bool forceContinuous);
 
     // 起こす（入力が来た等）。段階1以上のDLLは、起こされた時だけ更新される。
@@ -157,6 +160,11 @@ public:
     // 全プラグインをロードの逆順でアンロード（所有サーフェス破棄→OnShutdown→FreeLibrary）。
     void UnloadAll();
 
+    // デスクトップ層の台帳を差す。LoadAll より先に呼ぶこと。
+    // DLLの窓口はサーフェスIDで、通常の台帳とこの台帳の両方を引く
+    //（層を移ったサーフェスも、同じIDのまま触れる）。
+    void SetDesktopSurfaces(SurfaceManager* desktop) { m_desktop = desktop; }
+
     // カーソル位置の供給元を差す。LoadAll より先に呼ぶこと。
     void SetCursorSource(const int* x, const int* y) { m_cursorX = x; m_cursorY = y; }
 
@@ -211,7 +219,8 @@ private:
         HMODULE     dll = nullptr;
         IPlugin     plugin = {};
         HostApi     api = {};          // このプラグイン専用の窓口
-        SurfaceManager* surfaces = nullptr; // CreateSurface 実体が使う
+        SurfaceManager* surfaces = nullptr; // CreateSurface 実体が使う（作る先はいつもここ）
+        SurfaceManager* desktop = nullptr;  // デスクトップ層の台帳（層を移ったサーフェスがいる）
         AssetManager*   assets = nullptr;   // LoadImage 実体が使う
         AudioManager*   audio = nullptr;    // LoadSound/Play 実体が使う
         PluginManager*  manager = nullptr;  // 自分を管理している側（RequestStop 用）
@@ -273,6 +282,13 @@ private:
     // このプラグインが持つサーフェスか。サーフェスIDを受け取る窓口の入口で確かめる。
     // IDは全プラグインと基盤で通しの連番なので、他人の番号も有効に見えてしまうため。
     static bool OwnsSurface(const Loaded* ld, int surfaceId);
+    // サーフェスIDがいる台帳（通常かデスクトップ層）。どちらにも無ければ nullptr
+    static SurfaceManager* LedgerOf(const Loaded* ld, int surfaceId);
+    // このDLLのサーフェスがいる全部の台帳に、同じことをする（消す・見せる/隠す）
+    template <typename Fn> static void ForEachLedger(Loaded* ld, Fn fn) {
+        if (ld->surfaces) fn(*ld->surfaces);
+        if (ld->desktop)  fn(*ld->desktop);
+    }
 
     // 窓口の実体（C関数）。host トークンから Loaded を復元する。
     static int  ApiCreateSurface(void* host, int pluginSurfaceId, Placement placement);
@@ -376,10 +392,13 @@ private:
     // 文字入力の受付（所有はホスト側）。
     TextInput* m_textInput = nullptr;
 
+    // デスクトップ層の台帳（所有はホスト側）
+    SurfaceManager* m_desktop = nullptr;
+
     // 時刻（ホストがループの頭で更新する）。無ければ0として扱う。
     const long long* m_nowMs = nullptr;
     bool m_asleep = false;           // 基盤がスリープ中か
     long long NowMs() const { return m_nowMs ? *m_nowMs : 0; }
     void RestoreCursorIfOwnedBy(int pluginId);
     void NotifyChanged() { if (m_onChanged) m_onChanged(); }
-};
+};

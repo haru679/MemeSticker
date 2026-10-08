@@ -13,6 +13,7 @@ int SurfaceManager::Create(const Placement& p, float r, float g, float b, float 
 	s.placement = p;
 	s.r = r; s.g = g; s.b = b; s.a = a;
 	m_surfaces.push_back(s);
+	++m_revision;
 	return s.id;
 }
 
@@ -30,6 +31,7 @@ int SurfaceManager::CreateImage(const Placement& p, int textureIndex,
 	s.frameDelaysMs = delays;
 	s.loop = loop;
 	m_surfaces.push_back(s);
+	++m_revision;
 	return s.id;
 }
 
@@ -45,6 +47,7 @@ int SurfaceManager::CreateImageClip(const Placement& p, int textureIndex, int fr
 	s.useClip = true;
 	s.clip = clip;
 	m_surfaces.push_back(s);
+	++m_revision;
 	return s.id;
 }
 
@@ -60,6 +63,7 @@ int SurfaceManager::CreateHostDraw(const Placement& p, std::function<void(const 
 	s.onDrawHost = std::move(onDraw);
 	s.onHitTestHost = std::move(onHitTest);   // 省略時は矩形全体が不透明
 	m_surfaces.push_back(s);
+	++m_revision;
 	return s.id;
 }
 
@@ -97,6 +101,7 @@ int SurfaceManager::CreateOwned(const Placement& p, const IPlugin* plugin,
 	s.owner = owner;
 	s.pluginId = pluginId;   // フォーカス識別用（このサーフェスの持ち主）
 	m_surfaces.push_back(s);
+	++m_revision;
 	return s.id;
 }
 
@@ -104,10 +109,12 @@ int SurfaceManager::CreateOwned(const Placement& p, const IPlugin* plugin,
 void SurfaceManager::DestroyByOwner(const void* owner)
 {
 	if (IsDragging()) EndDrag();
+	const size_t before = m_surfaces.size();
 	m_surfaces.erase(
 		std::remove_if(m_surfaces.begin(), m_surfaces.end(),
 			[owner](const Surface& s) { return s.owner == owner; }),
 		m_surfaces.end());
+	if (m_surfaces.size() != before) ++m_revision;
 }
 
 //------------------------------------------------------------
@@ -115,22 +122,32 @@ void SurfaceManager::DestroyByOwner(const void* owner)
 void SurfaceManager::SetVisibleByOwner(const void* owner, bool visible)
 {
 	for (Surface& s : m_surfaces)
-		if (s.owner == owner) s.visible = visible;
+		if (s.owner == owner && s.visible != visible) { s.visible = visible; ++m_revision; }
 }
 
 void SurfaceManager::Destroy(int id)
 {
 	if (IsDragging()) EndDrag();   // 消える対象を掴んでいた場合の保険
+	const size_t before = m_surfaces.size();
 	m_surfaces.erase(
 		std::remove_if(m_surfaces.begin(), m_surfaces.end(),
 			[id](const Surface& s) { return s.id == id; }),
 		m_surfaces.end());
+	if (m_surfaces.size() != before) ++m_revision;
 }
 
 void SurfaceManager::SetPlacement(int id, Placement placement)
 {
 	for (Surface& s : m_surfaces) {
-		if (s.id == id) { s.placement = placement; return; }
+		if (s.id != id) continue;
+		const Placement& p = s.placement;
+		// 同じ値を毎フレーム渡すDLLもあるので、変わった時だけ数える
+		if (p.anchor != placement.anchor || p.offX != placement.offX || p.offY != placement.offY
+			|| p.w != placement.w || p.h != placement.h) {
+			s.placement = placement;
+			++m_revision;
+		}
+		return;
 	}
 }
 
@@ -162,6 +179,7 @@ bool SurfaceManager::BringToFront(int id, int requiredPluginId)
 	Surface s = m_surfaces[i];
 	m_surfaces.erase(m_surfaces.begin() + i);
 	m_surfaces.push_back(s);                    // 末尾＝最後に描画＝一番手前
+	++m_revision;
 
 	// ドラッグ中の添字は並びで動くので追従させる（掴んでいる物が入れ替わらないように）
 	if (m_dragIndex == i)      m_dragIndex = (int)m_surfaces.size() - 1;
@@ -268,6 +286,7 @@ bool SurfaceManager::Detach(int id, Surface& out)
 		else if (m_dragIndex > i) --m_dragIndex;    // 奥の物が抜けると添字が1つ詰まる
 		out = std::move(m_surfaces[k]);
 		m_surfaces.erase(m_surfaces.begin() + k);
+		++m_revision;
 		return true;
 	}
 	return false;
@@ -278,7 +297,23 @@ bool SurfaceManager::Attach(const Surface& s)
 	if (s.id <= 0 || Contains(s.id)) return false;
 	m_surfaces.push_back(s);              // 末尾＝一番手前（移した物が見えるように）
 	m_surfaces.back().layer = m_layer;
+	++m_revision;
 	return true;
+}
+
+bool SurfaceManager::Transfer(SurfaceManager& from, SurfaceManager& to, int id)
+{
+	if (&from == &to || !from.Contains(id) || to.Contains(id)) return false;
+	Surface s;
+	if (!from.Detach(id, s)) return false;
+	return to.Attach(s);
+}
+
+bool SurfaceManager::HasOwner(const void* owner) const
+{
+	for (const Surface& s : m_surfaces)
+		if (s.owner == owner) return true;
+	return false;
 }
 
 //------------------------------------------------------------
@@ -317,6 +352,7 @@ void SurfaceManager::UpdateDrag(int x, int y)
 
 	// 絶対 → placement へ戻す。アンカーは維持、offset だけ更新
 	s.placement = placementFromAbsolute(newAbs, s.placement.anchor, m_monitorRect);
+	++m_revision;
 }
 
 //------------------------------------------------------------
