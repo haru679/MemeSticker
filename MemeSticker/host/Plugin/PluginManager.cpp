@@ -115,10 +115,13 @@ int PluginManager::ApiIsTopmostAt(void* host, int surfaceId)
     const int x = *ld->cursorX, y = *ld->cursorY;
     if (LedgerOf(ld, surfaceId) == ld->surfaces)
         return (ld->surfaces->TopmostIdAt(x, y) == surfaceId) ? 1 : 0;
-    // デスクトップ層：オーバーレイ側（通常・システムの台帳）が拾う場所では、手前に別の物がある
-    //（他のアプリのウィンドウに隠れているかは、クリックの判定と一緒に ③-5 で見る）
+    // デスクトップ層：手前にオーバーレイ側の物（通常・システムの台帳）がある所、
+    // 他のアプリのウィンドウに隠れている所では、自分は最前面ではない
     if (ld->surfaces && ld->surfaces->TopmostPluginIdAt(x, y) != MEMESTICKER_NO_FOCUS) return 0;
-    return (ld->desktop->TopmostIdAt(x, y) == surfaceId) ? 1 : 0;
+    if (ld->desktop->TopmostIdAt(x, y) != surfaceId) return 0;
+    const PluginManager* pm = ld->manager;
+    if (pm && pm->m_desktopVisibleAt && !pm->m_desktopVisibleAt(x, y)) return 0;
+    return 1;
 }
 
 // オーバーレイが覆っている範囲。全画面サーフェスの大きさをDLLが決めるのに使う。

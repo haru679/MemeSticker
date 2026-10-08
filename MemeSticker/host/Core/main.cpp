@@ -37,6 +37,7 @@
 #include "SettingsPanel.h"
 #include "HostSettings.h"
 #include "ConfigPaths.h"
+#include "DesktopZ.h"
 #include <wtsapi32.h>
 #pragma comment(lib, "wtsapi32.lib")
 
@@ -186,6 +187,29 @@ void WakeOwner(int owner)
 }
 
 
+// カーソルの下で、デスクトップ層のサーフェスが「見えていて」クリックを拾うか。
+// 拾うならそのID、無い・他のアプリに隠れているなら 0。
+// オーバーレイ側（通常・システムの台帳）が拾う場所かは、呼ぶ側が先に見る。
+// Z順をたどるのは、デスクトップ層のサーフェスの上にいる時だけ（何も無い所では軽いまま）。
+// フォーカス・ホバー・最前面かの問い合わせに使う。クリックの行き先には使わない
+//（行き先は、ウィンドウの重なりを知っている OS に任せる）
+int DesktopSurfaceAt(int x, int y)
+{
+	const int id = g_desktopSurfaces.TopmostIdAt(x, y);
+	if (id == 0) return 0;
+	return DesktopZ::IsDesktopVisibleAt(POINT{ x, y }) ? id : 0;
+}
+
+// ウィンドウのクリック素通し（WS_EX_TRANSPARENT）を、必要な時だけ切り替える
+void SetClickThrough(HWND hWnd, bool through)
+{
+	if (!hWnd) return;
+	const LONG_PTR ex = GetWindowLongPtrW(hWnd, GWL_EXSTYLE);
+	const bool now = (ex & WS_EX_TRANSPARENT) != 0;
+	if (through && !now) SetWindowLongPtrW(hWnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT);
+	else if (!through && now) SetWindowLongPtrW(hWnd, GWL_EXSTYLE, ex & ~WS_EX_TRANSPARENT);
+}
+
 //------------------------------------------------------------
 // 低レベルマウスフック（クリック透過の心臓部）
 //   システム全体のマウス入力が目的地に届く前にここを通る。
@@ -206,16 +230,34 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		int x = ms->pt.x;
 		int y = ms->pt.y;
 
-		// 左ボタンを押したら、その位置のサーフェスの持ち主をキー入力の宛先にする
-		// （普通のウィンドウの「触ったらアクティブ」と同じ。透過ゲームでもフォーカスは取る）
-		if (wParam == WM_LBUTTONDOWN) {
-			g_surfaces.UpdateFocus(x, y);
-			g_wakeFrame = true;     // フォーカス変化を表示側（状態表示等）が拾えるように回す
-		}
-
 		// カーソル位置を控える（UIのホバー判定などで使う。描画側から読む）
 		g_cursorX = x;
 		g_cursorY = y;
+
+		// 台帳に「この座標は誰の図形の上か？」を問い合わせる（判定だけ。描画はしない）
+		//   1) オーバーレイ側（システム → 通常の台帳）。いちばん手前
+		//   2) そこに何も無ければデスクトップ層。他のアプリに隠れていない時だけ拾う
+		const bool overlayDragging = g_surfaces.IsDragging() || g_systemSurfaces.IsDragging();
+		const int owner = g_surfaces.TopmostPluginIdAt(x, y);
+		// デスクトップ層にステッカーがある所か（隠れているかは見ない＝クリックの受け口を開けるだけ）。
+		// 他のアプリが手前にあれば、OS がそのアプリへクリックを届ける（重なりは OS が知っている）
+		const bool deskHit = owner == MEMESTICKER_NO_FOCUS && !overlayDragging
+			&& g_desktopSurfaces.TopmostIdAt(x, y) != 0;
+		// そのうち、見えている物の持ち主（フォーカス・ホバーに使う）
+		const int deskId = deskHit ? DesktopSurfaceAt(x, y) : 0;
+		const int deskOwner = deskId ? g_desktopSurfaces.PluginIdOf(deskId) : MEMESTICKER_NO_FOCUS;
+		const int hoverOwner = (owner != MEMESTICKER_NO_FOCUS) ? owner : deskOwner;
+
+		// 左ボタンを押したら、その位置のサーフェスの持ち主をキー入力の宛先にする
+		// （普通のウィンドウの「触ったらアクティブ」と同じ。透過ゲームでもフォーカスは取る）。
+		// フォーカスはオーバーレイとデスクトップ層を通して1つ（通常の台帳が持つ）
+		if (wParam == WM_LBUTTONDOWN) {
+			if (owner == MEMESTICKER_NO_FOCUS && deskOwner != MEMESTICKER_NO_FOCUS)
+				g_surfaces.SetFocus(deskOwner);
+			else
+				g_surfaces.UpdateFocus(x, y);
+			g_wakeFrame = true;     // フォーカス変化を表示側（状態表示等）が拾えるように回す
+		}
 
 		// ホイールは貯めておき、UI側がフレームごとに読む（1回転=WHEEL_DELTA）
 		if (wParam == WM_MOUSEWHEEL) {
@@ -249,39 +291,32 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 			}
 		}
 
-		// 台帳に「この座標は誰の図形の上か？」を問い合わせる（判定だけ。描画はしない）
-		const int owner = g_surfaces.TopmostPluginIdAt(x, y);
-		bool onSurface = (owner != MEMESTICKER_NO_FOCUS) || g_surfaces.IsDragging()
-			|| g_systemSurfaces.IsDragging();
+		// 掴んでいる間は、掴んだ側のウィンドウだけがクリックを受ける
+		//（デスクトップ層の物を、オーバーレイの物の上まで引きずっても持ち替えない）
+		const bool desktopDragging = g_desktopSurfaces.IsDragging();
+		const bool onSurface = overlayDragging || (!desktopDragging && owner != MEMESTICKER_NO_FOCUS);
+		const bool onDesktop = desktopDragging || (!onSurface && deskHit);
 
 		// 判定と描画を分ける：誰かを起こす必要がある時だけフレームを回す。
 		// 何も無い所でマウスを動かしても、ここで終わって描画は走らない。
 		//   ・乗った／離れた … 両方を起こす（ホバー表示の出入り）
 		//   ・上で動いた     … その持ち主を起こす（ホバー位置の変化）
 		//   ・押している間   … フォーカス中を起こす（ドラッグでの選択等。外へ出ても追う）
-		if (owner != s_hoverOwner) {
+		if (hoverOwner != s_hoverOwner) {
 			WakeOwner(s_hoverOwner);
-			WakeOwner(owner);
-			s_hoverOwner = owner;
+			WakeOwner(hoverOwner);
+			s_hoverOwner = hoverOwner;
 		}
 		else if (wParam == WM_MOUSEMOVE) {
-			WakeOwner(owner);
+			WakeOwner(hoverOwner);
 		}
 		if (wParam == WM_MOUSEMOVE && s_buttonsDown > 0) WakeOwner(g_surfaces.FocusedPluginId());
-		if (wParam == WM_MOUSEWHEEL) WakeOwner(owner);
+		if (wParam == WM_MOUSEWHEEL) WakeOwner(hoverOwner);
 
-		// 現在のスタイルを読み、必要な時だけ切り替える（毎回SetWindowLongしない）
-		LONG_PTR ex = GetWindowLongPtrW(g_hWnd, GWL_EXSTYLE);
-		bool isTransparent = (ex & WS_EX_TRANSPARENT) != 0;
-
-		if (onSurface && isTransparent) {
-			// 図形の上に入った → TRANSPARENTを外して受ける状態に
-			SetWindowLongPtrW(g_hWnd, GWL_EXSTYLE, ex & ~WS_EX_TRANSPARENT);
-		}
-		else if (!onSurface && !isTransparent) {
-			// 図形の外に出た → TRANSPARENTを付けて素通しに戻す
-			SetWindowLongPtrW(g_hWnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT);
-		}
+		// 図形の上だけクリックを受け、それ以外は素通しにする（必要な時だけ切り替える）。
+		// オーバーレイが拾う場所ではデスクトップ層は素通し（手前が優先）
+		SetClickThrough(g_hWnd, !onSurface);
+		SetClickThrough(g_hDesktopWnd, !onDesktop);
 	}
 	return CallNextHookEx(g_mouseHook, nCode, wParam, lParam);   // 入力は常に通す（監視のみ）
 }
@@ -408,8 +443,8 @@ void SetHook(bool enable, HINSTANCE hInst)
 	// 透過スタイルは常に「全面素通し」へ戻す。
 	// 対話モードでは、この後マウスフックが図形の上で動的に外す。
 	// 鑑賞モードではフックが動かないので、素通しのまま保たれる。
-	const LONG_PTR ex = GetWindowLongPtrW(g_hWnd, GWL_EXSTYLE);
-	SetWindowLongPtrW(g_hWnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT);
+	SetClickThrough(g_hWnd, true);
+	SetClickThrough(g_hDesktopWnd, true);   // デスクトップ層も同じ（作る前なら何もしない）
 }
 
 //------------------------------------------------------------
@@ -421,7 +456,11 @@ int CursorTargetPluginId()
 {
 	POINT pt;
 	if (!GetCursorPos(&pt)) return MEMESTICKER_NO_FOCUS;
-	return g_surfaces.TopmostPluginIdAt(pt.x, pt.y);
+	const int owner = g_surfaces.TopmostPluginIdAt(pt.x, pt.y);
+	if (owner != MEMESTICKER_NO_FOCUS) return owner;
+	// オーバーレイ側に何も無ければ、見えているデスクトップ層の物
+	const int deskId = DesktopSurfaceAt(pt.x, pt.y);
+	return deskId ? g_desktopSurfaces.PluginIdOf(deskId) : MEMESTICKER_NO_FOCUS;
 }
 
 //------------------------------------------------------------
@@ -797,7 +836,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 //------------------------------------------------------------
 // デスクトップ層のウィンドウ（一番下・触っても前に出ない）
 //   検証（DesktopProbe）と同じ作り。他のアプリのウィンドウとの重なりはOSが正しく扱う。
-//   クリックを拾う・ドラッグするのは ③-5 で足す。今は描くだけで、全面素通し。
+//   ふだんは全面素通し。見えているステッカーの上だけ、マウスフックが素通しを外す。
 //------------------------------------------------------------
 LRESULT CALLBACK DesktopWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
@@ -805,6 +844,44 @@ LRESULT CALLBACK DesktopWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPar
 	{
 	case WM_MOUSEACTIVATE:
 		return MA_NOACTIVATE;   // 触ってもアクティブにならない（前に出てこない）
+
+	//--- マウス（素通しを外している間＝見えているステッカーの上だけ届く）
+	//    オーバーレイと同じく、掴んだらキャプチャして、ウィンドウの外へ出ても追う。
+	//    他のアプリの下に潜っても、OSが重なりを描くので、奥を動いているように見える
+	case WM_LBUTTONDOWN:
+	{
+		const int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
+		// ここに届いた＝OSが「この点ではデスクトップ層が見えている」と判断した。
+		// フックの判定（Z順）と食い違っていたら、フォーカスはこちらを正として直し、
+		// 食い違いの相手を記録する（Z順の判定で数え方を直すため）
+		const int sid = g_desktopSurfaces.TopmostIdAt(x, y);
+		if (sid) {
+			const int owner = g_desktopSurfaces.PluginIdOf(sid);
+			if (g_surfaces.FocusedPluginId() != owner) {
+				g_surfaces.SetFocus(owner);
+				g_wakeFrame = true;
+				wchar_t who[256];
+				DesktopZ::Describe(DesktopZ::CoverAt(POINT{ x, y }), who, 256);
+				wchar_t line[320];
+				swprintf_s(line, L"[DesktopZ] 隠れていると判定したが、クリックはデスクトップ層に届いた: %s\n", who);
+				OutputDebugStringW(line);
+			}
+		}
+		if (g_desktopSurfaces.BeginDrag(x, y)) SetCapture(hWnd);
+		return 0;
+	}
+	case WM_MOUSEMOVE:
+		if (g_desktopSurfaces.IsDragging())
+			g_desktopSurfaces.UpdateDrag(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));   // 描き直しは Revision で
+		return 0;
+	case WM_LBUTTONUP:
+		if (g_desktopSurfaces.IsDragging()) g_desktopSurfaces.EndDrag();
+		if (GetCapture() == hWnd) ReleaseCapture();
+		return 0;
+	case WM_SETCURSOR:
+		if (!g_cursorVisible) { SetCursor(nullptr); return TRUE; }
+		break;
+
 	case WM_WINDOWPOSCHANGING:
 	{
 		// 常に一番下。並びを変えられそうになっても一番下に戻す
@@ -855,7 +932,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	//--- デスクトップ層のウィンドウ（一番下。常に手前にはしない＝他のアプリより奥に描ける）
 	//  WS_EX_NOACTIVATE  : 触っても前面にならない
-	//  WS_EX_TRANSPARENT : 今は全面素通し（クリックを拾うのは ③-5 から）
+	//  WS_EX_TRANSPARENT : 初期=全面素通し。フックが、見えているステッカーの上で外す
 	{
 		WNDCLASSEXW dwc = wc;
 		dwc.lpfnWndProc = DesktopWndProc;
@@ -900,6 +977,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_desktopSurfaces.SetIdSource(&g_surfaceIds);
 	g_desktopSurfaces.SetLayer(Layer::Desktop);
 	g_pluginManager.SetDesktopSurfaces(&g_desktopSurfaces);   // DLLの窓口が両方の台帳を引けるように
+	// デスクトップ層の物が、その点で他のアプリに隠れていないか（IsTopmostAt で使う）
+	g_pluginManager.SetDesktopVisibleQuery([](int x, int y) { return DesktopZ::IsDesktopVisibleAt(POINT{ x, y }); });
 
 	// 音の初期化（XAudio2）。失敗しても致命ではないので続行（無音になるだけ）。
 	g_audio.Init();

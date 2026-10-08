@@ -164,6 +164,9 @@ public:
     // DLLの窓口はサーフェスIDで、通常の台帳とこの台帳の両方を引く
     //（層を移ったサーフェスも、同じIDのまま触れる）。
     void SetDesktopSurfaces(SurfaceManager* desktop) { m_desktop = desktop; }
+    // デスクトップ層の物が、その点で他のアプリに隠れていないかを確かめる手段を差す
+    //（Z順をたどるのはホストの Windows 依存の部分。差していなければ隠れていないとみなす）
+    void SetDesktopVisibleQuery(std::function<bool(int x, int y)> fn) { m_desktopVisibleAt = std::move(fn); }
 
     // カーソル位置の供給元を差す。LoadAll より先に呼ぶこと。
     void SetCursorSource(const int* x, const int* y) { m_cursorX = x; m_cursorY = y; }
@@ -392,8 +395,9 @@ private:
     // 文字入力の受付（所有はホスト側）。
     TextInput* m_textInput = nullptr;
 
-    // デスクトップ層の台帳（所有はホスト側）
+    // デスクトップ層の台帳（所有はホスト側）と、その点で見えているかの問い合わせ
     SurfaceManager* m_desktop = nullptr;
+    std::function<bool(int, int)> m_desktopVisibleAt;
 
     // 時刻（ホストがループの頭で更新する）。無ければ0として扱う。
     const long long* m_nowMs = nullptr;
@@ -401,4 +405,4 @@ private:
     long long NowMs() const { return m_nowMs ? *m_nowMs : 0; }
     void RestoreCursorIfOwnedBy(int pluginId);
     void NotifyChanged() { if (m_onChanged) m_onChanged(); }
-};
+};

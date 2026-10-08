@@ -7,6 +7,7 @@
 #include "gtest/gtest.h"
 #include "PlacementResolve.h"
 #include "SurfaceManager.h"
+#include "DesktopZ.h"
 
 // ============================================================
 // Placement 変換テスト
@@ -530,4 +531,45 @@ TEST(SurfaceRevision, DestroyUnknownDoesNotAdvance) {
     const unsigned r = m.Revision();
     m.Destroy(99999);
     EXPECT_EQ(m.Revision(), r);
+}
+
+// ============================================================
+// デスクトップが見えているか（DesktopZ::VisibleAt）
+//   デスクトップ層のステッカーは、他のアプリに隠れている所ではクリックを拾わない。
+//   手前から並んだZ順を見て、点を含むウィンドウとデスクトップのどちらに先に当たるかで決める。
+// ============================================================
+namespace {
+    DesktopZ::Entry Win(int l, int t, int r, int b) { return DesktopZ::Entry{ DesktopZ::Kind::Window, RECT{ l, t, r, b } }; }
+    DesktopZ::Entry Desk() { return DesktopZ::Entry{ DesktopZ::Kind::Desktop, RECT{} }; }
+}
+
+// 何も重なっていなければ見えている
+TEST(DesktopZ, NothingAbove_Visible) {
+    EXPECT_TRUE(DesktopZ::VisibleAt({ Desk() }, POINT{ 100, 100 }));
+}
+
+// 点を含むウィンドウが手前にあれば隠れている
+TEST(DesktopZ, WindowCoversPoint_Hidden) {
+    EXPECT_FALSE(DesktopZ::VisibleAt({ Win(0, 0, 500, 500), Desk() }, POINT{ 100, 100 }));
+}
+
+// 手前にウィンドウがあっても、点を含まなければ見えている（ウィンドウの外のデスクトップ）
+TEST(DesktopZ, WindowElsewhere_Visible) {
+    EXPECT_TRUE(DesktopZ::VisibleAt({ Win(600, 0, 900, 500), Desk() }, POINT{ 100, 100 }));
+}
+
+// デスクトップより奥のウィンドウは関係ない（Win+D でデスクトップが持ち上がった時）
+TEST(DesktopZ, WindowBehindDesktop_Visible) {
+    EXPECT_TRUE(DesktopZ::VisibleAt({ Desk(), Win(0, 0, 500, 500) }, POINT{ 100, 100 }));
+}
+
+// 右端・下端はウィンドウに含まれない（RECT の約束どおり）
+TEST(DesktopZ, RightEdgeIsOutside) {
+    EXPECT_TRUE(DesktopZ::VisibleAt({ Win(0, 0, 100, 100), Desk() }, POINT{ 100, 50 }));
+    EXPECT_FALSE(DesktopZ::VisibleAt({ Win(0, 0, 100, 100), Desk() }, POINT{ 99, 50 }));
+}
+
+// デスクトップが見つからない時（エクスプローラーが居ない等）は、見えているとみなす
+TEST(DesktopZ, NoDesktop_TreatedAsVisible) {
+    EXPECT_TRUE(DesktopZ::VisibleAt({}, POINT{ 100, 100 }));
 }

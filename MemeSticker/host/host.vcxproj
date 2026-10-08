@@ -29,6 +29,7 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="Core\DesktopZ.cpp" />
     <ClCompile Include="Core\main.cpp" />
     <ClCompile Include="Core\NotificationCenter.cpp" />
     <ClCompile Include="Core\Renderer.cpp" />
@@ -59,6 +60,7 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClInclude>
+    <ClInclude Include="Core\DesktopZ.h" />
     <ClInclude Include="Core\FrameScheduler.h" />
     <ClInclude Include="Core\HostLayout.h" />
     <ClInclude Include="Core\HostSettings.h" />
