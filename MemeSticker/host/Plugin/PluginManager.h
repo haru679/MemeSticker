@@ -94,6 +94,10 @@ public:
     // （0=無し→何もしない / 基盤ID→呼ぶ側で処理 / DLLのID→そのDLLのOnKey）
     void DispatchKey(int pluginId, int vk, bool down);
 
+    // マウスボタン（右・中）を専有しているプラグイン。動いていて表示中のものだけ（0=無し）。
+    // フックはこれを見て、そのボタンを他のアプリへ渡さずにこのプラグインへ届ける
+    int  ButtonClaimOwner(int vk) const;
+
     // ロード済みプラグインが1つでもあるか（アニメ継続の再描画判定用）。
     bool HasPlugins() const { return !m_plugins.empty(); }
 
@@ -334,6 +338,7 @@ private:
     static int   ApiSnapPlacement(void* host, Placement in, Placement* out);
     static int   ApiSetSurfaceLayer(void* host, int surfaceId, int layer);
     static int   ApiGetSurfaceLayer(void* host, int surfaceId);
+    static int   ApiClaimMouseButton(void* host, int vk, int claim);
 
     // plugins\ 以下を再帰的に潜り、見つかった *.dll をすべてロードする
     void LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio);
@@ -393,6 +398,11 @@ private:
     // カーソルを消したプラグイン（0=誰も消していない）。
     // そのプラグインが止まったら戻す。消したまま行方不明にしないため。
     int  m_cursorHiddenBy = 0;
+
+    // マウスボタンを専有しているプラグイン（[0]=右 / [1]=中。0=無し）。止まったら外す
+    int  m_buttonClaim[2] = {};
+    static int ButtonSlot(int vk) { return vk == VK_RBUTTON ? 0 : (vk == VK_MBUTTON ? 1 : -1); }
+    void ReleaseButtonClaimsOf(int pluginId);
 
     // 文字入力の受付（所有はホスト側）。
     TextInput* m_textInput = nullptr;

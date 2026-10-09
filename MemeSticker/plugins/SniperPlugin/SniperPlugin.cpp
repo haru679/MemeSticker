@@ -6,8 +6,11 @@
 //    もう一度押すと自分から停止を申し出て、常駐から降りる。
 //  ・右クリック押しっぱなしで覗く。覗いている間だけ画面を暗くし、
 //    カーソルの周りを抜いて自前の照準を描く（システムのカーソルは消す）。
-//  ・覗いている時の左クリックで発砲。覗いていない時の左クリックでリロード。
-//  ・撃った跡を眺められるよう、覗きを解くと暗幕も照準も消える。
+//    右・中クリックは基盤に専有を頼み、どこで押しても下のアプリへは渡さない。
+//  ・覗いていない間はクリックを素通しにする（いつも通り左クリックでアプリを触れる）。
+//  ・起動したらリロード音を鳴らして、構えたことを音でも知らせる。
+//  ・覗いている時の左クリックで発砲。リロードは中クリック（撃ち切った時は自動）。
+//  ・撃った跡を眺められるよう、覗きを解くと暗幕も照準も消える。残弾の表示は覗いている間も出す。
 //
 //  OSのAPIは一切呼ばない。使うのは Plugin.h の窓口と sdk の共有ヘッダだけ。
 // ============================================================
@@ -26,6 +29,7 @@ namespace {
 
 	// --- 弾薬 ---
 	const int kMagSize = 10;
+	const double kReloadMs = 900.0;   // リロードにかかる時間（この間は撃てない）
 
 	// --- 弾痕 ---
 	const int kHoleSize = 96;
@@ -70,8 +74,8 @@ struct SniperState {
 	int  seShot = 0, seReload = 0, seShell = 0;
 
 	bool aiming = false;        // 右クリックで覗いているか
-	bool aimBlocked = false;    // 右クリックを離すまで覗きを止める（リロード時）
 	int  ammo = kMagSize;
+	double reloadMs = 0.0;      // リロードの残り時間（0=していない）
 
 	int   cursorX = 0, cursorY = 0;
 	float recoilX = 0.0f, recoilY = 0.0f;   // 照準のずれ（描画のみ）
@@ -123,11 +127,18 @@ static void Sniper_Shoot(SniperState* st) {
 	st->pendingShells.push_back(kShellDelayMs);   // 薬莢は少し遅れて落ちる
 }
 
-static void Sniper_Reload(SniperState* st) {
-	if (st->ammo >= kMagSize) return;
-	st->ammo = kMagSize;
+// リロードを始める（満タン・リロード中なら何もしない）。弾は時間が経ってから戻る
+static void Sniper_BeginReload(SniperState* st) {
+	if (st->ammo >= kMagSize || st->reloadMs > 0.0) return;
+	st->reloadMs = kReloadMs;
 	if (st->seReload > 0 && st->host->PlaySE)
 		st->host->PlaySE(st->host->host, st->seReload);
+}
+
+static void Sniper_UpdateReload(SniperState* st, double deltaMs) {
+	if (st->reloadMs <= 0.0) return;
+	st->reloadMs -= deltaMs;
+	if (st->reloadMs <= 0.0) { st->reloadMs = 0.0; st->ammo = kMagSize; }
 }
 
 // --- コールバック -----------------------------------------------------
@@ -141,6 +152,7 @@ static void Sniper_OnInit(void* self, const HostApi* host) {
 	st->pendingShells.clear();
 	st->aiming = false;
 	st->ammo = kMagSize;
+	st->reloadMs = 0.0;
 	st->recoilX = st->recoilY = 0.0f;
 
 	// 画面サイズは基盤に聞く（ベタ書きすると覆えない帯が出る）
@@ -165,6 +177,15 @@ static void Sniper_OnInit(void* self, const HostApi* host) {
 		st->seReload = host->LoadSound(host->host, "assets\\reload.wav");
 		st->seShell = host->LoadSound(host->host, "assets\\shell.wav");
 	}
+
+	// 右クリックは覗き、中クリックはリロード専用にする（覗いていない間もクリックを素通しにできるように）
+	if (host->ClaimMouseButton) {
+		host->ClaimMouseButton(host->host, VK_RBUTTON, 1);
+		host->ClaimMouseButton(host->host, VK_MBUTTON, 1);
+	}
+
+	// 構えた合図
+	if (st->seReload > 0 && host->PlaySE) host->PlaySE(host->host, st->seReload);
 }
 
 // 停止された。サーフェスは基盤が片付けるので、持っている物を捨てるだけ。
@@ -173,6 +194,10 @@ static void Sniper_OnShutdown(void* self) {
 	SniperState* st = (SniperState*)self;
 	if (st->aiming && st->host->SetCursorVisible)
 		st->host->SetCursorVisible(st->host->host, 1);
+	if (st->host->ClaimMouseButton) {
+		st->host->ClaimMouseButton(st->host->host, VK_RBUTTON, 0);
+		st->host->ClaimMouseButton(st->host->host, VK_MBUTTON, 0);
+	}
 	st->aiming = false;
 	st->holes.clear();
 	st->pendingShells.clear();
@@ -200,22 +225,20 @@ static void Sniper_OnUpdate(void* self, double deltaMs) {
 		st->host->GetCursorLocal(st->host->host, st->hostSurfaceId,
 			&st->cursorX, &st->cursorY);
 
-	// 右クリックを離したら、覗きの抑止も解ける
-	if (!st->input.IsDown(VK_RBUTTON)) st->aimBlocked = false;
-	Sniper_SetAim(st, st->input.IsDown(VK_RBUTTON) && !st->aimBlocked);
+	// 覗き（右クリック押しっぱなし）
+	Sniper_SetAim(st, st->input.IsDown(VK_RBUTTON));
 
-	if (st->input.IsPressed(VK_LBUTTON)) {
-		if (st->aiming && st->ammo > 0) {
-			Sniper_Shoot(st);
-		}
-		else {
-			// 撃ち切った状態で撃とうとしたら、覗きを解いてリロードへ。
-			// 右クリックを押したままでも進めるよう、離すまで覗きを抑止する
-			// （押しっぱなしで手が止まるのを避ける）。
-			if (st->aiming) st->aimBlocked = true;
-			Sniper_Reload(st);
-		}
+	// 中クリックでリロード（覗いていてもいなくても。弾が減っている時だけ）
+	if (st->input.IsPressed(VK_MBUTTON)) Sniper_BeginReload(st);
+
+	// 発砲は覗いている時だけ。撃ち切ったら自動でリロード（その間は撃てない）
+	if (st->input.IsPressed(VK_LBUTTON) && st->aiming && st->ammo > 0 && st->reloadMs <= 0.0) {
+		Sniper_Shoot(st);
+		if (st->ammo == 0) Sniper_BeginReload(st);
 	}
+	Sniper_UpdateReload(st, deltaMs);
+	// リロードの進み具合を描くため、終わるまで起こしてもらう
+	if (st->reloadMs > 0.0 && st->host->RequestUpdateAfter) st->host->RequestUpdateAfter(st->host->host, 16);
 
 	// 反動の戻り。1フレームぶんの割合で0へ寄せる（フレーム落ちしても破綻しない）。
 	{
@@ -296,9 +319,10 @@ namespace {
 		Bar(dc, rr - th, bm - c, th, c, r, g, b, ca);
 	}
 
-	// 覗いていない時の目印。四隅の角枠と、画面下中央の残弾。
+	// 四隅の角枠と、画面下中央の残弾。覗いている間も出す（残弾を見ながら撃てるように）。
 	// 完全に透明だと起動しているか分からないので、枠だけ置いておく。
-	void DrawHud(const DrawContext* dc, int ammo) {
+	//   reload … リロードの進み具合（0〜1。リロードしていなければ負）
+	void DrawHud(const DrawContext* dc, int ammo, float reload) {
 		const int W = dc->width, H = dc->height;
 		const float r = 0.95f, g = 0.98f, b = 0.90f;
 
@@ -343,9 +367,13 @@ namespace {
 				const bool live = (i < ammo);
 				Bar(dc, x0 + i * (bw + sp), y0, bw, bh, r, g, b, live ? 0.8f : 0.15f);
 			}
+			// リロード中は、弾の下に進み具合の線を伸ばす
+			if (reload >= 0.0f)
+				Bar(dc, x0, y0 + bh + 4, (int)(total * reload), 2, r, g, b, 0.8f);
 			if (dc->DrawText) {
 				char buf[32];
-				sprintf_s(buf, "%d / %d", ammo, kMagSize);
+				if (reload >= 0.0f) sprintf_s(buf, "RELOAD");
+				else                sprintf_s(buf, "%d / %d", ammo, kMagSize);
 				const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, buf) : 40;
 				dc->DrawText(dc->impl, buf, cx - tw / 2, y0 - 26);
 			}
@@ -387,13 +415,15 @@ static void Sniper_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 	}
 
 	if (st->aiming) DrawReticle(dc, st->AimX(), st->AimY());
-	else            DrawHud(dc, st->ammo);
+	const float reload = (st->reloadMs > 0.0) ? (float)(1.0 - st->reloadMs / kReloadMs) : -1.0f;
+	DrawHud(dc, st->ammo, reload);
 }
 
-// 動いている間は画面全体のクリックを奪う（狙いを定めている最中に
-// 下のアプリが反応しないように）。停止していればそもそも面が無い。
+// 覗いている間だけ画面全体のクリックを拾う（撃っている最中に下のアプリが反応しないように）。
+// 覗いていない間は素通し。右クリックは専有しているので、素通しでも覗ける
 static int Sniper_OnHitTest(void* self, int surfaceId, const HitTestContext* hc) {
-	return (surfaceId == kSurface) ? 1 : 0;
+	const SniperState* st = (const SniperState*)self;
+	return (surfaceId == kSurface && st->aiming) ? 1 : 0;
 }
 
 extern "C" __declspec(dllexport)
@@ -413,4 +443,4 @@ int MemeStickerCreatePlugin(IPlugin* out) {
 
 // sdkのverを答える。ホストはこれを見て、合わないDLLは読み込まない。
 extern "C" __declspec(dllexport)
-const char* MemeStickerAbiVersion() { return MEMESTICKER_ABI_VERSION; }
+const char* MemeStickerAbiVersion() { return MEMESTICKER_ABI_VERSION; }

@@ -257,6 +257,34 @@ void PluginManager::ApiSetCursorVisible(void* host, int visible)
     }
 }
 
+// マウスボタンの専有。実際に横取りするのはホストのフック（ButtonClaimOwner を見る）
+int PluginManager::ApiClaimMouseButton(void* host, int vk, int claim)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager) return 0;
+    const int slot = ButtonSlot(vk);
+    if (slot < 0) return 0;   // 左ボタンは専有させない（クリックの逃げ道）
+    int& owner = ld->manager->m_buttonClaim[slot];
+    if (claim) owner = ld->pluginId;
+    else if (owner == ld->pluginId) owner = 0;   // 他人の専有は外せない
+    return 1;
+}
+
+int PluginManager::ButtonClaimOwner(int vk) const
+{
+    const int slot = ButtonSlot(vk);
+    if (slot < 0 || m_buttonClaim[slot] == 0) return 0;
+    for (const Loaded* ld : m_plugins)
+        if (ld->pluginId == m_buttonClaim[slot]) return (ld->running && ld->visible) ? ld->pluginId : 0;
+    return 0;
+}
+
+// 止まったプラグインの専有を外す（外し忘れで右クリックが効かなくなるのを防ぐ）
+void PluginManager::ReleaseButtonClaimsOf(int pluginId)
+{
+    for (int& owner : m_buttonClaim) if (owner == pluginId) owner = 0;
+}
+
 // 消した本人が止まったら戻す。消し忘れやクラッシュでカーソルを失わないため。
 void PluginManager::RestoreCursorIfOwnedBy(int pluginId)
 {
@@ -685,6 +713,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.SnapPlacement = &PluginManager::ApiSnapPlacement;
     ld->api.SetSurfaceLayer = &PluginManager::ApiSetSurfaceLayer;
     ld->api.GetSurfaceLayer = &PluginManager::ApiGetSurfaceLayer;
+    ld->api.ClaimMouseButton = &PluginManager::ApiClaimMouseButton;
 
     // ホットキーを申告しているプラグインだけ hotkey.json を読む。
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない
@@ -951,6 +980,7 @@ bool PluginManager::StopPlugin(int pluginId)
         if (ld->pluginId != pluginId) continue;
         if (!ld->running) return false;
         RestoreCursorIfOwnedBy(pluginId);
+        ReleaseButtonClaimsOf(pluginId);
         ForEachLedger(ld, [ld](SurfaceManager& m) { m.DestroyByOwner(ld); });
         if (ld->surfaces && ld->surfaces->FocusedPluginId() == ld->pluginId)
             ld->surfaces->ClearFocus();
@@ -1132,6 +1162,7 @@ void PluginManager::UnloadOne(Loaded* ld)
     //    相手や FreeLibrary 後の関数を叩きに行くため、外すのは何よりも先。
     if (m_hotkeys) m_hotkeys->RemoveByOwner(ld->pluginId);
     RestoreCursorIfOwnedBy(ld->pluginId);
+    ReleaseButtonClaimsOf(ld->pluginId);
     NotifyChanged();
     // 1) このプラグイン所有のサーフェスを先に全削除（描画・判定の呼び出しを止める）
     ForEachLedger(ld, [ld](SurfaceManager& m) { m.DestroyByOwner(ld); });

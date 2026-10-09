@@ -15,7 +15,7 @@
 // 関数テーブルは「何番目か」で位置が決まるので、並びが変わった古いDLLは
 // 別の関数を呼んで落ちる。合わない版のDLLはホストが読み込まない。
 // 窓口を精査している間は変更が多いため、prealpha のうちは互換を取らない。
-#define MEMESTICKER_ABI_VERSION "v0.7-prealpha"   // v0.7: サーフェスの層（オーバーレイ／デスクトップ）を選ぶ窓口を追加
+#define MEMESTICKER_ABI_VERSION "v0.8-prealpha"   // v0.8: マウスボタンの専有（ClaimMouseButton）を追加
 
 // DLLが自分のPlugin.hのverを答える関数。実体は各DLLの.cppがdllexportで定義する。
 // HostApiの並びとは無関係に名前で引くので、varそのものはずれない。
@@ -288,6 +288,16 @@ extern "C" {
         int  (*SetSurfaceLayer)(void* host, int surfaceId, int layer);
         // 今いる層（MsSurfaceLayer）。他人の・無効なIDは -1
         int  (*GetSurfaceLayer)(void* host, int surfaceId);
+
+        //--- マウスボタンの専有 ----------------------------------------------
+        // 右・中ボタン（VK_RBUTTON / VK_MBUTTON）を自分だけが受け取る（claim=1 始める / 0 やめる）。
+        // 専有している間、そのボタンは画面のどこで押しても他のアプリへは届かず、
+        // フォーカスに関係なく自分の OnKey に届く。サーフェスを素通しにしたまま、
+        // ボタンで道具を構えるDLL（スナイパーの覗き）向け。
+        // 左ボタンは専有できない（クリックの逃げ道を残すため）。
+        // 同じボタンは後から頼んだDLLが専有する。止まった・隠れた（退避）DLLの専有は効かない。
+        // 戻り値：1=受け付けた / 0=専有できないボタン
+        int  (*ClaimMouseButton)(void* host, int vk, int claim);
     };
 
     //------------------------------------------------------------

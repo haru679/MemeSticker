@@ -270,6 +270,33 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		g_cursorX = x;
 		g_cursorY = y;
 
+		// 専有されたマウスボタン（右・中）：他のアプリへは渡さず、専有したプラグインへ届ける。
+		// 押した時の相手を覚えておき、離した時も同じ相手へ（途中で専有が外れても押しっぱなしにしない）。
+		// ファイル選択のダイアログを出している間は横取りしない
+		if (!g_modalOpen) {
+			int vk = 0;
+			bool down = false;
+			switch (wParam) {
+			case WM_RBUTTONDOWN: vk = VK_RBUTTON; down = true; break;
+			case WM_RBUTTONUP:   vk = VK_RBUTTON; break;
+			case WM_MBUTTONDOWN: vk = VK_MBUTTON; down = true; break;
+			case WM_MBUTTONUP:   vk = VK_MBUTTON; break;
+			default: break;
+			}
+			if (vk) {
+				static int s_claimedBy[2] = {};   // [0]=右 / [1]=中。押した時に専有していたプラグイン
+				int& to = s_claimedBy[vk == VK_RBUTTON ? 0 : 1];
+				if (down) to = g_pluginManager.ButtonClaimOwner(vk);
+				const int target = to;
+				if (!down) to = 0;
+				if (target != 0) {
+					g_pluginManager.DispatchKey(target, vk, down);
+					g_wakeFrame = true;
+					return 1;   // 横取り（下のアプリにもフォーカス中のDLLにも渡さない）
+				}
+			}
+		}
+
 		// 台帳に「この座標は誰の図形の上か？」を問い合わせる（判定だけ。描画はしない）
 		//   1) オーバーレイ側（システム → 通常の台帳）。いちばん手前
 		//   2) そこに何も無ければデスクトップ層。他のアプリに隠れていない時だけ拾う
