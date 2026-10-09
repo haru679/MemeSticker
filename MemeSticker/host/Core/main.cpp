@@ -39,6 +39,7 @@
 #include "ConfigPaths.h"
 #include "DesktopZ.h"
 #include "DesktopWatch.h"
+#include "RectMath.h"
 #include "AutoStart.h"
 #include "TrayIcon.h"
 #include <wtsapi32.h>
@@ -204,8 +205,36 @@ int DesktopSurfaceAt(int x, int y)
 {
 	const int id = g_desktopSurfaces.TopmostIdAt(x, y);
 	if (id == 0) return 0;
+	if (RectMath::Contains(DesktopWatch::Pieces(), POINT{ x, y })) return id;   // オーバーレイが代わりに描いている所
 	return DesktopZ::IsDesktopVisibleAt(POINT{ x, y }) ? id : 0;
 }
+
+// オーバーレイが代わりに描いている所（Win+D の間・タスクバーの上）の、デスクトップ層の物。
+// ここは下のウィンドウには届かない（デスクトップかタスクバーの裏）ので、オーバーレイが受ける
+int StandInSurfaceAt(int x, int y)
+{
+	return RectMath::Contains(DesktopWatch::Pieces(), POINT{ x, y }) ? g_desktopSurfaces.TopmostIdAt(x, y) : 0;
+}
+
+// オーバーレイが、デスクトップ層の物を代わりに描いているか。
+// 前に描いていた物が範囲の外へ出た時も、消すために1回描き直す
+bool g_overlayDrewDesktop = false;
+bool OverlayDrawsDesktop()
+{
+	const std::vector<RECT>& pieces = DesktopWatch::Pieces();
+	if (pieces.empty()) return false;
+	if (DesktopWatch::Raised()) return true;
+	for (const Surface& s : g_desktopSurfaces.Surfaces()) {
+		if (!s.visible) continue;
+		const RECT r = resolveToAbsolute(s.placement, g_desktopSurfaces.MonitorRect());
+		for (const RECT& p : pieces) {
+			RECT i;
+			if (IntersectRect(&i, &r, &p)) return true;
+		}
+	}
+	return false;
+}
+bool OverlayNeedsDesktopRedraw() { return g_overlayDrewDesktop || OverlayDrawsDesktop(); }
 
 // ウィンドウのクリック素通し（WS_EX_TRANSPARENT）を、必要な時だけ切り替える
 void SetClickThrough(HWND hWnd, bool through)
@@ -252,6 +281,8 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 			&& g_desktopSurfaces.TopmostIdAt(x, y) != 0;
 		// そのうち、見えている物の持ち主（フォーカス・ホバーに使う）
 		const int deskId = deskHit ? DesktopSurfaceAt(x, y) : 0;
+		// オーバーレイが代わりに描いている所の物（オーバーレイが受ける）
+		const int standId = deskHit ? StandInSurfaceAt(x, y) : 0;
 		const int deskOwner = deskId ? g_desktopSurfaces.PluginIdOf(deskId) : MEMESTICKER_NO_FOCUS;
 		const int hoverOwner = (owner != MEMESTICKER_NO_FOCUS) ? owner : deskOwner;
 
@@ -301,12 +332,13 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		// 掴んでいる間は、掴んだ側のウィンドウだけがクリックを受ける
 		//（デスクトップ層の物を、オーバーレイの物の上まで引きずっても持ち替えない）
 		const bool desktopDragging = g_desktopSurfaces.IsDragging();
-		// Win+D でデスクトップが持ち上がっている間は、デスクトップ層の物もオーバーレイが受ける
-		//（下のウィンドウはデスクトップの裏にいてクリックが届かない。描いているのもオーバーレイ）
+		const bool overlayHoldsDesktop = desktopDragging && GetCapture() == g_hWnd;   // オーバーレイで掴んだ
+		// オーバーレイが代わりに描いている所（Win+D の間・タスクバーの上）は、デスクトップ層の物も
+		// オーバーレイが受ける（下のウィンドウはデスクトップかタスクバーの裏で、クリックが届かない）
 		const bool raised = DesktopWatch::Raised();
 		const bool onSurface = overlayDragging || (!desktopDragging && owner != MEMESTICKER_NO_FOCUS)
-			|| (raised && (desktopDragging || deskId != 0));
-		const bool onDesktop = !raised && (desktopDragging || (!onSurface && deskHit));
+			|| overlayHoldsDesktop || standId != 0;
+		const bool onDesktop = !raised && !overlayHoldsDesktop && (desktopDragging || (!onSurface && deskHit));
 
 		// 判定と描画を分ける：誰かを起こす必要がある時だけフレームを回す。
 		// 何も無い所でマウスを動かしても、ここで終わって描画は走らない。
@@ -736,12 +768,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		//--------------------------------------------------------
 	case WM_MOUSEACTIVATE:
 	{
-		// Win+D の間にデスクトップ層の物を触っても、オーバーレイを前面にしない
+		// 代わりに描いているデスクトップ層の物を触っても、オーバーレイを前面にしない
 		//（前面が変わると、デスクトップの持ち上がりが解けうる。下のウィンドウと同じ扱い）
 		POINT pt;
-		if (DesktopWatch::Raised() && GetCursorPos(&pt)
+		if (GetCursorPos(&pt)
 			&& g_surfaces.TopmostPluginIdAt(pt.x, pt.y) == MEMESTICKER_NO_FOCUS
-			&& DesktopSurfaceAt(pt.x, pt.y) != 0)
+			&& StandInSurfaceAt(pt.x, pt.y) != 0)
 			return MA_NOACTIVATE;
 		break;
 	}
@@ -760,10 +792,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	{
 		int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
 		// 手前の台帳（層4）から掴む。拾わなければ通常の台帳。
-		// Win+D の間は、オーバーレイ側に何も無い所でデスクトップ層の物も掴む
+		// 代わりに描いている所では、オーバーレイ側に何も無ければデスクトップ層の物も掴む
 		const bool grabbed = g_systemSurfaces.BeginDrag(x, y) || g_surfaces.BeginDrag(x, y)
-			|| (DesktopWatch::Raised() && g_surfaces.TopmostPluginIdAt(x, y) == MEMESTICKER_NO_FOCUS
-				&& DesktopSurfaceAt(x, y) != 0 && g_desktopSurfaces.BeginDrag(x, y));
+			|| (g_surfaces.TopmostPluginIdAt(x, y) == MEMESTICKER_NO_FOCUS
+				&& StandInSurfaceAt(x, y) != 0 && g_desktopSurfaces.BeginDrag(x, y));
 		if (grabbed) {
 			SetCapture(hWnd);           // ウィンドウ外でもMOUSEMOVEを受け続ける
 			g_needsRedraw = true;
@@ -781,7 +813,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 			g_needsRedraw = true;       // 変化があったフレームだけ再描画される
 		}
 		else if (g_desktopSurfaces.IsDragging() && GetCapture() == hWnd) {
-			// Win+D の間にオーバーレイで掴んだデスクトップ層の物（描き直しは Revision で）
+			// オーバーレイで掴んだデスクトップ層の物（描き直しは Revision で）
 			g_desktopSurfaces.UpdateDrag(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
 		}
 		return 0;
@@ -1068,7 +1100,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_desktopSurfaces.SetLayer(Layer::Desktop);
 	g_pluginManager.SetDesktopSurfaces(&g_desktopSurfaces);   // DLLの窓口が両方の台帳を引けるように
 	// デスクトップ層の物が、その点で他のアプリに隠れていないか（IsTopmostAt で使う）
-	g_pluginManager.SetDesktopVisibleQuery([](int x, int y) { return DesktopZ::IsDesktopVisibleAt(POINT{ x, y }); });
+	g_pluginManager.SetDesktopVisibleQuery([](int x, int y) {
+		return RectMath::Contains(DesktopWatch::Pieces(), POINT{ x, y }) || DesktopZ::IsDesktopVisibleAt(POINT{ x, y });
+	});
 
 	// 音の初期化（XAudio2）。失敗しても致命ではないので続行（無音になるだけ）。
 	g_audio.Init();
@@ -1256,7 +1290,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	ShowWindow(g_hDesktopWnd, SW_SHOWNOACTIVATE);
 	SetWindowPos(g_hDesktopWnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 	// デスクトップ層の見え方を見張る（Win+D・全体が隠れている）。OSの通知で調べる
-	DesktopWatch::Start(g_hDesktopWnd, RECT{ 0, 0, screenW, screenH });
+	DesktopWatch::Start(g_hDesktopWnd, g_hWnd, RECT{ 0, 0, screenW, screenH });
 
 	// メインループを監視。メインスレッドが固まっても、こちらは別スレッドなので動き続ける。
 	std::thread watchdog([]() {
@@ -1454,7 +1488,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		bool animating = g_surfaces.AdvanceAnimations(deltaMs);
 		if (g_desktopSurfaces.AdvanceAnimations(deltaMs)) {
 			g_desktopNeedsRedraw = true;
-			if (DesktopWatch::Raised()) g_needsRedraw = true;   // Win+D の間はオーバーレイが描いている
+			if (OverlayNeedsDesktopRedraw()) g_needsRedraw = true;   // オーバーレイが代わりに描いている
 		}
 
 		// プラグインの更新。誰を回し、描き直しが要るかは段階と状態で決まる
@@ -1464,7 +1498,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		if (fr.redraw) g_needsRedraw = true;
 		if (fr.redrawDesktop) {   // そのDLLがデスクトップ層にいる時だけ
 			g_desktopNeedsRedraw = true;
-			if (DesktopWatch::Raised()) g_needsRedraw = true;
+			if (OverlayNeedsDesktopRedraw()) g_needsRedraw = true;
 		}
 
 		// フックが積んだホットキーをここで実行する（入力経路に重い処理を置かない）
@@ -1500,7 +1534,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		if (LedgerChanged(g_systemSurfaces, g_seenRevSystem)) g_needsRedraw = true;
 		if (LedgerChanged(g_desktopSurfaces, g_seenRevDesktop)) {
 			g_desktopNeedsRedraw = true;
-			if (DesktopWatch::Raised()) g_needsRedraw = true;
+			if (OverlayNeedsDesktopRedraw()) g_needsRedraw = true;
 		}
 
 		// 眠っている間は描かない（描き直しは起きた時にまとめて1回）。
@@ -1516,9 +1550,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			g_needsRedraw = false;
 			g_drawSleepFrame = false;
 			g_renderer.BeginFrame(*g_overlayOut);
-			// Win+D でデスクトップが持ち上がっている間は、デスクトップ層もここで描く（一番奥）。
-			// デスクトップより手前のウィンドウ（後から開いたアプリ・タスクバー）の範囲は避ける
-			if (DesktopWatch::Raised()) {
+			// デスクトップ層の物を、代わりに描く範囲だけここで描く（一番奥）。
+			//   Win+D の間 … デスクトップより手前のウィンドウ（後から開いたアプリ）の範囲を避けた全体
+			//   ふだん     … タスクバーの上（下のウィンドウはタスクバーの裏で、Win キー等で負ける）
+			g_overlayDrewDesktop = OverlayDrawsDesktop();
+			if (g_overlayDrewDesktop) {
 				for (const RECT& piece : DesktopWatch::Pieces()) {
 					g_renderer.SetClip(&piece);
 					g_renderManager.Draw(g_desktopSurfaces, g_renderer, &g_font);

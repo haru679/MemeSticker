@@ -50,15 +50,51 @@ namespace DesktopZ
 	inline bool IsDesktopVisibleAt(POINT pt) { return CoverAt(pt) == nullptr; }
 
 	// 自分の一番下のウィンドウ（self）より手前を、上からたどる（数え方は CoverAt と同じ）。
-	//   raised … self より手前にエクスプローラーのデスクトップがある（Win+D で持ち上がっている）
-	//   above  … 見えているウィンドウの範囲。raised ならデスクトップより手前の物だけ
-	//            （Win+D の後に開いたアプリ・タスクバー）、そうでなければ self より手前の全部
+	//   raised   … self より手前にエクスプローラーのデスクトップがある（Win+D で持ち上がっている）
+	//   above    … 見えているウィンドウの範囲（タスクバーは除く）。raised ならデスクトップより
+	//              手前の物だけ（Win+D の後に開いたアプリ）、そうでなければ self より手前の全部
+	//   taskbars … タスクバーの見えている所（タスクバーより手前のウィンドウに隠れた所は除く）。
+	//              スタート・検索などシェルの画面は引かない（タスクバーと一緒に前へ出る物で、
+	//              ステッカーを隠す相手ではない。それらは元々オーバーレイより上に出る）
+	//   aboveWnds / aboveShell … above と同じ並びのウィンドウと、シェルの画面か（記録用）
 	struct Scan
 	{
 		bool raised = false;
 		std::vector<RECT> above;
+		std::vector<RECT> taskbars;
+		std::vector<HWND> aboveWnds;
+		std::vector<bool> aboveShell;
 	};
 	Scan ScanAbove(HWND self);
+
+	// タスクバー（主・他のモニター）か
+	bool IsTaskbar(HWND h);
+	// 見えているタスクバーの矩形（Z順は見ない。タスクバーの重なり順は OS の操作で入れ替わるため）
+	std::vector<RECT> TaskbarRects();
+	// window より手前にタスクバーがあるか（上からたどり、先に着いた方で決める）
+	bool TaskbarAbove(HWND window);
+
+	// タスクバーと一緒に前へ出るシェルの画面（スタート・検索・通知・クイック設定）の exe か。
+	// 名前だけを見る（大文字小文字は区別しない）。テストできるよう、ここに置く
+	inline bool IsShellUiExe(const wchar_t* exeName)
+	{
+		if (!exeName) return false;
+		static const wchar_t* const kNames[] = {
+			L"StartMenuExperienceHost.exe", L"SearchHost.exe", L"SearchApp.exe",
+			L"ShellExperienceHost.exe", L"ShellHost.exe",
+		};
+		for (const wchar_t* n : kNames)
+			if (_wcsicmp(exeName, n) == 0) return true;
+		return false;
+	}
+
+	// 前面が、タスクバーかシェルの画面か（Win キー・タスクバーのクリックで、タスクバーが前へ出ている）
+	bool IsShellForeground();
+	// ウィンドウがシェルの画面か（exe の名前で見る）
+	bool IsShellUiWindow(HWND h);
+
+	// 調べた結果を出力ウィンドウに書く（食い違いを調べる時の記録）
+	void LogScan(const Scan& sc, const wchar_t* why);
 
 	// ウィンドウの説明（クラス名・題名・プロセス・拡張スタイル・矩形）。判定の食い違いを記録する時に使う
 	void Describe(HWND h, wchar_t* out, int outLen);

@@ -131,6 +131,7 @@
     <ClCompile Include="json_tests.cpp" />
     <ClCompile Include="json_writer_tests.cpp" />
     <ClCompile Include="PluginSettingsTest.cpp" />
+    <ClCompile Include="ShellUiTest.cpp" />
     <ClCompile Include="sprite_tests.cpp" />
     <ClCompile Include="SystemLayerTest.cpp" />
     <ClCompile Include="test.cpp" />

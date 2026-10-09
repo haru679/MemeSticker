@@ -1,4 +1,5 @@
 #include "DesktopZ.h"
+#include "RectMath.h"
 #include <dwmapi.h>
 #include <cstdio>
 #pragma comment(lib, "dwmapi.lib")
@@ -37,6 +38,24 @@ namespace
 		if (flags & LWA_COLORKEY) return true;
 		if ((flags & LWA_ALPHA) && alpha == 0) return true;
 		return false;
+	}
+
+	// ウィンドウの exe の名前（パスを除く）
+	bool ExeNameOf(HWND h, wchar_t* out, DWORD outLen)
+	{
+		out[0] = L'\0';
+		DWORD pid = 0;
+		GetWindowThreadProcessId(h, &pid);
+		const HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+		if (!proc) return false;
+		wchar_t path[MAX_PATH] = {};
+		DWORD len = MAX_PATH;
+		const bool ok = QueryFullProcessImageNameW(proc, 0, path, &len) != FALSE;
+		CloseHandle(proc);
+		if (!ok) return false;
+		const wchar_t* name = wcsrchr(path, L'\\');
+		wcsncpy_s(out, outLen, name ? name + 1 : path, _TRUNCATE);
+		return true;
 	}
 
 	// ウィンドウの形（SetWindowRgn）が点を含むか。形が無ければ矩形どおり
@@ -100,14 +119,87 @@ DesktopZ::Scan DesktopZ::ScanAbove(HWND self)
 		DWORD pid = 0;
 		GetWindowThreadProcessId(h, &pid);
 		if (pid == selfPid) continue;
+		if (IsTaskbar(h)) {
+			// タスクバーは、手前のウィンドウに隠れていない所だけ（全画面のアプリが手前なら何も残らない）。
+			// シェルの画面（スタート等）は引かない
+			RECT r{};
+			GetWindowRect(h, &r);
+			std::vector<RECT> holes;
+			for (size_t i = 0; i < sc.above.size(); ++i) if (!sc.aboveShell[i]) holes.push_back(sc.above[i]);
+			for (const RECT& p : RectMath::Subtract(r, holes)) sc.taskbars.push_back(p);
+			continue;
+		}
 		if (MayPassClicks(h, GetWindowLongPtrW(h, GWL_EXSTYLE))) continue;   // 透明な所は隠さない
 		if (IsCloaked(h)) continue;
 		RECT r{};
 		if (FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r)))) GetWindowRect(h, &r);
 		if (r.right <= r.left || r.bottom <= r.top) continue;
 		sc.above.push_back(r);
+		sc.aboveWnds.push_back(h);
+		sc.aboveShell.push_back(IsShellUiWindow(h));
 	}
 	return sc;
+}
+
+std::vector<RECT> DesktopZ::TaskbarRects()
+{
+	std::vector<RECT> out;
+	for (const wchar_t* cls : { L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd" }) {
+		for (HWND h = FindWindowExW(nullptr, nullptr, cls, nullptr); h; h = FindWindowExW(nullptr, h, cls, nullptr)) {
+			if (!IsWindowVisible(h)) continue;
+			RECT r{};
+			if (GetWindowRect(h, &r) && r.right > r.left && r.bottom > r.top) out.push_back(r);
+		}
+	}
+	return out;
+}
+
+bool DesktopZ::TaskbarAbove(HWND window)
+{
+	for (HWND h = GetTopWindow(nullptr); h; h = GetWindow(h, GW_HWNDNEXT)) {
+		if (h == window) return false;
+		if (IsTaskbar(h) && IsWindowVisible(h)) return true;
+	}
+	return false;
+}
+
+bool DesktopZ::IsTaskbar(HWND h)
+{
+	wchar_t cls[32] = {};
+	GetClassNameW(h, cls, 32);
+	return wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0;
+}
+
+bool DesktopZ::IsShellForeground()
+{
+	const HWND fg = GetForegroundWindow();
+	if (!fg) return false;
+	return IsTaskbar(fg) || IsShellUiWindow(fg);
+}
+
+bool DesktopZ::IsShellUiWindow(HWND h)
+{
+	wchar_t exe[MAX_PATH] = {};
+	return ExeNameOf(h, exe, MAX_PATH) && IsShellUiExe(exe);
+}
+
+void DesktopZ::LogScan(const Scan& sc, const wchar_t* why)
+{
+	wchar_t line[512];
+	swprintf_s(line, L"[DesktopZ] %s：持ち上がり=%d 手前=%zu タスクバーの見えている所=%zu\n",
+		why, sc.raised ? 1 : 0, sc.above.size(), sc.taskbars.size());
+	OutputDebugStringW(line);
+	for (size_t i = 0; i < sc.aboveWnds.size(); ++i) {
+		wchar_t who[320], exe[MAX_PATH];
+		Describe(sc.aboveWnds[i], who, 320);
+		if (!ExeNameOf(sc.aboveWnds[i], exe, MAX_PATH)) wcscpy_s(exe, L"?");
+		swprintf_s(line, L"[DesktopZ]   手前%s %s exe=%s\n", sc.aboveShell[i] ? L"（シェル・引かない）" : L"", who, exe);
+		OutputDebugStringW(line);
+	}
+	for (const RECT& r : sc.taskbars) {
+		swprintf_s(line, L"[DesktopZ]   タスクバー (%ld,%ld)-(%ld,%ld)\n", r.left, r.top, r.right, r.bottom);
+		OutputDebugStringW(line);
+	}
 }
 
 void DesktopZ::Describe(HWND h, wchar_t* out, int outLen)
