@@ -12,6 +12,11 @@
 //    ステッカー管理 … 使う時。ホットキーで最初に出る。レイアウトの表示・層・取り込み・書き出し・プリセット
 //    ステッカー作成 … 作る時。「作成」「配置」の2タブ。管理画面と並べて使える
 //
+//  レイアウトは使う時に読む。起動時は名前と決まりだけ読み、中身（貼った物）は初めて出す時・
+//  編集する時に読む。隠しても読んだ物は残し、出し直す時は保存した位置に戻す。
+//  起動時は、表示中の物と最近使った物を合わせて kKeepLoaded 個まで先に読んでおき、
+//  画像は1フレームに1枚ずつ温めておく（起動を待たせないため）。
+//
 //  レイアウトはすべて layouts/<名前>/ に置く。取り込んだ物は、使っているステッカーを
 //  layouts/<名前>/stickers/ に同梱して持つ（同梱の物は、そのレイアウトの中でしか使わない）。
 //  作者が書き出す時に、受け取った人がどこまで変えてよいかを決める（layout.json の edit）。
@@ -83,6 +88,11 @@ namespace {
 	// 倍率の範囲。極端な値で画面を埋めたり消えたりしないように。
 	const float kScaleMin = 0.01f;
 	const float kScaleMax = 10.0f;
+
+	// 起動時に中身を読んでおくレイアウトの数（表示中の物を含む。表示中が多ければ、それは全部読む）
+	const int kKeepLoaded = 8;
+	// 最近使ったレイアウトとして覚えておく数
+	const int kRecentMax = 32;
 
 	// プリセット。番号で持ち、増やしたり消したりできる。ホットキーは先頭の5つだけ
 	const int kPresetMax = 32;
@@ -315,7 +325,9 @@ struct Layout {
 	// 表示の設定（state.json）
 	bool shown = false;      // 出すか（編集中は、これに関係なく出る）
 	int  layerMode = kLayerDefault;
+	bool parsed = false;     // 中身を読んだか（起動時は名前と決まりだけ）
 	std::vector<Item> items; // 並び＝重なり順（後ろほど手前）
+	std::vector<Item> saved; // 保存してある状態（出し直す時・保存せずに閉じた時に戻す）
 };
 
 // プリセット：どのレイアウトを、どの層の扱いで出すか
@@ -333,6 +345,8 @@ struct StickerState {
 	std::vector<Sticker> stickers;
 	std::vector<Layout>  layouts;
 	std::vector<Preset>  presets;
+	std::vector<std::string> recent;   // 最近出したレイアウトの名前（新しい順。state.json に残す）
+	std::vector<int>     warmQueue;    // 先に読んでおく画像（ステッカーの添字。1フレームに1枚）
 
 	// 画面
 	int  managerHostId = 0, editorHostId = 0;
@@ -629,6 +643,9 @@ static void SaveState(StickerState* st) {
 		w.EndObject();
 	}
 	w.EndArray();
+	w.BeginArray("recent");
+	for (const std::string& n : st->recent) w.Str(nullptr, n);
+	w.EndArray();
 	w.EndObject();
 	WriteTextFile(st->dir + "\\state.json", w.Result());
 }
@@ -682,6 +699,12 @@ static bool WriteLayoutJson(const std::string& path, const std::string& name, bo
 	return WriteTextFile(path, w.Result());
 }
 
+// 今の中身を「保存してある状態」として控える（サーフェスの番号などの表示中の物は持たない）
+static void SnapshotSaved(Layout& L) {
+	L.saved = L.items;
+	for (Item& it : L.saved) { it.hostId = 0; it.localId = 0; it.elapsedMs = 0.0; }
+}
+
 static bool SaveLayout(StickerState* st, Layout& L) {
 	if (L.name.empty()) return false;
 	for (Item& it : L.items) SyncItem(st, it);
@@ -705,6 +728,8 @@ static bool SaveLayout(StickerState* st, Layout& L) {
 	}
 	L.dirty = false;
 	L.draft = false;
+	L.parsed = true;
+	SnapshotSaved(L);
 	return true;
 }
 
@@ -760,21 +785,43 @@ static int FindLayout(StickerState* st, const std::string& name) {
 	return -1;
 }
 
-// layouts/<名前>/ を読む（同梱のステッカーも）。forceImported は以前の imported/ から移した物
-static bool LoadLayoutDir(StickerState* st, const std::string& name, bool forceImported, Layout& out) {
-	const std::string dir = LayoutDir(st, name);
+// layouts/<名前>/layout.json の決まりだけを読む（中身は EnsureParsed で、使う時に読む）。
+// forceImported は以前の imported/ から移した物
+static bool ReadLayoutHeader(StickerState* st, const std::string& name, bool forceImported, Layout& out) {
 	std::string text;
 	Json j;
-	if (!ReadTextFile(dir + "\\layout.json", text) || !j.Parse(text)) return false;
+	if (!ReadTextFile(LayoutDir(st, name) + "\\layout.json", text) || !j.Parse(text)) return false;
 	out = Layout();
 	out.name = name;
 	out.imported = forceImported || j.GetBool("imported", false);
 	// 受け取った物で、作者の決まりが書いていなければ「位置だけ」（以前の取り込みの扱い）
 	out.edit = KeyIndex(j.GetString("edit", out.imported ? "position" : "free"), kEditRuleKey, 2, kEditPosition);
 	out.layerMode = LayerModeFromKey(j.GetString("layer", "default"));   // 以前は layout.json に持っていた
-	if (out.imported) LoadStickersIn(st, dir + "\\stickers", name);
-	ParseItems(st, j, out);
 	return true;
+}
+
+// 中身（貼った物と、同梱のステッカー）を読む。読んであれば何もしない。画像は出す時に読む
+static bool EnsureParsed(StickerState* st, Layout& L) {
+	if (L.parsed || L.draft) return true;
+	std::string text;
+	Json j;
+	const std::string path = L.legacy ? LayoutsRoot(st) + "\\" + L.name + ".json"
+	                                  : LayoutDir(st, L.name) + "\\layout.json";
+	if (!ReadTextFile(path, text) || !j.Parse(text)) return false;
+	L.items.clear();
+	if (L.legacy) ParseItemsV1(st, j, L);
+	else {
+		if (L.imported) LoadStickersIn(st, LayoutDir(st, L.name) + "\\stickers", L.name);
+		ParseItems(st, j, L);
+	}
+	SnapshotSaved(L);
+	L.parsed = true;
+	return true;
+}
+
+// 中身の画像を、先に読んでおく列に積む
+static void QueueWarm(StickerState* st, const Layout& L) {
+	for (const Item& it : L.items) st->warmQueue.push_back(it.sticker);
 }
 
 // 重ならない名前（name, name_2, name_3 ...）。レイアウトの名前とフォルダの両方を見る
@@ -795,9 +842,9 @@ static void MigrateImported(StickerState* st) {
 		const std::string name = UniqueLayoutName(st, d);
 		if (!MoveDir(root + "\\" + d, LayoutDir(st, name))) continue;
 		Layout L;
-		if (!LoadLayoutDir(st, name, true, L)) continue;
+		if (!ReadLayoutHeader(st, name, true, L)) continue;
 		st->layouts.push_back(L);
-		SaveLayout(st, st->layouts.back());
+		if (EnsureParsed(st, st->layouts.back())) SaveLayout(st, st->layouts.back());
 	}
 	RemoveDirectoryW(ToWide(root).c_str());   // 空になっていれば消える
 }
@@ -808,7 +855,7 @@ static void LoadAllLayouts(StickerState* st) {
 	for (const std::string& d : SubDirs(LayoutsRoot(st))) {
 		if (FindLayout(st, d) >= 0) continue;   // 移したばかりの物
 		Layout L;
-		if (LoadLayoutDir(st, d, false, L)) st->layouts.push_back(L);
+		if (ReadLayoutHeader(st, d, false, L)) st->layouts.push_back(L);
 	}
 	WIN32_FIND_DATAW fd{};
 	HANDLE h = FindFirstFileW(ToWide(LayoutsRoot(st) + "\\*.json").c_str(), &fd);
@@ -817,13 +864,9 @@ static void LoadAllLayouts(StickerState* st) {
 			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
 			const std::string f = ToUtf8(fd.cFileName);
 			if (FindLayout(st, BaseName(f)) >= 0) continue;
-			std::string text;
-			Json j;
-			if (!ReadTextFile(LayoutsRoot(st) + "\\" + f, text) || !j.Parse(text)) continue;
 			Layout L;
 			L.name = BaseName(f);
-			L.legacy = true;
-			ParseItemsV1(st, j, L);
+			L.legacy = true;          // 中身は使う時に読む
 			st->layouts.push_back(L);
 		} while (FindNextFileW(h, &fd));
 		FindClose(h);
@@ -845,6 +888,14 @@ static void RestoreState(StickerState* st) {
 		if (li < 0) continue;
 		st->layouts[li].shown = j.GetBool(b + "shown", false);
 		st->layouts[li].layerMode = LayerModeFromKey(j.GetString(b + "layer", "default"));
+	}
+	st->recent.clear();
+	const int r = j.ArrayCount("recent");
+	for (int i = 0; i < r && i < kRecentMax; ++i) {
+		char key[32];
+		sprintf_s(key, "recent.%d", i);
+		const std::string name = j.GetString(key, "");
+		if (!name.empty()) st->recent.push_back(name);
 	}
 	// 以前の形（出していた物の名前だけ）
 	const int m = j.ArrayCount("shown");
@@ -975,6 +1026,7 @@ static void DeleteSticker(StickerState* st) {
 	const int row = st->libList.selected;
 	if (row < 0 || row >= (int)own.size()) { st->message = "選んでください"; return; }
 	const int si = own[row];
+	for (Layout& L : st->layouts) EnsureParsed(st, L);   // まだ読んでいないレイアウトも使っているか見る
 	for (const Layout& L : st->layouts)
 		for (const Item& it : L.items)
 			if (it.sticker == si) {
@@ -1031,6 +1083,7 @@ static void SelectItem(StickerState* st, int item) {
 
 static bool BeginEdit(StickerState* st, int layoutIndex) {
 	if (layoutIndex < 0 || layoutIndex >= (int)st->layouts.size()) return false;
+	if (!EnsureParsed(st, st->layouts[layoutIndex])) { st->message = "レイアウトを読めませんでした"; return false; }
 	Layout* cur = Editing(st);
 	if (cur && st->editLayout != layoutIndex && cur->dirty) {
 		st->message = "編集中のレイアウトに保存していない変更があります。保存するか、閉じてから選んでください";
@@ -1066,6 +1119,7 @@ static bool BeginEdit(StickerState* st, int layoutIndex) {
 static void BeginDraft(StickerState* st) {
 	Layout L;
 	L.draft = true;
+	L.parsed = true;
 	L.shown = true;                  // 保存したら、そのまま飾られている状態にする
 	st->layouts.push_back(L);
 	BeginEdit(st, (int)st->layouts.size() - 1);
@@ -1081,19 +1135,6 @@ static void EndEdit(StickerState* st) {
 	SyncVisibility(st);              // 「その他を隠す」で隠していた物も戻る
 }
 
-// 保存してある中身を読み直す（表示の設定は今のまま）
-static bool ReloadLayout(StickerState* st, const Layout& R, Layout& out) {
-	if (!R.legacy) return LoadLayoutDir(st, R.name, R.imported, out);
-	std::string text;
-	Json j;
-	if (!ReadTextFile(LayoutsRoot(st) + "\\" + R.name + ".json", text) || !j.Parse(text)) return false;
-	out = Layout();
-	out.name = R.name;
-	out.legacy = true;
-	ParseItemsV1(st, j, out);
-	return true;
-}
-
 // 保存した状態に戻す（下書きなら捨てる）。編集は終える
 static void RevertEditing(StickerState* st) {
 	Layout* L = Editing(st);
@@ -1107,12 +1148,7 @@ static void RevertEditing(StickerState* st) {
 		st->layoutList.selected = -1;
 		return;
 	}
-	Layout fresh;
-	if (ReloadLayout(st, R, fresh)) {
-		fresh.shown = R.shown;
-		fresh.layerMode = R.layerMode;
-		R = fresh;
-	}
+	R.items = R.saved;               // 控えておいた保存の状態へ（読み直さない）
 	R.dirty = false;
 	SyncVisibility(st);
 }
@@ -1133,6 +1169,7 @@ static bool RenameLayout(StickerState* st, Layout& L, const std::string& name) {
 			for (PresetEntry& e : p.layouts)
 				if (e.name == L.name) { e.name = name; presetChanged = true; }
 		if (presetChanged) SavePresets(st);
+		for (std::string& r : st->recent) if (r == L.name) r = name;
 	}
 	L.name = name;
 	return true;
@@ -1354,6 +1391,27 @@ static void UpdateCanvas(StickerState* st, bool pressed, bool released) {
 
 // --- ステッカー管理 ----------------------------------------------------
 
+// 最近使った物の先頭へ
+static void TouchRecent(StickerState* st, const std::string& name) {
+	auto& r = st->recent;
+	for (size_t i = 0; i < r.size(); ++i) if (r[i] == name) { r.erase(r.begin() + i); break; }
+	r.insert(r.begin(), name);
+	if ((int)r.size() > kRecentMax) r.resize(kRecentMax);
+}
+
+// 出す・隠すの設定を変える。出す時は、初めてなら中身を読み、読んであれば保存した位置へ戻す
+//（隠している間も読んだ物は残すので、読み直さない）。サーフェスの出し入れは SyncVisibility で
+static void SetShown(StickerState* st, Layout& L, bool on) {
+	if (L.draft || L.shown == on) return;
+	L.shown = on;
+	if (!on) return;
+	if (!EnsureParsed(st, L)) { L.shown = false; st->message = "レイアウトを読めませんでした：" + L.name; return; }
+	bool onScreen = false;
+	for (const Item& it : L.items) if (it.hostId) { onScreen = true; break; }
+	if (!onScreen && !IsEditing(st, L)) L.items = L.saved;   // 動かした位置などを、保存した状態に戻す
+	TouchRecent(st, L.name);
+}
+
 static Layout* ManagerSelected(StickerState* st) {
 	const int i = st->layoutList.selected;
 	return (i >= 0 && i < (int)st->layouts.size()) ? &st->layouts[i] : nullptr;
@@ -1363,7 +1421,7 @@ static void ToggleShown(StickerState* st, int index) {
 	if (index < 0 || index >= (int)st->layouts.size()) return;
 	Layout& L = st->layouts[index];
 	if (L.draft) { st->message = "名前を決めて保存すると、飾れるようになります"; return; }
-	L.shown = !L.shown;
+	SetShown(st, L, !L.shown);
 	SyncVisibility(st);
 	SaveState(st);
 }
@@ -1393,6 +1451,8 @@ static void DeleteLayout(StickerState* st) {
 		else RemoveDirTree(LayoutDir(st, L.name));
 		for (Sticker& s : st->stickers) if (s.owner == L.name) s.removed = true;   // 同梱の物も一緒に消える
 	}
+	for (size_t r = 0; r < st->recent.size(); ++r)
+		if (st->recent[r] == L.name) { st->recent.erase(st->recent.begin() + r); break; }
 	st->layouts.erase(st->layouts.begin() + i);
 	if (st->editLayout > i) --st->editLayout;
 	st->layoutList.selected = -1;
@@ -1434,8 +1494,9 @@ static void ImportLayout(StickerState* st) {
 
 // 書き出す前の確認。書き出せるなら true
 static bool CanExport(StickerState* st) {
-	const Layout* L = ManagerSelected(st);
+	Layout* L = ManagerSelected(st);
 	if (!L) { st->message = "レイアウトを選んでください"; return false; }
+	if (!EnsureParsed(st, *L)) { st->message = "レイアウトを読めませんでした"; return false; }
 	if (L->draft || L->dirty) { st->message = "保存してから書き出してください"; return false; }
 	if (PositionOnly(*L)) { st->message = "「位置の調整だけ」で受け取ったレイアウトは書き出せません"; return false; }
 	if (L->items.empty()) { st->message = "何も貼っていないレイアウトです"; return false; }
@@ -1534,9 +1595,10 @@ static void RecallPreset(StickerState* st, int index) {
 	const Preset& p = st->presets[index];
 	for (Layout& L : st->layouts) {
 		if (L.draft) continue;
-		L.shown = false;
+		bool on = false;
 		for (const PresetEntry& e : p.layouts)
-			if (e.name == L.name) { L.shown = true; L.layerMode = e.layerMode; }
+			if (e.name == L.name) { on = true; L.layerMode = e.layerMode; }
+		SetShown(st, L, on);
 		ReapplyLayout(st, L);
 	}
 	SyncVisibility(st);
@@ -1561,8 +1623,9 @@ static void TogglePreset(StickerState* st, int index) {
 		const int li = FindLayout(st, e.name);
 		if (li < 0) continue;
 		Layout& L = st->layouts[li];
-		L.shown = !allShown;
-		if (!allShown) { L.layerMode = e.layerMode; ReapplyLayout(st, L); }
+		if (!allShown) L.layerMode = e.layerMode;
+		SetShown(st, L, !allShown);
+		ReapplyLayout(st, L);
 	}
 	SyncVisibility(st);
 	SaveState(st);
@@ -1593,6 +1656,8 @@ static void Sticker_OnInit(void* self, const HostApi* host) {
 	st->stickers.clear();
 	st->layouts.clear();
 	st->presets.clear();
+	st->recent.clear();
+	st->warmQueue.clear();
 	st->nextLocalId = kFirstItemId;
 	st->managerVisible = false;      // ホットキーで出す（出しっぱなしは邪魔）
 	st->editorVisible = false;
@@ -1707,6 +1772,21 @@ static void Sticker_OnInit(void* self, const HostApi* host) {
 	LoadAllLayouts(st);
 	RestoreState(st);
 	LoadPresets(st);
+
+	// 表示中の物は中身を読む。残りは最近使った順に、合わせて kKeepLoaded 個まで先に読んでおく
+	// （画像は OnUpdate で1枚ずつ温める）。それ以外は使う時に読む
+	int loaded = 0;
+	for (Layout& L : st->layouts) {
+		if (!L.shown) continue;
+		if (EnsureParsed(st, L)) ++loaded;
+		else L.shown = false;
+	}
+	for (const std::string& name : st->recent) {
+		if (loaded >= kKeepLoaded) break;
+		const int li = FindLayout(st, name);
+		if (li < 0 || st->layouts[li].parsed) continue;
+		if (EnsureParsed(st, st->layouts[li])) { QueueWarm(st, st->layouts[li]); ++loaded; }
+	}
 	SyncVisibility(st);
 	SaveState(st);       // 以前の形の state.json を新しい形にしておく
 }
@@ -2061,6 +2141,18 @@ static void Sticker_OnUpdate(void* self, double deltaMs) {
 	const UiTextField::Result rs = st->itemScaleField.TakeResult();
 	if (rs == UiTextField::kCommitted) ApplyItemScale(st);
 	else if (rs == UiTextField::kCanceled) st->shownValid = false;
+
+	// 先に読んでおく画像を1枚だけ読む（読み済みは飛ばす）。残っていれば次のフレームも起こしてもらう
+	while (!st->warmQueue.empty()) {
+		const int si = st->warmQueue.back();
+		st->warmQueue.pop_back();
+		if (si < 0 || si >= (int)st->stickers.size()) continue;
+		Sticker& s = st->stickers[si];
+		if (s.removed || s.tex != 0) continue;
+		EnsureTexture(st, s);
+		break;
+	}
+	if (!st->warmQueue.empty() && (wakeMs < 0 || wakeMs > 1)) wakeMs = 1;
 
 	// 長押しを待っている間は、入力が無くても起こしてもらう
 	const int holdMs = st->itemReorder.WakeAfterMs();
