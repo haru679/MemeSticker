@@ -1213,6 +1213,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		g_needsRedraw = true;
 	});
 	g_settingsPanel.SetOnSaved([]() { g_notify.Show("設定を保存しました"); });
+	g_settingsPanel.SetOnQuit([]() { DestroyWindow(g_hWnd); });
 	g_hotkeyPanel.SetOnSaved([]() { g_notify.Show("キー設定を保存しました"); });
 	g_launcher.SetOpenSettings([]() { g_settingsPanel.SetVisible(true); g_needsRedraw = true; });
 	g_launcher.SetOpenHotkeys([]() { g_hotkeyPanel.SetVisible(true); g_needsRedraw = true; });

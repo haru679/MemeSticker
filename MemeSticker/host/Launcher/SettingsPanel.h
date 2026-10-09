@@ -47,6 +47,9 @@ public:
     // Save した時に呼ぶ処理（main が通知を出す）
     void SetOnSaved(std::function<void()> fn) { m_onSaved = std::move(fn); }
 
+    // 「アプリを終了」を押した時の処理（main がウィンドウを閉じる）
+    void SetOnQuit(std::function<void()> fn) { m_onQuit = std::move(fn); }
+
     // モニターのリフレッシュレート。描画の上限の表示（実際に何fpsになるか）に使う。
     void SetRefreshHz(int hz) { m_refreshHz = hz; m_dirty = true; }
 
@@ -90,6 +93,8 @@ private:
     bool m_visible = false;      // 既定では出さない（ランチャーかホットキーで開く）
     bool m_dirty = true;
     std::function<void()> m_onSaved;
+    std::function<void()> m_onQuit;
+    bool m_quitArmed = false;    // 終了を1回押した（もう一度押すと終了。他を押したらやめる）
     bool m_unsaved = false;      // 未保存の変更があるか（Save の表示と、閉じた時の破棄に使う）
     int  m_refreshHz = 0;
     HostLayout* m_layout = nullptr;
@@ -121,6 +126,7 @@ private:
         std::string note;            // 反映のタイミングなど。下の欄に出す
         bool        isHeader = false;
         bool        choice = false;  // 選択肢から選ぶ項目（押すたびに次へ）。基盤のスリープ等
+        bool        action = false;  // 押すと実行するだけの項目（値も既定に戻すも無い）。終了
     };
     std::vector<Row> m_rows;
 };

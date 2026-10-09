@@ -110,6 +110,7 @@ void SettingsPanel::StopLayoutEdit()
 void SettingsPanel::SetVisible(bool v)
 {
     if (!v) StopLayoutEdit();   // 閉じたら位置の変更も終える
+    m_quitArmed = false;
     // 保存せずに閉じたら、保存してある状態に戻す（✕・ホットキー・ランチャーのどれでも同じ）
     if (!v && m_visible && m_unsaved) DiscardAll();
     m_visible = v;
@@ -127,6 +128,15 @@ void SettingsPanel::RefreshRows()
 
     // 基盤の項目（先頭に見出し無しで並べる）。
     // 全体の常時描画（検証用）は Ctrl+Alt+G のその場限りの切り替えで、ここには置かない。
+    {
+        Row r;
+        r.owner = MEMESTICKER_HOST_PLUGINID;
+        r.key = "quit";
+        r.label = "アプリを終了";
+        r.note = "メメステを終了します（2回押し）。保存していない設定は捨てます";
+        r.action = true;
+        m_rows.push_back(r);
+    }
     {
         Row r;
         r.owner = MEMESTICKER_HOST_PLUGINID;
@@ -302,6 +312,14 @@ bool SettingsPanel::Update()
     const bool released = m_input->IsReleased(VK_LBUTTON);
     bool changed = false;
 
+    // 終了を構えている間に、終了以外を押したらやめる
+    if (m_quitArmed && pressed) {
+        bool onQuit = false;
+        for (size_t i = 0; i < m_rows.size(); ++i)
+            if (m_rows[i].action && UiHit(m_btnToggle[i].rect, mx, my)) onQuit = true;
+        if (!onQuit) { m_quitArmed = false; changed = true; }
+    }
+
     if (*m_wheel != 0 && UiHit(m_list.rect, mx, my)) {
         const int before = m_list.scroll;
         m_list.ScrollBy(-*m_wheel);
@@ -333,6 +351,17 @@ bool SettingsPanel::Update()
 
         const bool ht = m_btnToggle[i].hovered;
         const bool hr = m_btnReset[i].hovered;
+
+        // 押すと実行するだけの項目（終了）。1回目は構えるだけ
+        if (m_rows[i].action) {
+            if (m_btnToggle[i].Update(mx, my, down, pressed, released)) {
+                if (m_quitArmed && m_onQuit) { m_quitArmed = false; m_onQuit(); }
+                else m_quitArmed = true;
+                return true;
+            }
+            if (m_btnToggle[i].hovered != ht) changed = true;
+            continue;
+        }
 
         // 選択肢の項目（基盤）：押すたびに次の選択肢へ
         if (m_rows[i].choice) {
@@ -403,6 +432,16 @@ void SettingsPanel::Draw(const DrawContext* dc)
                 m_style.itemHover.b, m_style.itemHover.a);
 
         const RowRects r = RowLayout(i);
+
+        if (m_rows[i].action) {
+            UiDrawTextClipped(dc, r.name, m_rows[i].label.c_str(), 4);
+            if (m_quitArmed) {
+                dc->FillRect(dc->impl, m_btnToggle[i].rect, 0.75f, 0.30f, 0.25f, 0.95f);
+                UiDrawTextCentered(dc, m_btnToggle[i].rect, "もう一度押す");
+            }
+            else UiDrawButton(dc, m_btnToggle[i], "終了", m_style);
+            continue;
+        }
 
         if (m_rows[i].choice) {
             std::string label = m_rows[i].label;
