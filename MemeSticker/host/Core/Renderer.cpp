@@ -36,8 +36,10 @@ SamplerState   smp : register(s0);
 
 cbuffer CB : register(b0)
 {
-    float frameIndex;   // 何コマ目か
-    float3 pad;
+    float  frameIndex;  // 何コマ目か
+    float  additive;    // 1=光を足す（出力のアルファを0にして、下に足させる）
+    float2 pad;
+    float4 tint;        // 色と濃さの掛け算（1,1,1,1 で元のまま）
 };
 
 struct VSIn  { float2 pos : POSITION; float2 uv : TEXCOORD; };
@@ -54,7 +56,12 @@ PSIn VSMain(VSIn i)
 float4 PSMain(PSIn i) : SV_TARGET
 {
     // 配列テクスチャの frameIndex 層をサンプリング（格納時にプリマルチ済み）
-    return tex.Sample(smp, float3(i.uv, frameIndex));
+    float4 c = tex.Sample(smp, float3(i.uv, frameIndex));
+    // 色を掛け、濃さを掛ける（事前乗算なので色にも濃さを掛ける）
+    float4 o = float4(c.rgb * tint.rgb * tint.a, c.a * tint.a);
+    // 光を足す時はアルファを0にする。合成（ONE / INV_SRC_ALPHA）で下が残り、色だけが足される
+    o.a *= (1.0f - additive);
+    return o;
 }
 )";
 
@@ -282,7 +289,8 @@ int Renderer::TextureFrameCount(int texIndex) const
 }
 
 //------------------------------------------------------------
-void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex)
+void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex,
+	const float* tint, bool additive)
 {
 	if (!m_cur) return;   // BeginFrame の外では描かない
 	const float w = (float)m_cur->Width(), h = (float)m_cur->Height();
@@ -313,7 +321,10 @@ void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex)
 	m_context->Unmap(m_texVertexBuffer.Get(), 0);
 
 	// frameIndexを定数バッファへ
-	TexConst cb{ (float)frameIndex, {0,0,0} };
+	TexConst cb{};
+	cb.frameIndex = (float)frameIndex;
+	cb.additive = additive ? 1.0f : 0.0f;
+	for (int k = 0; k < 4; ++k) cb.tint[k] = tint ? tint[k] : 1.0f;
 	if (SUCCEEDED(m_context->Map(m_texConstBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
 		memcpy(mapped.pData, &cb, sizeof(cb));
 		m_context->Unmap(m_texConstBuffer.Get(), 0);

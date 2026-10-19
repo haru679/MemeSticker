@@ -55,6 +55,7 @@ namespace {
 	const wchar_t* kDesktopClassName = L"MemeStickerDesktop";   // デスクトップ層のウィンドウ
 	// オーバーレイのタイマー：Win+D でデスクトップ層のウィンドウが隠された時に、少し後に出し直す
 	const UINT_PTR kTimerRestoreDesktop = 1;
+	const UINT_PTR kTimerHookWatch = 2;       // フックの見張り（2秒ごと）
 
 	Renderer       g_renderer;
 	RenderOutput*  g_overlayOut = nullptr;   // オーバーレイへの出力（Renderer が持つ。描く時の描き先）
@@ -121,6 +122,7 @@ namespace {
 	// フックが入力（マウス・キー）を見た。入力で起こされた周回を、全体の Loop から除くため
 	bool           g_inputSeen = false;
 	int            g_inputEvents = 0;      // フックが受けた入力の数（状態表示用。1秒ごとに数え直す）
+	DWORD          g_lastHookTick = 0;     // フックが最後に入力を受けた時刻（GetTickCount。見張りに使う）
 	long long      g_lastInputMs = 0;       // 最後にフックで入力を見た時刻（NowMs）
 	bool           g_locked = false;        // ロック中
 	bool           g_displayOff = false;    // 画面が消えている
@@ -263,6 +265,7 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		g_lastInputMs = NowMs();   // 放置の判定に使う（眠っていれば、次のループで起きる）
 		g_inputSeen = true;
 		++g_inputEvents;
+		g_lastHookTick = GetTickCount();   // 見張り用（OSが受けた入力の時刻と比べる）
 		MSLLHOOKSTRUCT* ms = (MSLLHOOKSTRUCT*)lParam;   // カーソル座標(スクリーン)
 		int x = ms->pt.x;
 		int y = ms->pt.y;
@@ -408,6 +411,7 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
 		g_lastInputMs = NowMs();   // 放置の判定に使う
 		g_inputSeen = true;
 		++g_inputEvents;
+		g_lastHookTick = GetTickCount();   // 見張り用（OSが受けた入力の時刻と比べる）
 		KBDLLHOOKSTRUCT* kb = (KBDLLHOOKSTRUCT*)lParam;
 		int  vk = (int)kb->vkCode;
 		bool down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
@@ -516,6 +520,46 @@ void SetHook(bool enable, HINSTANCE hInst)
 	// 鑑賞モードではフックが動かないので、素通しのまま保たれる。
 	SetClickThrough(g_hWnd, true);
 	SetClickThrough(g_hDesktopWnd, true);   // デスクトップ層も同じ（作る前なら何もしない）
+}
+
+//------------------------------------------------------------
+// フックの見張り（2秒ごと。WM_TIMER から呼ぶ）
+//   低レベルのフックは、処理が遅れた時（デバッガで止めた等）に Windows に黙って外されたり、
+//   後から付いた別のアプリのフックに入力を止められたりする（後から付けた物が先に呼ばれる）。
+//   ・入力はあるのに（GetLastInputInfo）、フックがしばらく何も受けていない → 付け直す
+//   ・前面のアプリが変わった → 付け直す（基盤のフックを、また一番先に呼ばれる順へ戻す）
+//   付け直しても取れないアプリ（別の経路で入力を受ける・不正対策で止める）は追わない。
+//   相手のアプリには手を出さず、自分の側でできることだけをする。
+//------------------------------------------------------------
+static void HookWatch()
+{
+	if (g_modalOpen) return;   // ダイアログ中はフックが判定を飛ばすので、見張らない
+
+	static HWND s_lastForeground = nullptr;
+	const HWND fg = GetForegroundWindow();
+	const bool foregroundChanged = (fg != s_lastForeground) && fg != g_hWnd && fg != g_hDesktopWnd;
+	s_lastForeground = fg;
+
+	bool starved = false;
+	LASTINPUTINFO li{};
+	li.cbSize = sizeof(li);
+	if (GetLastInputInfo(&li)) {
+		const DWORD now = GetTickCount();
+		const bool recentInput = (now - li.dwTime) < 4000;
+		const int  missedMs = (int)(li.dwTime - g_lastHookTick);
+		// 鑑賞モードはマウスのフックを外しているので、マウスだけの入力でも取りこぼしに見える。
+		// その間は前面の変化だけで付け直す。
+		starved = g_hookActive && recentInput && missedMs > 1500;
+	}
+	if (!foregroundChanged && !starved) return;
+
+	const HINSTANCE inst = GetModuleHandleW(nullptr);
+	SetKeyHook(true, inst);
+	if (g_hookActive) SetHook(true, inst);
+	g_lastHookTick = GetTickCount();
+	OutputDebugStringW(starved
+		? L"[MemeSticker] フックが入力を受けていないので付け直した\n"
+		: L"[MemeSticker] 前面のアプリが変わったのでフックを付け直した\n");
 }
 
 //------------------------------------------------------------
@@ -806,6 +850,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		break;
 	}
 	case WM_TIMER:
+		if (wParam == kTimerHookWatch) {
+			HookWatch();
+			return 0;
+		}
 		if (wParam == kTimerRestoreDesktop) {
 			// 他にウィンドウが無い時の Win+D で隠されたデスクトップ層を出し直す（表示トグルで隠した時は除く）
 			KillTimer(hWnd, kTimerRestoreDesktop);
@@ -1281,6 +1329,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_tray.Create(hInstance, L"APPICON", L"MemeSticker（メメステ）", OnTrayCommand);
 
 	// カーソルの表示／非表示はホストのウィンドウの仕事。DLLは申請するだけ。
+	// キーボードの受け取り。全画面で遊ぶプラグインが、キーを他のアプリへ流さないために使う
+	g_pluginManager.SetKeyboardFocusSink(
+		[]() { return SetForegroundWindow(g_hWnd) != FALSE; },
+		[]() { return GetForegroundWindow() == g_hWnd; });
 	g_pluginManager.SetCursorVisibilitySink([](bool visible) {
 		g_cursorVisible = visible;
 		SetCursor(visible ? LoadCursor(nullptr, IDC_ARROW) : nullptr);
@@ -1333,6 +1385,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	// マウスフックを起動（対話モードで開始）
 	SetKeyHook(true, hInstance);   // ホットキー判定。鑑賞モードでも切らない
+	SetTimer(g_hWnd, kTimerHookWatch, 2000, nullptr);   // フックの見張り（外された・負けたら付け直す）
 	SetHook(true, hInstance);      // マウス（対話モードで開始）
 
 	ShowWindow(hWnd, SW_SHOW);

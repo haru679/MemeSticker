@@ -270,6 +270,25 @@ int PluginManager::ApiClaimMouseButton(void* host, int vk, int claim)
     return 1;
 }
 
+// キーボードの受け取り。自分のサーフェスでだけ頼める。
+// キーの宛先（フォーカス）を持ち主に移してから、オーバーレイを前面にする。
+int PluginManager::ApiTakeKeyboardFocus(void* host, int surfaceId)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !OwnsSurface(ld, surfaceId)) return 0;
+    PluginManager* m = ld->manager;
+    if (ld->surfaces) ld->surfaces->SetFocus(ld->pluginId);
+    if (!m->m_takeKeyboard) return 0;
+    return m->m_takeKeyboard() ? 1 : 0;
+}
+
+int PluginManager::ApiIsKeyboardFocused(void* host)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !ld->manager->m_isKeyboardFocused) return 0;
+    return ld->manager->m_isKeyboardFocused() ? 1 : 0;
+}
+
 int PluginManager::ButtonClaimOwner(int vk) const
 {
     const int slot = ButtonSlot(vk);
@@ -714,6 +733,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.SetSurfaceLayer = &PluginManager::ApiSetSurfaceLayer;
     ld->api.GetSurfaceLayer = &PluginManager::ApiGetSurfaceLayer;
     ld->api.ClaimMouseButton = &PluginManager::ApiClaimMouseButton;
+    ld->api.TakeKeyboardFocus = &PluginManager::ApiTakeKeyboardFocus;
+    ld->api.IsKeyboardFocused = &PluginManager::ApiIsKeyboardFocused;
 
     // ホットキーを申告しているプラグインだけ hotkey.json を読む。
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない

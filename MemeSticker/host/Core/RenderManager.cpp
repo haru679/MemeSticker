@@ -38,6 +38,16 @@ static void HostDrawImage(void* impl, Placement local, int texIndex, int frame)
 	br->renderer->DrawTexturedQuad(abs, texIndex, frame);
 }
 
+// DrawContext.DrawImageEx の実体。色と濃さを掛け、重ね方を選べる。
+static void HostDrawImageEx(void* impl, Placement local, int texIndex, int frame,
+	float r, float g, float b, float a, int blend)
+{
+	DrawBridge* br = (DrawBridge*)impl;
+	RECT abs = resolveToAbsolute(local, br->absRect);
+	const float tint[4] = { r, g, b, a };
+	br->renderer->DrawTexturedQuad(abs, texIndex, frame, tint, blend == MS_BLEND_ADD);
+}
+
 // DrawContext.TextHeight の実体。UIが文字を縦中央に置く時に使う。
 static int HostTextHeight(void* impl)
 {
@@ -58,11 +68,11 @@ static int HostTextWidth(void* impl, const char* utf8)
 }
 
 //------------------------------------------------------------
-// DrawContext.DrawText の実体。UTF-8文字列を1文字ずつグリフ化して並べて描く。
+// 文字を描く本体。UTF-8文字列を1文字ずつグリフ化して並べて描く。
 // x,y はサーフェス内ローカル座標。グリフは FontManager がテクスチャ化・キャッシュ。
-static void HostDrawText(void* impl, const char* utf8, int x, int y)
+// tint はグリフ（白）に掛ける色と濃さ。nullptr なら白。
+static void DrawTextTinted(DrawBridge* br, const char* utf8, int x, int y, const float* tint)
 {
-	DrawBridge* br = (DrawBridge*)impl;
 	if (!br->font || !utf8) return;
 
 	// UTF-8 → UTF-16（DirectWriteはwchar_t）
@@ -79,10 +89,24 @@ static void HostDrawText(void* impl, const char* utf8, int x, int y)
 		if (!g) continue;
 		if (g->texIndex > 0 && g->width > 0 && g->height > 0) {
 			RECT dst = { penX, penY, penX + g->width, penY + g->height };
-			br->renderer->DrawTexturedQuad(dst, g->texIndex, 0);
+			br->renderer->DrawTexturedQuad(dst, g->texIndex, 0, tint);
 		}
 		penX += g->advance;   // 次の文字位置へ
 	}
+}
+
+// DrawContext.DrawText の実体（白）
+static void HostDrawText(void* impl, const char* utf8, int x, int y)
+{
+	DrawTextTinted((DrawBridge*)impl, utf8, x, y, nullptr);
+}
+
+// DrawContext.DrawTextColor の実体
+static void HostDrawTextColor(void* impl, const char* utf8, int x, int y,
+	float r, float g, float b, float a)
+{
+	const float tint[4] = { r, g, b, a };
+	DrawTextTinted((DrawBridge*)impl, utf8, x, y, tint);
 }
 
 //------------------------------------------------------------
@@ -122,6 +146,8 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.DrawText = HostDrawText;
 			dc.TextHeight = HostTextHeight;
 			dc.TextWidth = HostTextWidth;
+			dc.DrawImageEx = HostDrawImageEx;
+			dc.DrawTextColor = HostDrawTextColor;
 			s.onDrawHost(&dc);
 		}
 		else if (s.plugin && s.plugin->OnDraw) {
@@ -136,6 +162,8 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.DrawText = HostDrawText;
 			dc.TextHeight = HostTextHeight;
 			dc.TextWidth = HostTextWidth;
+			dc.DrawImageEx = HostDrawImageEx;
+			dc.DrawTextColor = HostDrawTextColor;
 			s.plugin->OnDraw(s.plugin->self, s.pluginSurfaceId, &dc);
 		}
 		else {

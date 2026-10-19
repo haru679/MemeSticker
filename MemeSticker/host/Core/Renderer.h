@@ -57,7 +57,11 @@ public:
 	// 実体はRendererが持ち、外へは番号だけ渡す。どの出力でも使える。
 	int  CreateTextureArray(const uint8_t* rgba, int width, int height, int frameCount);
 	// texIndexの配列テクスチャの frameIndex 番目のコマを dst に描く。
-	void DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex);
+	//   tint     … 色と濃さの掛け算 {r,g,b,a}。nullptr なら {1,1,1,1}（元のまま）
+	//   additive … true なら光を足す（下の物を隠さず明るくする）。
+	//              事前乗算アルファで「アルファ0・色だけ」を出すと、DWM の合成で下に足される。
+	void DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex,
+		const float* tint = nullptr, bool additive = false);
 	// texIndexの総コマ数（範囲チェックや再生に使う）。無効なら0。
 	int  TextureFrameCount(int texIndex) const;
 
@@ -104,7 +108,12 @@ private:
 	ComPtr<ID3D11SamplerState> m_sampler;
 
 	struct TexVertex { float x, y; float u, v; };
-	struct TexConst { float frameIndex; float pad[3]; };   // 16バイト境界
+	struct TexConst {          // 16バイト境界
+		float frameIndex;
+		float additive;        // 1=光を足す / 0=ふつう
+		float pad[2];
+		float tint[4];         // 色と濃さの掛け算
+	};
 
 	// テクスチャ配列の実体（インデックスで貸す）。frameCountも一緒に持つ。
 	struct TexEntry {

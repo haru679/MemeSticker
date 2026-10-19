@@ -210,6 +210,14 @@ public:
         m_setCursorVisible = std::move(fn);
     }
 
+    // キーボードの受け取りを実際に行う手段を差す（ホストのウィンドウ側の仕事）。
+    //   take      … オーバーレイを前面にする。できたら true
+    //   isFocused … オーバーレイが今前面か
+    void SetKeyboardFocusSink(std::function<bool()> take, std::function<bool()> isFocused) {
+        m_takeKeyboard = std::move(take);
+        m_isKeyboardFocused = std::move(isFocused);
+    }
+
     // 文字入力の受付（ホストのウィンドウ側）を差す。LoadAll より先に呼ぶこと。
     // 差していなければ文字入力の窓口は何もしない（無くても動く）。
     void SetTextInput(TextInput* textInput) { m_textInput = textInput; }
@@ -339,6 +347,8 @@ private:
     static int   ApiSetSurfaceLayer(void* host, int surfaceId, int layer);
     static int   ApiGetSurfaceLayer(void* host, int surfaceId);
     static int   ApiClaimMouseButton(void* host, int vk, int claim);
+    static int   ApiTakeKeyboardFocus(void* host, int surfaceId);
+    static int   ApiIsKeyboardFocused(void* host);
 
     // plugins\ 以下を再帰的に潜り、見つかった *.dll をすべてロードする
     void LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio);
@@ -393,6 +403,8 @@ private:
 
     std::function<void()> m_onChanged;
     std::function<void(bool)> m_setCursorVisible;
+    std::function<bool()> m_takeKeyboard;        // キーボードの受け取り（ホスト側の手段）
+    std::function<bool()> m_isKeyboardFocused;
     std::function<bool(const std::string&, std::string&)> m_openFileDialog;
 
     // カーソルを消したプラグイン（0=誰も消していない）。

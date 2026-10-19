@@ -15,7 +15,7 @@
 // 関数テーブルは「何番目か」で位置が決まるので、並びが変わった古いDLLは
 // 別の関数を呼んで落ちる。合わない版のDLLはホストが読み込まない。
 // 窓口を精査している間は変更が多いため、prealpha のうちは互換を取らない。
-#define MEMESTICKER_ABI_VERSION "v0.8-prealpha"   // v0.8: マウスボタンの専有（ClaimMouseButton）を追加
+#define MEMESTICKER_ABI_VERSION "v0.9-prealpha"   // v0.9: 色と濃さの掛け算・光を足す重ね方・色付き文字・キーボードの受け取り
 
 // DLLが自分のPlugin.hのverを答える関数。実体は各DLLの.cppがdllexportで定義する。
 // HostApiの並びとは無関係に名前で引くので、varそのものはずれない。
@@ -30,6 +30,12 @@ extern "C" {
 
     // 前方宣言：IPlugin.OnInit が HostApi* を使うため先に名前だけ出す。
     struct HostApi;
+
+    // 重ね方（DrawImageEx の blend）
+    enum MsBlend {
+        MS_BLEND_NORMAL = 0,   // ふつうに重ねる（下の物を、濃さの分だけ隠す）
+        MS_BLEND_ADD    = 1,   // 光を足す（下の物を隠さず、明るくする）。モヤ・にじみ・光の筋に使う
+    };
 
     // 描画リモコン：OnDraw の中でこれ越しに描く。
     //   FillRect はローカル座標(左上0,0〜)の矩形。
@@ -48,6 +54,15 @@ extern "C" {
         int  (*TextHeight)(void* impl);
         // 文字列の幅（px）。枠に収めるか見切るかの判断に使う。
         int  (*TextWidth)(void* impl, const char* utf8);
+
+        // 画像に色と濃さを掛けて描く。r,g,b は色の掛け算（1,1,1 で元の色）、a は濃さ（0〜1）。
+        // blend は MsBlend。白い画像に色を掛ければ、1枚の画像でどの色の光も出せる（モヤ・にじみ）。
+        // MS_BLEND_ADD は下の物を隠さずに明るくする。デスクトップや他のアプリの上でも光って見える。
+        void (*DrawImageEx)(void* impl, Placement local, int texIndex, int frame,
+                            float r, float g, float b, float a, int blend);
+        // 色付きの文字。DrawText の色と濃さを指定できる版。
+        void (*DrawTextColor)(void* impl, const char* utf8, int x, int y,
+                              float r, float g, float b, float a);
     };
 
     //------------------------------------------------------------
@@ -298,6 +313,17 @@ extern "C" {
         // 同じボタンは後から頼んだDLLが専有する。止まった・隠れた（退避）DLLの専有は効かない。
         // 戻り値：1=受け付けた / 0=専有できないボタン
         int  (*ClaimMouseButton)(void* host, int vk, int claim);
+
+        //--- キーボードの受け取り ----------------------------------------------
+        // オーバーレイを前面にして、キーボードの入力が他のアプリへ行かないようにする。
+        // 基盤はふだんキーを横取りせず、前面のアプリにも流している。全画面で遊ぶ時など、
+        // キーを打つ間だけこれを呼ぶ。キーの宛先（フォーカス）もこのサーフェスの持ち主に移す。
+        // クリック等でユーザーが操作した直後に呼ぶこと（Windows は、操作の直後でないと前面にさせない）。
+        // 戻り値：1=前面にした / 0=できなかった（他人の・無効なサーフェス、Windows に断られた）
+        int  (*TakeKeyboardFocus)(void* host, int surfaceId);
+        // オーバーレイが今前面か（キーボードを受け取っているか）。Alt+Tab などで離れたら 0。
+        // 全画面で遊ぶDLLは、これが 0 になったらポーズする（毎フレーム聞いてよい。軽い）。
+        int  (*IsKeyboardFocused)(void* host);
     };
 
     //------------------------------------------------------------
