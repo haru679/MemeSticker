@@ -14,6 +14,7 @@
 #include "GameState.h"
 #include "Json.h"
 #include "JsonWriter.h"
+#include <cstdint>
 #include <string>
 #include <climits>
 
@@ -58,22 +59,103 @@ inline int ReadInt(const Json& j, const std::string& key, int def) {
 	return (int)n;
 }
 
-//--- セーブ ------------------------------------------------------
+//--- 時間（ms）を「秒」と「端数のms」の2つの整数で読み書きする ------------
 
-inline std::string EncodeSave(const GameState& s) {
-	const int64_t ms = (s.playMs < 0) ? 0 : s.playMs;
+inline void WriteTime(JsonWriter& w, const char* key, int64_t ms) {
+	if (ms < 0) ms = 0;
 	int64_t sec = ms / 1000;
 	int     rem = (int)(ms % 1000);
 	if (sec > INT_MAX) { sec = INT_MAX; rem = 999; }   // 68年を超えたら止める
+	w.BeginObject(key);
+	w.Int("sec", (int)sec);
+	w.Int("ms", rem);
+	w.EndObject();
+}
 
+inline int64_t ReadTime(const Json& j, const std::string& key, int64_t def) {
+	if (!j.Has(key + ".sec")) return def;
+	const int sec = ReadNonNegInt(j, key + ".sec", 0);
+	int rem = ReadNonNegInt(j, key + ".ms", 0);
+	if (rem > 999) rem = 0;
+	return (int64_t)sec * 1000 + rem;
+}
+
+// 32bitの符号なし整数（乱数の種）。JSON の整数は32bit符号付きまでなので、文字列で持つ
+inline uint32_t ReadU32Text(const Json& j, const std::string& key, uint32_t def) {
+	if (!j.Has(key)) return def;
+	const std::string v = j.GetString(key);
+	if (v.empty() || v.size() > 10) return def;
+	unsigned long long n = 0;
+	for (char c : v) { if (c < '0' || c > '9') return def; n = n * 10 + (unsigned)(c - '0'); }
+	return (n > 0xFFFFFFFFULL) ? def : (uint32_t)n;
+}
+
+//--- 亀裂 --------------------------------------------------------
+
+inline void WriteCrackList(JsonWriter& w, const char* key, const std::vector<Crack>& list) {
+	w.BeginArray(key);
+	for (const Crack& c : list) {
+		if (!c.active) continue;   // 空の枠は書かない（枠の数は CrackRules が決める）
+		w.BeginObject();
+		w.Str("id", std::to_string(c.id));
+		w.Int("point", c.spawnIndex < 0 ? 0 : c.spawnIndex);
+		w.Int("depth", c.depth);
+		WriteTime(w, "born", c.bornMs);
+		w.EndObject();
+	}
+	w.EndArray();
+}
+
+inline std::vector<Crack> ReadCrackList(const Json& j, const std::string& key) {
+	std::vector<Crack> out;
+	const int n = j.ArrayCount(key);
+	for (int i = 0; i < n; ++i) {
+		const std::string p = key + "." + std::to_string(i) + ".";
+		Crack c;
+		c.id = ReadU32Text(j, p + "id", 0);
+		if (c.id == 0) continue;   // 番号の無い物は捨てる
+		c.active = true;
+		c.spawnIndex = ReadNonNegInt(j, p + "point", 0);
+		c.depth = ReadNonNegInt(j, p + "depth", 1);
+		c.bornMs = ReadTime(j, p + "born", 0);
+		out.push_back(c);
+	}
+	return out;
+}
+
+inline void WriteCracks(JsonWriter& w, const CrackState& c) {
+	w.BeginObject("cracks");
+	w.Str("seed", std::to_string(c.seed));
+	w.Str("nextId", std::to_string(c.nextId));
+	if (c.nextSpawnMs >= 0) WriteTime(w, "nextSpawn", c.nextSpawnMs);
+	WriteCrackList(w, "slots", c.slots);
+	WriteCrackList(w, "reserve", c.reserve);
+	w.EndObject();
+}
+
+inline CrackState ReadCracks(const Json& j) {
+	CrackState c;
+	c.seed = ReadU32Text(j, "cracks.seed", 1);
+	if (c.seed == 0) c.seed = 1;
+	c.nextId = ReadU32Text(j, "cracks.nextId", 1);
+	if (c.nextId == 0) c.nextId = 1;
+	c.nextSpawnMs = ReadTime(j, "cracks.nextSpawn", -1);
+	c.slots = ReadCrackList(j, "cracks.slots");
+	c.reserve = ReadCrackList(j, "cracks.reserve");
+	for (const Crack& k : c.slots)   if (k.id >= c.nextId) c.nextId = k.id + 1;   // 番号の重なりを防ぐ
+	for (const Crack& k : c.reserve) if (k.id >= c.nextId) c.nextId = k.id + 1;
+	return c;
+}
+
+//--- セーブ ------------------------------------------------------
+
+inline std::string EncodeSave(const GameState& s) {
 	JsonWriter w;
 	w.BeginObject();
 	w.Int("version", kSaveVersion);
 	w.Int("money", (s.money < 0) ? 0 : s.money);
-	w.BeginObject("playTime");
-	w.Int("sec", (int)sec);
-	w.Int("ms", rem);
-	w.EndObject();
+	WriteTime(w, "playTime", s.playMs);
+	WriteCracks(w, s.cracks);
 	w.EndObject();
 	return w.Result();
 }
@@ -90,10 +172,8 @@ inline bool DecodeSave(const std::string& text, GameState& out) {
 
 	GameState s;
 	s.money = ReadNonNegInt(j, "money", 0);
-	const int sec = ReadNonNegInt(j, "playTime.sec", 0);
-	int rem = ReadNonNegInt(j, "playTime.ms", 0);
-	if (rem > 999) rem = 0;
-	s.playMs = (int64_t)sec * 1000 + rem;
+	s.playMs = ReadTime(j, "playTime", 0);
+	s.cracks = ReadCracks(j);   // 亀裂が無い（段1のセーブ）なら新しいゲームと同じ状態
 
 	out = s;
 	return true;

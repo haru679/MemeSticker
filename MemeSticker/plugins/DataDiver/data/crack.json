@@ -1,0 +1,7 @@
+{
+  "intervalSec": 1200,
+  "slots": 5,
+  "reserve": 2,
+  "depthMin": 2,
+  "depthMax": 6
+}

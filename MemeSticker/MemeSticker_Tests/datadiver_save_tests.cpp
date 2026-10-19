@@ -1,5 +1,5 @@
 #include "gtest/gtest.h"
-#include "SaveCodec.h"   // plugins\DataDiver\logic（追加のインクルードディレクトリ）
+#include "logic/common/SaveCodec.h"   // plugins\DataDiver（追加のインクルードディレクトリ）
 
 //------------------------------------------------------------
 // セーブ：書いて読むと元に戻る
@@ -120,4 +120,48 @@ TEST(DDSettings, HugeOffsetsAreClamped) {
 	EXPECT_TRUE(r.desktopPanel.custom);
 	EXPECT_EQ(r.desktopPanel.offX, INT_MAX);
 	EXPECT_EQ(r.desktopPanel.offY, INT_MIN);
+}
+
+//------------------------------------------------------------
+// 亀裂もセーブに入る
+//------------------------------------------------------------
+TEST(DDSave, CracksRoundTrip) {
+	GameState s;
+	s.cracks.seed = 0xDEADBEEFU;   // 32bitの符号なしでも溢れない
+	s.cracks.nextId = 9;
+	s.cracks.nextSpawnMs = 50LL * 24 * 3600 * 1000 + 5;   // 50日後
+	Crack c; c.active = true; c.id = 7; c.spawnIndex = 3; c.depth = 4; c.bornMs = 1234567;
+	s.cracks.slots = { c, Crack{} };
+	Crack r; r.active = true; r.id = 2; r.spawnIndex = 1; r.depth = 6; r.bornMs = 10;
+	s.cracks.reserve = { r };
+
+	GameState out;
+	ASSERT_TRUE(SaveCodec::DecodeSave(SaveCodec::EncodeSave(s), out));
+	EXPECT_EQ(out.cracks.seed, 0xDEADBEEFU);
+	EXPECT_EQ(out.cracks.nextId, 9u);
+	EXPECT_EQ(out.cracks.nextSpawnMs, s.cracks.nextSpawnMs);
+	ASSERT_EQ(out.cracks.slots.size(), 1u);   // 空の枠は書かない（枠の数はルールが戻す）
+	EXPECT_EQ(out.cracks.slots[0].id, 7u);
+	EXPECT_EQ(out.cracks.slots[0].spawnIndex, 3);
+	EXPECT_EQ(out.cracks.slots[0].depth, 4);
+	EXPECT_EQ(out.cracks.slots[0].bornMs, 1234567);
+	ASSERT_EQ(out.cracks.reserve.size(), 1u);
+	EXPECT_EQ(out.cracks.reserve[0].id, 2u);
+}
+
+// 段1のセーブ（亀裂が無い）は、新しいゲームと同じ亀裂の状態で読める
+TEST(DDSave, OldSaveWithoutCracksLoads) {
+	GameState out;
+	ASSERT_TRUE(SaveCodec::DecodeSave(R"({ "version": 1, "money": 5, "playTime": { "sec": 3, "ms": 0 } })", out));
+	EXPECT_EQ(out.money, 5);
+	EXPECT_EQ(out.cracks.nextSpawnMs, -1);
+	EXPECT_TRUE(out.cracks.slots.empty());
+}
+
+// 番号が nextId 以上の亀裂があっても、番号が重ならないように直す
+TEST(DDSave, NextIdIsFixedAboveExistingCracks) {
+	GameState out;
+	ASSERT_TRUE(SaveCodec::DecodeSave(R"({ "version": 1, "cracks": { "nextId": "2",
+		"slots": [ { "id": "10", "point": 0, "depth": 3, "born": { "sec": 0, "ms": 0 } } ] } })", out));
+	EXPECT_EQ(out.cracks.nextId, 11u);
 }

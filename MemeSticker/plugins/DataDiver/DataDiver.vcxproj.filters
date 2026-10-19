@@ -1,0 +1,85 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="platform">
+      <UniqueIdentifier>{6f8b0803-219d-5737-922f-595ad9cf7f86}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="logic">
+      <UniqueIdentifier>{4fc4dc35-1b98-5870-b796-972e2d92f506}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="logic\common">
+      <UniqueIdentifier>{354e1c4e-141e-52ec-8ae0-84c618815882}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="logic\desktop">
+      <UniqueIdentifier>{a50277e8-1a3e-5986-94b6-096f56c68e53}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="desktop">
+      <UniqueIdentifier>{a051c936-7ebe-54ab-89ee-a4a688afa4a7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="overlay">
+      <UniqueIdentifier>{51a0fdec-a07a-54e7-bb3a-4090e949d504}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="dive">
+      <UniqueIdentifier>{9e021130-d777-5897-815b-f4518c58a7eb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="data">
+      <UniqueIdentifier>{eb566d95-9b94-5dc7-8978-fdaea4d5dc19}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="DataDiver.cpp" />
+    <ClCompile Include="desktop\DesktopPanel.cpp">
+      <Filter>desktop</Filter>
+    </ClCompile>
+    <ClCompile Include="desktop\CrackView.cpp">
+      <Filter>desktop</Filter>
+    </ClCompile>
+    <ClCompile Include="overlay\Terminal.cpp">
+      <Filter>overlay</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="DDState.h" />
+    <ClInclude Include="platform\GameClock.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\SaveFile.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\common\GameState.h">
+      <Filter>logic\common</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\common\SaveCodec.h">
+      <Filter>logic\common</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\desktop\CrackSystem.h">
+      <Filter>logic\desktop</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\desktop\SpawnLayout.h">
+      <Filter>logic\desktop</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\desktop\CrackConfig.h">
+      <Filter>logic\desktop</Filter>
+    </ClInclude>
+    <ClInclude Include="desktop\DesktopPanel.h">
+      <Filter>desktop</Filter>
+    </ClInclude>
+    <ClInclude Include="desktop\CrackView.h">
+      <Filter>desktop</Filter>
+    </ClInclude>
+    <ClInclude Include="overlay\Terminal.h">
+      <Filter>overlay</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="data\plugin.json">
+      <Filter>data</Filter>
+    </None>
+    <None Include="data\hotkey.json">
+      <Filter>data</Filter>
+    </None>
+    <None Include="data\crack.json">
+      <Filter>data</Filter>
+    </None>
+  </ItemGroup>
+</Project>

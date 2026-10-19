@@ -20,12 +20,27 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="DataDiver.cpp" />
+    <ClCompile Include="desktop\DesktopPanel.cpp" />
+    <ClCompile Include="desktop\CrackView.cpp" />
+    <ClCompile Include="overlay\Terminal.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="GameClock.h" />
-    <ClInclude Include="SaveFile.h" />
-    <ClInclude Include="logic\GameState.h" />
-    <ClInclude Include="logic\SaveCodec.h" />
+    <ClInclude Include="DDState.h" />
+    <ClInclude Include="platform\GameClock.h" />
+    <ClInclude Include="platform\SaveFile.h" />
+    <ClInclude Include="logic\common\GameState.h" />
+    <ClInclude Include="logic\common\SaveCodec.h" />
+    <ClInclude Include="logic\desktop\CrackSystem.h" />
+    <ClInclude Include="logic\desktop\SpawnLayout.h" />
+    <ClInclude Include="logic\desktop\CrackConfig.h" />
+    <ClInclude Include="desktop\DesktopPanel.h" />
+    <ClInclude Include="desktop\CrackView.h" />
+    <ClInclude Include="overlay\Terminal.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="data\plugin.json" />
+    <None Include="data\hotkey.json" />
+    <None Include="data\crack.json" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
@@ -102,7 +117,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>
       </PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(SolutionDir)sdk;$(ProjectDir)logic</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)sdk;$(ProjectDir)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -126,7 +141,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>
       </PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(SolutionDir)sdk;$(ProjectDir)logic</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)sdk;$(ProjectDir)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -148,7 +163,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>
       </PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(SolutionDir)sdk;$(ProjectDir)logic</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)sdk;$(ProjectDir)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -172,7 +187,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>
       </PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>$(SolutionDir)sdk;$(ProjectDir)logic</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)sdk;$(ProjectDir)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
