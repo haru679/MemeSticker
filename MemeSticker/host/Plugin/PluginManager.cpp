@@ -47,6 +47,7 @@ SurfaceManager* PluginManager::LedgerOf(const Loaded* ld, int surfaceId)
     if (!ld) return nullptr;
     if (ld->surfaces && ld->surfaces->Contains(surfaceId)) return ld->surfaces;
     if (ld->desktop && ld->desktop->Contains(surfaceId)) return ld->desktop;
+    if (ld->fullscreen && ld->fullscreen->Contains(surfaceId)) return ld->fullscreen;
     return nullptr;
 }
 
@@ -113,8 +114,17 @@ int PluginManager::ApiIsTopmostAt(void* host, int surfaceId)
     Loaded* ld = (Loaded*)host;
     if (!OwnsSurface(ld, surfaceId) || !ld->cursorX || !ld->cursorY) return 0;
     const int x = *ld->cursorX, y = *ld->cursorY;
-    if (LedgerOf(ld, surfaceId) == ld->surfaces)
+    const SurfaceManager* ledger = LedgerOf(ld, surfaceId);
+    if (ledger == ld->surfaces)
         return (ld->surfaces->TopmostIdAt(x, y) == surfaceId) ? 1 : 0;
+    // 疑似フルスクリーン層：手前にオーバーレイ側の物がある所、他のアプリのウィンドウが手前にある所では違う
+    if (ledger == ld->fullscreen) {
+        if (ld->surfaces && ld->surfaces->TopmostPluginIdAt(x, y) != MEMESTICKER_NO_FOCUS) return 0;
+        if (ld->fullscreen->TopmostIdAt(x, y) != surfaceId) return 0;
+        const PluginManager* pm = ld->manager;
+        if (pm && pm->m_fullVisibleAt && !pm->m_fullVisibleAt(x, y)) return 0;
+        return 1;
+    }
     // デスクトップ層：手前にオーバーレイ側の物（通常・システムの台帳）がある所、
     // 他のアプリのウィンドウに隠れている所では、自分は最前面ではない
     if (ld->surfaces && ld->surfaces->TopmostPluginIdAt(x, y) != MEMESTICKER_NO_FOCUS) return 0;
@@ -279,7 +289,8 @@ int PluginManager::ApiTakeKeyboardFocus(void* host, int surfaceId)
     PluginManager* m = ld->manager;
     if (ld->surfaces) ld->surfaces->SetFocus(ld->pluginId);
     if (!m->m_takeKeyboard) return 0;
-    return m->m_takeKeyboard() ? 1 : 0;
+    const bool fullscreen = LedgerOf(ld, surfaceId) == ld->fullscreen;
+    return m->m_takeKeyboard(fullscreen) ? 1 : 0;
 }
 
 int PluginManager::ApiIsKeyboardFocused(void* host)
@@ -441,9 +452,10 @@ int PluginManager::ApiSetSurfaceLayer(void* host, int surfaceId, int layer)
     Loaded* ld = (Loaded*)host;
     if (!OwnsSurface(ld, surfaceId)) return 0;
     SurfaceManager* to = nullptr;
-    if (layer == MS_LAYER_OVERLAY)      to = ld->surfaces;
-    else if (layer == MS_LAYER_DESKTOP) to = ld->desktop;
-    if (!to) return 0;                       // 知らない層・デスクトップ層が無い基盤
+    if (layer == MS_LAYER_OVERLAY)         to = ld->surfaces;
+    else if (layer == MS_LAYER_DESKTOP)    to = ld->desktop;
+    else if (layer == MS_LAYER_FULLSCREEN) to = ld->fullscreen;
+    if (!to) return 0;                       // 知らない層・その層が無い基盤
     SurfaceManager* from = LedgerOf(ld, surfaceId);
     if (from == to) return 1;                // 既にその層
     return SurfaceManager::Transfer(*from, *to, surfaceId) ? 1 : 0;
@@ -453,7 +465,10 @@ int PluginManager::ApiGetSurfaceLayer(void* host, int surfaceId)
 {
     const Loaded* ld = (const Loaded*)host;
     if (!OwnsSurface(ld, surfaceId)) return -1;
-    return LedgerOf(ld, surfaceId) == ld->desktop ? MS_LAYER_DESKTOP : MS_LAYER_OVERLAY;
+    const SurfaceManager* m = LedgerOf(ld, surfaceId);
+    if (m == ld->desktop)    return MS_LAYER_DESKTOP;
+    if (m == ld->fullscreen) return MS_LAYER_FULLSCREEN;
+    return MS_LAYER_OVERLAY;
 }
 
 void PluginManager::ApiSetContinuous(void* host, int on)
@@ -617,6 +632,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->dll = dll;
     ld->surfaces = &surfaces;
     ld->desktop = m_desktop;
+    ld->fullscreen = m_full;
     ld->assets = &assets;
     ld->audio = &audio;
     ld->manager = this;                 // RequestStop でここへ戻ってくる
@@ -667,14 +683,6 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     LoadSettingOverrides(ld);
     ApplySettings(ld);
 
-    // アイコンを読む。DLLフォルダ基準。無ければ 0 のままで、
-    // 描く側が基盤の既定アイコンで代替する。
-    {
-        const std::string icon = meta.GetString("icon");
-        if (!icon.empty() && ld->assets)
-            ld->iconAsset = ld->assets->LoadFromFileW(ResolveAssetPath(icon.c_str(), ld->dllDir));
-    }
-
     // 同じ name が既にいるなら弾く（後から来た方を採用しない）。
     // name は永続的な識別子なので、重複は作者側の設定ミスとして扱う。
     if (IsLoadedName(ld->name)) {
@@ -686,6 +694,14 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     {
         size_t slash = path.find_last_of(L"\\/");
         ld->dllDir = (slash != std::wstring::npos) ? path.substr(0, slash) : L".";
+    }
+    // アイコンを読む。DLLフォルダ基準なので、フォルダを記録した後で読む。
+    // 無ければ 0 のままで、描く側が基盤の既定アイコンで代替する。
+    {
+        const std::string icon = meta.GetString("icon");
+        if (!icon.empty()) ld->iconPath = ResolveAssetPath(icon.c_str(), ld->dllDir);
+        if (!icon.empty() && ld->assets)
+            ld->iconAsset = ld->assets->LoadFromFileW(ld->iconPath);
     }
     if (create(&ld->plugin) != 0) {     // 住所録を埋めてもらう
         OutputDebugStringW(L"[MemeSticker] CreatePlugin failed\n");
@@ -877,6 +893,7 @@ PluginManager::FrameResult PluginManager::UpdateAll(long long nowMs, bool overla
             // そのDLLのサーフェスがいる層だけを描き直す
             if (ld->surfaces && ld->surfaces->HasOwner(ld)) r.redraw = true;
             if (ld->desktop && ld->desktop->HasOwner(ld))   r.redrawDesktop = true;
+            if (ld->fullscreen && ld->fullscreen->HasOwner(ld)) r.redrawFull = true;
             ++ld->redrawCalls;
         }
         ld->redrawRequested = false;
@@ -1145,6 +1162,13 @@ std::string PluginManager::DisplayNameOf(int pluginId) const
     for (const Loaded* ld : m_plugins)
         if (ld->pluginId == pluginId) return ld->displayName;
     return std::string();
+}
+
+std::wstring PluginManager::IconPathOf(int pluginId) const
+{
+    for (const Loaded* ld : m_plugins)
+        if (ld->pluginId == pluginId) return ld->iconPath;
+    return std::wstring();
 }
 
 std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins(bool includeRejected) const

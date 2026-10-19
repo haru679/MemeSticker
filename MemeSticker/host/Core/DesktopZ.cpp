@@ -71,7 +71,7 @@ namespace
 	}
 }
 
-HWND DesktopZ::CoverAt(POINT pt)
+HWND DesktopZ::CoverAt(POINT pt, HWND alsoCount)
 {
 	const DWORD shellTid = GetWindowThreadProcessId(GetShellWindow(), nullptr);
 	const DWORD selfPid = GetCurrentProcessId();
@@ -87,7 +87,7 @@ HWND DesktopZ::CoverAt(POINT pt)
 		}
 		DWORD pid = 0;
 		GetWindowThreadProcessId(h, &pid);
-		if (pid == selfPid) continue;   // オーバーレイ・デスクトップ層のウィンドウ自身
+		if (pid == selfPid && h != alsoCount) continue;   // オーバーレイ・デスクトップ層のウィンドウ自身
 
 		// 以下、点を含みそうなウィンドウにだけ細かく確かめる（重い問い合わせを減らす）
 		RECT wr;

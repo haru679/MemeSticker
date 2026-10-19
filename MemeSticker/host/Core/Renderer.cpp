@@ -353,15 +353,16 @@ void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex,
 }
 
 //------------------------------------------------------------
-void Renderer::BeginFrame(RenderOutput& out)
+void Renderer::BeginFrame(RenderOutput& out, const float* clear)
 {
 	m_cur = &out;
 
-	// 完全透明でクリア。アルファ0のピクセル＝下（デスクトップや他のアプリ）がそのまま見える。
-	const float clear[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	// 既定は完全透明でクリア。アルファ0のピクセル＝下（デスクトップや他のアプリ）がそのまま見える。
+	// 疑似フルスクリーンのように不透明であるべき出力は、色を渡す
+	const float transparent[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	ID3D11RenderTargetView* rtv = out.Rtv();
 	m_context->OMSetRenderTargets(1, &rtv, nullptr);
-	m_context->ClearRenderTargetView(rtv, clear);
+	m_context->ClearRenderTargetView(rtv, clear ? clear : transparent);
 
 	D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)out.Width(), (float)out.Height(), 0.0f, 1.0f };
 	m_context->RSSetViewports(1, &vp);

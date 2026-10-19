@@ -46,8 +46,10 @@ namespace DesktopZ
 	//   自分のプロセスのもの・見えない・最小化・覆い隠し（cloak）、
 	//   クリックが素通りしうるもの（素通しの指定・画素ごとの透明・色抜き・全体が透明）、
 	//   ウィンドウの形（SetWindowRgn）が点を含まないもの
-	HWND CoverAt(POINT pt);
-	inline bool IsDesktopVisibleAt(POINT pt) { return CoverAt(pt) == nullptr; }
+	//   alsoCount … 自分のプロセスでも数えるウィンドウ（疑似フルスクリーンのウィンドウ。普通のアプリと
+	//               同じ重なり方をするので、デスクトップを隠す1枚として数える）。nullptr なら無し
+	HWND CoverAt(POINT pt, HWND alsoCount = nullptr);
+	inline bool IsDesktopVisibleAt(POINT pt, HWND alsoCount = nullptr) { return CoverAt(pt, alsoCount) == nullptr; }
 
 	// 自分の一番下のウィンドウ（self）より手前を、上からたどる（数え方は CoverAt と同じ）。
 	//   raised   … self より手前にエクスプローラーのデスクトップがある（Win+D で持ち上がっている）

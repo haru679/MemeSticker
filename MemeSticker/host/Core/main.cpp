@@ -21,6 +21,7 @@
 #include "SurfaceManager.h"
 #include "RenderManager.h"
 #include "AssetManager.h"
+#include "ImageDecoder.h"
 #include "PluginManager.h"
 #include "Placement.h"
 #include "AudioManager.h"
@@ -53,6 +54,7 @@ namespace {
 
 	const wchar_t* kClassName = L"MemeStickerHost";
 	const wchar_t* kDesktopClassName = L"MemeStickerDesktop";   // デスクトップ層のウィンドウ
+	const wchar_t* kFullClassName = L"MemeStickerFullscreen";    // 疑似フルスクリーン層のウィンドウ
 	// オーバーレイのタイマー：Win+D でデスクトップ層のウィンドウが隠された時に、少し後に出し直す
 	const UINT_PTR kTimerRestoreDesktop = 1;
 	const UINT_PTR kTimerHookWatch = 2;       // フックの見張り（2秒ごと）
@@ -79,8 +81,21 @@ namespace {
 	bool               g_desktopNeedsRedraw = true;   // デスクトップ層の描き直しが要る（オーバーレイとは別）
 	bool               g_desktopFrameSlot = false;    // デスクトップ層の次の絵を渡す権利を持っている
 	bool               g_desktopWantSlot = false;     // デスクトップ層を描きたいのに権利が無い
+	// 疑似フルスクリーン層：普通のアプリと同じ重なり方をする、画面全体の不透明なウィンドウに描く台帳。
+	// この層に物がある間だけウィンドウを出す（Alt+Tab・タスクバーに載るのはその間だけ）。
+	// オーバーレイより奥、他のアプリとは普通に重なる。別のウィンドウなので鎖にはつながない
+	SurfaceManager     g_fullSurfaces;
+	HWND               g_hFullWnd = nullptr;
+	RenderOutput*      g_fullOut = nullptr;
+	bool               g_fullShown = false;          // ウィンドウを出しているか
+	// キーボードを受け取る前に前面だった、他のアプリのウィンドウ。疑似フルスクリーンをしまった時に前面を返す
+	HWND               g_prevForeground = nullptr;
+	HICON              g_fullIcon = nullptr;         // 疑似フルスクリーンのウィンドウのアイコン（持ち主のプラグインのアイコン）
+	bool               g_fullNeedsRedraw = true;
+	bool               g_fullFrameSlot = false;
+	bool               g_fullWantSlot = false;
 	// 台帳の中身が最後に描いた時から変わったか（Revision を覚えておいて比べる）
-	unsigned           g_seenRevSurfaces = 0, g_seenRevSystem = 0, g_seenRevDesktop = 0;
+	unsigned           g_seenRevSurfaces = 0, g_seenRevSystem = 0, g_seenRevDesktop = 0, g_seenRevFull = 0;
 	NotificationCenter g_notify;
 	HostLayout         g_layout;            // 状態表示・通知の置き場所（config/_host/layout.json）
 	int                g_rejectedCount = 0; // 読み込めなかったプラグインの数（増えたら通知する）
@@ -198,6 +213,128 @@ void WakeOwner(int owner)
 }
 
 
+// 疑似フルスクリーンのウィンドウが、その点で他のアプリに隠れていないか（出していなければ false）。
+// オーバーレイ側の物が手前にあるかは、呼ぶ側が先に見る
+bool FullVisibleAt(int x, int y)
+{
+	if (!g_fullShown) return false;
+	return DesktopZ::CoverAt(POINT{ x, y }, g_hFullWnd) == g_hFullWnd;
+}
+
+// その点で見えている、疑似フルスクリーン層の物の持ち主（無ければ 0）
+int FullOwnerAt(int x, int y)
+{
+	if (!FullVisibleAt(x, y)) return MEMESTICKER_NO_FOCUS;
+	return g_fullSurfaces.TopmostPluginIdAt(x, y);
+}
+
+// 疑似フルスクリーン層の物の持ち主（一番手前の物。無ければ 0）
+int FullTopOwner()
+{
+	const std::vector<Surface>& all = g_fullSurfaces.Surfaces();
+	for (auto it = all.rbegin(); it != all.rend(); ++it)
+		if (it->visible) return it->pluginId;
+	return MEMESTICKER_NO_FOCUS;
+}
+
+// 画像ファイル（PNG等）からアイコンを作る。読めなければ nullptr。
+// 使い終わったら DestroyIcon する
+HICON IconFromImageFile(const std::wstring& path)
+{
+	if (path.empty()) return nullptr;
+	HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+	if (f == INVALID_HANDLE_VALUE) return nullptr;
+	std::vector<uint8_t> bytes;
+	LARGE_INTEGER size{};
+	if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < 16 * 1024 * 1024) {
+		bytes.resize((size_t)size.QuadPart);
+		DWORD read = 0;
+		if (!ReadFile(f, bytes.data(), (DWORD)bytes.size(), &read, nullptr) || read != bytes.size()) bytes.clear();
+	}
+	CloseHandle(f);
+	DecodedImage img;
+	if (bytes.empty() || !DecodeImage(bytes.data(), bytes.size(), img) || !img.IsValid()) return nullptr;
+
+	// 32bit の色（BGRA・上から下）と、使わないマスクから作る。透明は色の濃さ（アルファ）で表す
+	BITMAPV5HEADER bi{};
+	bi.bV5Size = sizeof(bi);
+	bi.bV5Width = img.width;
+	bi.bV5Height = -img.height;
+	bi.bV5Planes = 1;
+	bi.bV5BitCount = 32;
+	bi.bV5Compression = BI_BITFIELDS;
+	bi.bV5RedMask = 0x00FF0000;
+	bi.bV5GreenMask = 0x0000FF00;
+	bi.bV5BlueMask = 0x000000FF;
+	bi.bV5AlphaMask = 0xFF000000;
+	void* bits = nullptr;
+	HDC screen = GetDC(nullptr);
+	HBITMAP color = CreateDIBSection(screen, (BITMAPINFO*)&bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+	ReleaseDC(nullptr, screen);
+	if (!color || !bits) return nullptr;
+	uint8_t* dst = (uint8_t*)bits;
+	const uint8_t* src = img.pixels.data();   // 1コマ目（RGBA）
+	for (size_t i = 0, n = (size_t)img.width * img.height; i < n; ++i) {
+		dst[i * 4 + 0] = src[i * 4 + 2];
+		dst[i * 4 + 1] = src[i * 4 + 1];
+		dst[i * 4 + 2] = src[i * 4 + 0];
+		dst[i * 4 + 3] = src[i * 4 + 3];
+	}
+	HBITMAP mask = CreateBitmap(img.width, img.height, 1, 1, nullptr);
+	ICONINFO ii{};
+	ii.fIcon = TRUE;
+	ii.hbmColor = color;
+	ii.hbmMask = mask;
+	HICON icon = CreateIconIndirect(&ii);
+	DeleteObject(color);
+	if (mask) DeleteObject(mask);
+	return icon;
+}
+
+// 疑似フルスクリーンのウィンドウのアイコンを、持ち主のプラグインのアイコンにする（無ければ基盤のアイコン）
+void ApplyFullWindowIcon(int owner)
+{
+	HICON next = (owner >= MEMESTICKER_FIRST_DLL_ID) ? IconFromImageFile(g_pluginManager.IconPathOf(owner)) : nullptr;
+	SendMessageW(g_hFullWnd, WM_SETICON, ICON_BIG, (LPARAM)next);     // nullptr ならクラスのアイコン（基盤）に戻る
+	SendMessageW(g_hFullWnd, WM_SETICON, ICON_SMALL, (LPARAM)next);
+	if (g_fullIcon) DestroyIcon(g_fullIcon);
+	g_fullIcon = next;
+}
+
+// 疑似フルスクリーンのウィンドウを出す・しまう。出す時は題名とアイコンを持ち主のプラグインのものにする
+//（Alt+Tab・タスクバーに出る名前とアイコン）。activate なら前面にもする
+void ShowFullWindow(bool show, bool activate = false)
+{
+	if (!g_hFullWnd) return;
+	if (show && !g_fullShown) {
+		std::wstring title = L"MemeSticker";
+		const int owner = FullTopOwner();
+		if (owner >= MEMESTICKER_FIRST_DLL_ID) {
+			const std::string name = g_pluginManager.DisplayNameOf(owner);
+			const int n = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, nullptr, 0);
+			if (n > 1) {
+				std::wstring w((size_t)n - 1, L'\0');
+				MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, &w[0], n);
+				title = w;
+			}
+		}
+		SetWindowTextW(g_hFullWnd, title.c_str());
+		ApplyFullWindowIcon(owner);   // Alt+Tab・タスクバーに出るアイコン
+		ShowWindow(g_hFullWnd, activate ? SW_SHOW : SW_SHOWNA);
+		g_fullShown = true;
+		g_fullNeedsRedraw = true;
+	}
+	else if (!show && g_fullShown) {
+		const bool wasForeground = GetForegroundWindow() == g_hFullWnd;
+		ShowWindow(g_hFullWnd, SW_HIDE);
+		g_fullShown = false;
+		// 前面だったなら、潜る前に使っていたアプリへ前面を返す（放っておくと、手前にあるオーバーレイが前面になりうる）
+		if (wasForeground && g_prevForeground && IsWindow(g_prevForeground) && IsWindowVisible(g_prevForeground))
+			SetForegroundWindow(g_prevForeground);
+	}
+	if (show && activate) SetForegroundWindow(g_hFullWnd);
+}
+
 // カーソルの下で、デスクトップ層のサーフェスが「見えていて」クリックを拾うか。
 // 拾うならそのID、無い・他のアプリに隠れているなら 0。
 // オーバーレイ側（通常・システムの台帳）が拾う場所かは、呼ぶ側が先に見る。
@@ -209,7 +346,7 @@ int DesktopSurfaceAt(int x, int y)
 	const int id = g_desktopSurfaces.TopmostIdAt(x, y);
 	if (id == 0) return 0;
 	if (RectMath::Contains(DesktopWatch::Pieces(), POINT{ x, y })) return id;   // オーバーレイが代わりに描いている所
-	return DesktopZ::IsDesktopVisibleAt(POINT{ x, y }) ? id : 0;
+	return DesktopZ::IsDesktopVisibleAt(POINT{ x, y }, g_fullShown ? g_hFullWnd : nullptr) ? id : 0;
 }
 
 // オーバーレイが代わりに描いている所（Win+D の間・タスクバーの上）の、デスクトップ層の物。
@@ -306,22 +443,28 @@ LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam)
 		//   2) そこに何も無ければデスクトップ層。他のアプリに隠れていない時だけ拾う
 		const bool overlayDragging = g_surfaces.IsDragging() || g_systemSurfaces.IsDragging();
 		const int owner = g_surfaces.TopmostPluginIdAt(x, y);
+		// 疑似フルスクリーンのウィンドウが見えている所か。クリックは OS がそのウィンドウへ届ける
+		//（普通のウィンドウなので素通しの切り替えは要らない）。フォーカス・ホバーだけここで決める
+		const bool fullHere = owner == MEMESTICKER_NO_FOCUS && !overlayDragging && FullVisibleAt(x, y);
+		const int fullOwner = fullHere ? g_fullSurfaces.TopmostPluginIdAt(x, y) : MEMESTICKER_NO_FOCUS;
 		// デスクトップ層にステッカーがある所か（隠れているかは見ない＝クリックの受け口を開けるだけ）。
 		// 他のアプリが手前にあれば、OS がそのアプリへクリックを届ける（重なりは OS が知っている）
-		const bool deskHit = owner == MEMESTICKER_NO_FOCUS && !overlayDragging
+		const bool deskHit = owner == MEMESTICKER_NO_FOCUS && !overlayDragging && !fullHere
 			&& g_desktopSurfaces.TopmostIdAt(x, y) != 0;
 		// そのうち、見えている物の持ち主（フォーカス・ホバーに使う）
 		const int deskId = deskHit ? DesktopSurfaceAt(x, y) : 0;
 		// オーバーレイが代わりに描いている所の物（オーバーレイが受ける）
 		const int standId = deskHit ? StandInSurfaceAt(x, y) : 0;
 		const int deskOwner = deskId ? g_desktopSurfaces.PluginIdOf(deskId) : MEMESTICKER_NO_FOCUS;
-		const int hoverOwner = (owner != MEMESTICKER_NO_FOCUS) ? owner : deskOwner;
+		const int hoverOwner = (owner != MEMESTICKER_NO_FOCUS) ? owner : (fullHere ? fullOwner : deskOwner);
 
 		// 左ボタンを押したら、その位置のサーフェスの持ち主をキー入力の宛先にする
 		// （普通のウィンドウの「触ったらアクティブ」と同じ。透過ゲームでもフォーカスは取る）。
 		// フォーカスはオーバーレイとデスクトップ層を通して1つ（通常の台帳が持つ）
 		if (wParam == WM_LBUTTONDOWN) {
-			if (owner == MEMESTICKER_NO_FOCUS && deskOwner != MEMESTICKER_NO_FOCUS)
+			if (owner == MEMESTICKER_NO_FOCUS && fullOwner != MEMESTICKER_NO_FOCUS)
+				g_surfaces.SetFocus(fullOwner);
+			else if (owner == MEMESTICKER_NO_FOCUS && deskOwner != MEMESTICKER_NO_FOCUS)
 				g_surfaces.SetFocus(deskOwner);
 			else
 				g_surfaces.UpdateFocus(x, y);
@@ -537,7 +680,7 @@ static void HookWatch()
 
 	static HWND s_lastForeground = nullptr;
 	const HWND fg = GetForegroundWindow();
-	const bool foregroundChanged = (fg != s_lastForeground) && fg != g_hWnd && fg != g_hDesktopWnd;
+	const bool foregroundChanged = (fg != s_lastForeground) && fg != g_hWnd && fg != g_hDesktopWnd && fg != g_hFullWnd;
 	s_lastForeground = fg;
 
 	bool starved = false;
@@ -573,7 +716,10 @@ int CursorTargetPluginId()
 	if (!GetCursorPos(&pt)) return MEMESTICKER_NO_FOCUS;
 	const int owner = g_surfaces.TopmostPluginIdAt(pt.x, pt.y);
 	if (owner != MEMESTICKER_NO_FOCUS) return owner;
-	// オーバーレイ側に何も無ければ、見えているデスクトップ層の物
+	// 次に、見えている疑似フルスクリーンの物
+	const int fullOwner = FullOwnerAt(pt.x, pt.y);
+	if (fullOwner != MEMESTICKER_NO_FOCUS) return fullOwner;
+	// どちらにも無ければ、見えているデスクトップ層の物
 	const int deskId = DesktopSurfaceAt(pt.x, pt.y);
 	return deskId ? g_desktopSurfaces.PluginIdOf(deskId) : MEMESTICKER_NO_FOCUS;
 }
@@ -740,6 +886,9 @@ void RunHotkey(const std::string& id)
 		// デスクトップ層も一緒に隠す（メメステの表示を丸ごと消すキー）
 		ShowWindow(g_hDesktopWnd, g_overlayVisible ? SW_SHOWNOACTIVATE : SW_HIDE);
 		g_desktopSurfaces.SetHiddenPause(!g_overlayVisible);
+		// 疑似フルスクリーンも一緒に（ウィンドウの出し入れはループで、物があるかと合わせて決める）
+		g_fullSurfaces.SetHiddenPause(!g_overlayVisible);
+		g_fullNeedsRedraw = true;
 		g_needsRedraw = true;
 		g_desktopNeedsRedraw = true;
 	}
@@ -974,6 +1123,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		g_surfaces.SetMonitorRect(RECT{ 0, 0, w, h });
 		g_systemSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
 		g_desktopSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+		g_fullSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+		g_fullNeedsRedraw = true;
 		DesktopWatch::SetScreen(RECT{ 0, 0, w, h });
 		g_desktopNeedsRedraw = true;
 		// リフレッシュレートも変わり得る（描画の上限の割り切れる値が変わる）
@@ -1047,6 +1198,45 @@ LRESULT CALLBACK DesktopWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPar
 		if (!(wp->flags & SWP_NOZORDER)) wp->hwndInsertAfter = HWND_BOTTOM;
 		return 0;
 	}
+	}
+	return DefWindowProcW(hWnd, uMsg, wParam, lParam);
+}
+
+//------------------------------------------------------------
+// 疑似フルスクリーン層のウィンドウ（普通のアプリと同じ重なり方。Alt+Tab に出る）
+//   不透明で画面全体を覆う。クリックは OS がそのまま届ける（素通しの切り替えは無い）。
+//   キーは他の層と同じく、低レベルフックからフォーカス中のプラグインへ配る。
+//   前面になった・外れたら、持ち主を起こす（IsKeyboardFocused を見てポーズ・再開できるように）。
+//------------------------------------------------------------
+LRESULT CALLBACK FullWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+	switch (uMsg)
+	{
+	case WM_ACTIVATE:
+	{
+		const int owner = FullTopOwner();
+		if (LOWORD(wParam) != WA_INACTIVE && owner != MEMESTICKER_NO_FOCUS)
+			g_surfaces.SetFocus(owner);   // Alt+Tab で戻った時も、キーの宛先をゲームへ
+		WakeOwner(owner);
+		g_wakeFrame = true;
+		break;
+	}
+	case WM_SETCURSOR:
+		if (LOWORD(lParam) == HTCLIENT && !g_cursorVisible) { SetCursor(nullptr); return TRUE; }
+		break;
+	case WM_ERASEBKGND:
+		return 1;   // 描くのは Direct3D（GDI で塗ってちらつかせない）
+	case WM_CLOSE:
+		return 0;   // Alt+F4 では閉じない（終わるのはプラグインが層から物を出した時）
+	case WM_SYSCOMMAND:
+		if ((wParam & 0xFFF0) == SC_KEYMENU || (wParam & 0xFFF0) == SC_CLOSE) return 0;   // Alt でメニューに入らない
+		break;
+	case WM_KEYDOWN:
+	case WM_KEYUP:
+	case WM_SYSKEYDOWN:
+	case WM_SYSKEYUP:
+		if (wParam != VK_F4) return 0;   // キーは低レベルフックで配る。ここでは鳴らさない
+		break;
 	}
 	return DefWindowProcW(hWnd, uMsg, wParam, lParam);
 }
@@ -1163,6 +1353,25 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		nullptr, nullptr, hInstance, nullptr);
 	if (!g_hDesktopWnd) return -1;
 
+	//--- 疑似フルスクリーン層のウィンドウ（普通のウィンドウ。物がある間だけ出す）
+	//  WS_EX_APPWINDOW          : Alt+Tab とタスクバーに出す（出している間だけ）
+	//  WS_EX_NOREDIRECTIONBITMAP: 中身は DirectComposition が出す（GDI の描画面を作らない）
+	//  レイヤードにしない：クリックは普通のウィンドウとして OS が届ける
+	{
+		WNDCLASSEXW fwc = wc;
+		fwc.lpfnWndProc = FullWndProc;
+		fwc.lpszClassName = kFullClassName;
+		fwc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+		RegisterClassExW(&fwc);
+	}
+	g_hFullWnd = CreateWindowExW(
+		WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+		kFullClassName, L"MemeSticker",
+		WS_POPUP,
+		0, 0, screenW, screenH,
+		nullptr, nullptr, hInstance, nullptr);
+	if (!g_hFullWnd) return -1;
+
 	// スリープの合図を受け取る（ロック・解除、画面の消灯・点灯）。見張り続けずに済む
 	WTSRegisterSessionNotification(hWnd, NOTIFY_FOR_THIS_SESSION);
 	g_displayNotify = RegisterPowerSettingNotification(hWnd, &kConsoleDisplayState,
@@ -1183,6 +1392,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		MessageBoxW(nullptr, L"デスクトップ層の初期化に失敗しました。", L"MemeSticker", MB_OK | MB_ICONERROR);
 		return -1;
 	}
+	// 疑似フルスクリーン層への出力（作れなければ、この層を使えない基盤として続ける）
+	g_fullOut = g_renderer.CreateOutput(g_hFullWnd, screenW, screenH);
+	if (!g_fullOut) OutputDebugStringW(L"[MemeSticker] 疑似フルスクリーン層の初期化に失敗。この層は使えない\n");
 
 	g_surfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });   // 今はプライマリ1枚
 	g_systemSurfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });
@@ -1196,8 +1408,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_pluginManager.SetDesktopSurfaces(&g_desktopSurfaces);   // DLLの窓口が両方の台帳を引けるように
 	// デスクトップ層の物が、その点で他のアプリに隠れていないか（IsTopmostAt で使う）
 	g_pluginManager.SetDesktopVisibleQuery([](int x, int y) {
-		return RectMath::Contains(DesktopWatch::Pieces(), POINT{ x, y }) || DesktopZ::IsDesktopVisibleAt(POINT{ x, y });
+		return RectMath::Contains(DesktopWatch::Pieces(), POINT{ x, y })
+			|| DesktopZ::IsDesktopVisibleAt(POINT{ x, y }, g_fullShown ? g_hFullWnd : nullptr);
 	});
+	g_fullSurfaces.SetMonitorRect(RECT{ 0, 0, screenW, screenH });
+	g_fullSurfaces.SetIdSource(&g_surfaceIds);
+	g_fullSurfaces.SetLayer(Layer::Game);
+	if (g_fullOut) {
+		g_pluginManager.SetFullscreenSurfaces(&g_fullSurfaces);
+		g_pluginManager.SetFullscreenVisibleQuery([](int x, int y) { return FullVisibleAt(x, y); });
+	}
 
 	// 音の初期化（XAudio2）。失敗しても致命ではないので続行（無音になるだけ）。
 	g_audio.Init();
@@ -1331,8 +1551,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// カーソルの表示／非表示はホストのウィンドウの仕事。DLLは申請するだけ。
 	// キーボードの受け取り。全画面で遊ぶプラグインが、キーを他のアプリへ流さないために使う
 	g_pluginManager.SetKeyboardFocusSink(
-		[]() { return SetForegroundWindow(g_hWnd) != FALSE; },
-		[]() { return GetForegroundWindow() == g_hWnd; });
+		[](bool fullscreen) {
+			// 他のアプリから受け取る時は、そのアプリを覚えておく（疑似フルスクリーンをしまう時に返す）
+			const HWND fg = GetForegroundWindow();
+			if (fg && fg != g_hWnd && fg != g_hDesktopWnd && fg != g_hFullWnd) g_prevForeground = fg;
+			if (!fullscreen) return SetForegroundWindow(g_hWnd) != FALSE;
+			ShowFullWindow(true, true);   // 層に移した直後でまだ出していなくても、ここで出して前面に
+			return GetForegroundWindow() == g_hFullWnd;
+		},
+		[]() { const HWND fg = GetForegroundWindow(); return fg == g_hWnd || (fg && fg == g_hFullWnd); });
 	g_pluginManager.SetCursorVisibilitySink([](bool visible) {
 		g_cursorVisible = visible;
 		SetCursor(visible ? LoadCursor(nullptr, IDC_ARROW) : nullptr);
@@ -1485,10 +1712,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		const int divisor = RenderDivisor(g_refreshHz, g_hostSettings.renderLimit);
 		g_overlayOut->SetSyncInterval(RenderSyncInterval(divisor));
 		g_desktopOut->SetSyncInterval(RenderSyncInterval(divisor));
+		if (g_fullOut) g_fullOut->SetSyncInterval(RenderSyncInterval(divisor));
 		const long long gateAt = RenderGateAt(g_lastPresentMs, g_refreshHz, divisor);
 		// デスクトップ層は、全体が隠れている間は描かない（見えない物は止める）
 		const bool desktopVisible = !DesktopWatch::Covered();
 		const bool frameWanted = g_needsRedraw || (g_desktopNeedsRedraw && desktopVisible)
+			|| (g_fullNeedsRedraw && g_fullShown)
 			|| g_surfaces.HasAnimation()   // 基盤の画像アニメ（今は使っていない。あれば毎フレーム）
 			|| (g_desktopSurfaces.HasAnimation() && desktopVisible)
 			|| g_pluginManager.NeedsEveryFrame(paused, forceContinuous);
@@ -1497,7 +1726,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 描きたいのに次の絵を渡す権利が無い時は、待機オブジェクトで起きる（空回りしない）
 		// 出力はウィンドウごと（オーバーレイ・デスクトップ層）に権利を持つ
 		const bool waitingSlot = (g_wantFrameSlot && !g_frameSlot && g_overlayOut->FrameWaitHandle())
-			|| (g_desktopWantSlot && !g_desktopFrameSlot && g_desktopOut->FrameWaitHandle());
+			|| (g_desktopWantSlot && !g_desktopFrameSlot && g_desktopOut->FrameWaitHandle())
+			|| (g_fullWantSlot && !g_fullFrameSlot && g_fullOut && g_fullOut->FrameWaitHandle());
 		if (frameWanted) {
 			if (gateAt != WakeTimer::kNone && gateAt > g_nowMs) {
 				if (nextAt == WakeTimer::kNone || gateAt < nextAt) nextAt = gateAt;
@@ -1528,7 +1758,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 待つもの：メッセージ（入力）・高精度タイマー・次の絵を渡せる印（描きたいのに
 		// 権利が無い時だけ）。どれか1つで起きる。Present の中では待たない
 		//（同じスレッドの低レベルフックを止めて、OS全体の入力を遅らせないため）
-		HANDLE handles[3];
+		HANDLE handles[4];
 		DWORD  count = 0;
 		DWORD  frameIndex = (DWORD)-1;
 		bool   timerSet = false;
@@ -1550,13 +1780,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			desktopIndex = count;
 			handles[count++] = desktopHandle;
 		}
+		DWORD  fullIndex = (DWORD)-1;
+		HANDLE fullHandle = g_fullOut ? g_fullOut->FrameWaitHandle() : nullptr;
+		if (g_fullWantSlot && !g_fullFrameSlot && fullHandle && !g_sleeping) {
+			fullIndex = count;
+			handles[count++] = fullHandle;
+		}
 		const DWORD timeout = timerSet ? INFINITE : (wait < 0 ? INFINITE : (DWORD)wait);
-		g_idleWaiting.store(wait != 0 && frameIndex == (DWORD)-1 && desktopIndex == (DWORD)-1);
+		g_idleWaiting.store(wait != 0 && frameIndex == (DWORD)-1 && desktopIndex == (DWORD)-1 && fullIndex == (DWORD)-1);
 		const DWORD r = MsgWaitForMultipleObjectsEx(count, count ? handles : nullptr, timeout,
 			QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 		if (timerSet) CancelWaitableTimer(g_waitTimer);
 		if (frameIndex != (DWORD)-1 && r == WAIT_OBJECT_0 + frameIndex) g_frameSlot = true;   // 権利を受け取った
 		if (desktopIndex != (DWORD)-1 && r == WAIT_OBJECT_0 + desktopIndex) g_desktopFrameSlot = true;
+		if (fullIndex != (DWORD)-1 && r == WAIT_OBJECT_0 + fullIndex) g_fullFrameSlot = true;
 		// 待っていたのに、入力のメッセージで起きた周回か（予定の時刻・毎フレームで回った周回は含めない）
 		const bool wokeByMessage = (wait != 0) && (r == WAIT_OBJECT_0 + count);
 		g_idleWaiting.store(false);
@@ -1588,6 +1825,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 		// 基盤の画像アニメを進める。アニメがあれば描画も回す
 		bool animating = g_surfaces.AdvanceAnimations(deltaMs);
+		if (g_fullSurfaces.AdvanceAnimations(deltaMs)) g_fullNeedsRedraw = true;
 		if (g_desktopSurfaces.AdvanceAnimations(deltaMs)) {
 			g_desktopNeedsRedraw = true;
 			if (OverlayNeedsDesktopRedraw()) g_needsRedraw = true;   // オーバーレイが代わりに描いている
@@ -1598,6 +1836,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			g_pluginManager.UpdateAll(g_nowMs, paused, forceContinuous);
 		if (fr.updated > 0) ++statUpdates;
 		if (fr.redraw) g_needsRedraw = true;
+		if (fr.redrawFull) g_fullNeedsRedraw = true;
 		if (fr.redrawDesktop) {   // そのDLLがデスクトップ層にいる時だけ
 			g_desktopNeedsRedraw = true;
 			if (OverlayNeedsDesktopRedraw()) g_needsRedraw = true;
@@ -1637,6 +1876,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		if (LedgerChanged(g_desktopSurfaces, g_seenRevDesktop)) {
 			g_desktopNeedsRedraw = true;
 			if (OverlayNeedsDesktopRedraw()) g_needsRedraw = true;
+		}
+		if (LedgerChanged(g_fullSurfaces, g_seenRevFull)) g_fullNeedsRedraw = true;
+		if (forceContinuous) g_fullNeedsRedraw = true;
+
+		// 疑似フルスクリーンのウィンドウは、見せる物がある間だけ出す（Alt+Tab に載るのもその間だけ）
+		{
+			bool anyFull = false;
+			for (const Surface& s : g_fullSurfaces.Surfaces()) if (s.visible) { anyFull = true; break; }
+			ShowFullWindow(anyFull && g_overlayVisible && g_fullOut != nullptr);
 		}
 
 		// 眠っている間は描かない（描き直しは起きた時にまとめて1回）。
@@ -1680,6 +1928,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			g_desktopNeedsRedraw = false;
 			g_renderer.BeginFrame(*g_desktopOut);
 			g_renderManager.Draw(g_desktopSurfaces, g_renderer, &g_font);
+			g_renderer.EndFrame();
+			g_lastPresentMs = NowMs();
+			++statDraws;
+		}
+
+		// 疑似フルスクリーン層。不透明な黒でクリアしてから描く（透明な所が残ると、奥のアプリが透けて見える）
+		const bool wantFull = g_fullShown && g_fullNeedsRedraw && !g_sleeping && gateOpen;
+		if (wantFull && !g_fullFrameSlot) g_fullFrameSlot = g_fullOut->TryAcquireFrame();
+		g_fullWantSlot = wantFull && !g_fullFrameSlot;
+		if (wantFull && g_fullFrameSlot) {
+			g_fullFrameSlot = false;
+			g_fullNeedsRedraw = false;
+			static const float kOpaqueBlack[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+			g_renderer.BeginFrame(*g_fullOut, kOpaqueBlack);
+			g_renderManager.Draw(g_fullSurfaces, g_renderer, &g_font);
 			g_renderer.EndFrame();
 			g_lastPresentMs = NowMs();
 			++statDraws;
@@ -1749,8 +2012,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_audio.Uninit();
 	g_renderer.Uninit();
 	if (g_hDesktopWnd) DestroyWindow(g_hDesktopWnd);
+	if (g_hFullWnd) DestroyWindow(g_hFullWnd);
+	if (g_fullIcon) DestroyIcon(g_fullIcon);
 	UnregisterClassW(kClassName, hInstance);
 	UnregisterClassW(kDesktopClassName, hInstance);
+	UnregisterClassW(kFullClassName, hInstance);
 	if (g_restartRequested) RestartSelf();
 	return 0;
 }

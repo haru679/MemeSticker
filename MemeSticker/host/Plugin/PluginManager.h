@@ -34,7 +34,8 @@ public:
     // redraw はオーバーレイ、redrawDesktop はデスクトップ層。描き直しは、
     // そのDLLのサーフェスがある層だけに回す（オーバーレイのゲームが毎フレーム描いても、
     // デスクトップ層は止まったまま）。
-    struct FrameResult { bool redraw = false; bool redrawDesktop = false; int updated = 0; };
+    // redrawFull は疑似フルスクリーン層。
+    struct FrameResult { bool redraw = false; bool redrawDesktop = false; bool redrawFull = false; int updated = 0; };
     FrameResult UpdateAll(long long nowMs, bool overlayPaused, bool forceContinuous);
 
     // 起こす（入力が来た等）。段階1以上のDLLは、起こされた時だけ更新される。
@@ -141,6 +142,8 @@ public:
     // pluginId から表示名を引く（見つからなければ空文字）。
     // 基盤の名前は呼ぶ側が持つ（ここはDLLの分だけを答える）。
     std::string DisplayNameOf(int pluginId) const;
+    // plugin.json の icon のファイルの場所（無ければ空）。ウィンドウのアイコン（Alt+Tab 等）に使う
+    std::wstring IconPathOf(int pluginId) const;
 
     // ロード済みの一覧をIDの昇順で返す（ランチャーの表示用）。
     // 一覧表示用。識別は name、それ以外は人に見せる情報。
@@ -171,6 +174,11 @@ public:
     // デスクトップ層の物が、その点で他のアプリに隠れていないかを確かめる手段を差す
     //（Z順をたどるのはホストの Windows 依存の部分。差していなければ隠れていないとみなす）
     void SetDesktopVisibleQuery(std::function<bool(int x, int y)> fn) { m_desktopVisibleAt = std::move(fn); }
+
+    // 疑似フルスクリーン層の台帳を差す。LoadAll より先に呼ぶこと（デスクトップ層と同じ扱い）
+    void SetFullscreenSurfaces(SurfaceManager* full) { m_full = full; }
+    // 疑似フルスクリーンのウィンドウが、その点で他のアプリに隠れていないか（IsTopmostAt で使う）
+    void SetFullscreenVisibleQuery(std::function<bool(int x, int y)> fn) { m_fullVisibleAt = std::move(fn); }
 
     // カーソル位置の供給元を差す。LoadAll より先に呼ぶこと。
     void SetCursorSource(const int* x, const int* y) { m_cursorX = x; m_cursorY = y; }
@@ -211,9 +219,9 @@ public:
     }
 
     // キーボードの受け取りを実際に行う手段を差す（ホストのウィンドウ側の仕事）。
-    //   take      … オーバーレイを前面にする。できたら true
-    //   isFocused … オーバーレイが今前面か
-    void SetKeyboardFocusSink(std::function<bool()> take, std::function<bool()> isFocused) {
+    //   take      … オーバーレイ（fullscreen なら疑似フルスクリーンのウィンドウ）を前面にする。できたら true
+    //   isFocused … オーバーレイか疑似フルスクリーンのウィンドウが今前面か
+    void SetKeyboardFocusSink(std::function<bool(bool fullscreen)> take, std::function<bool()> isFocused) {
         m_takeKeyboard = std::move(take);
         m_isKeyboardFocused = std::move(isFocused);
     }
@@ -236,6 +244,7 @@ private:
         HostApi     api = {};          // このプラグイン専用の窓口
         SurfaceManager* surfaces = nullptr; // CreateSurface 実体が使う（作る先はいつもここ）
         SurfaceManager* desktop = nullptr;  // デスクトップ層の台帳（層を移ったサーフェスがいる）
+        SurfaceManager* fullscreen = nullptr;  // 疑似フルスクリーン層の台帳
         AssetManager*   assets = nullptr;   // LoadImage 実体が使う
         AudioManager*   audio = nullptr;    // LoadSound/Play 実体が使う
         PluginManager*  manager = nullptr;  // 自分を管理している側（RequestStop 用）
@@ -245,6 +254,7 @@ private:
         bool running = false;               // 今動いているか（OnInit 済みか）
         bool visible = true;                // 画面に出ているか（動作とは別）
         int  iconAsset = 0;                 // plugin.json の icon を読んだもの（0=無し）
+        std::wstring iconPath;              // そのファイルの場所（空=無し）
         std::wstring dllDir;                // このDLLがあるフォルダ。素材の相対パス解決の基準
         int  pluginId = 0;                  // 識別ID（読込順の連番。実行時のみ有効）
 
@@ -303,6 +313,7 @@ private:
     template <typename Fn> static void ForEachLedger(Loaded* ld, Fn fn) {
         if (ld->surfaces) fn(*ld->surfaces);
         if (ld->desktop)  fn(*ld->desktop);
+        if (ld->fullscreen) fn(*ld->fullscreen);
     }
 
     // 窓口の実体（C関数）。host トークンから Loaded を復元する。
@@ -403,7 +414,7 @@ private:
 
     std::function<void()> m_onChanged;
     std::function<void(bool)> m_setCursorVisible;
-    std::function<bool()> m_takeKeyboard;        // キーボードの受け取り（ホスト側の手段）
+    std::function<bool(bool)> m_takeKeyboard;    // キーボードの受け取り（ホスト側の手段）
     std::function<bool()> m_isKeyboardFocused;
     std::function<bool(const std::string&, std::string&)> m_openFileDialog;
 
@@ -422,6 +433,9 @@ private:
     // デスクトップ層の台帳（所有はホスト側）と、その点で見えているかの問い合わせ
     SurfaceManager* m_desktop = nullptr;
     std::function<bool(int, int)> m_desktopVisibleAt;
+    // 疑似フルスクリーン層の台帳（所有はホスト側）と、その点で見えているかの問い合わせ
+    SurfaceManager* m_full = nullptr;
+    std::function<bool(int, int)> m_fullVisibleAt;
 
     // 時刻（ホストがループの頭で更新する）。無ければ0として扱う。
     const long long* m_nowMs = nullptr;

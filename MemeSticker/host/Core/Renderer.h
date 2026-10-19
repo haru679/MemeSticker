@@ -45,8 +45,9 @@ public:
 	// ウィンドウへの出力を作る。実体は Renderer が持つ（Uninit まで有効）。失敗は nullptr
 	RenderOutput* CreateOutput(HWND hwnd, int width, int height);
 
-	// out を描き先にして、クリア(0,0,0,0)。切り抜きは出力全体に戻る
-	void BeginFrame(RenderOutput& out);
+	// out を描き先にしてクリアする。切り抜きは出力全体に戻る。
+	// clear は {r,g,b,a}（乗算済み）。nullptr なら完全透明（下のウィンドウがそのまま見える）
+	void BeginFrame(RenderOutput& out, const float* clear = nullptr);
 	// 描く範囲を絞る（ピクセル座標）。nullptr で出力全体に戻す。BeginFrame〜EndFrame の間で使う
 	void SetClip(const RECT* clip);
 	void DrawQuad(const RECT& px, float r, float g, float b, float a); // ピクセル座標で矩形描画
