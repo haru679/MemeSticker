@@ -173,7 +173,7 @@ inline bool DecodeSave(const std::string& text, GameState& out) {
 	GameState s;
 	s.money = ReadNonNegInt(j, "money", 0);
 	s.playMs = ReadTime(j, "playTime", 0);
-	s.cracks = ReadCracks(j);   // 亀裂が無い（段1のセーブ）なら新しいゲームと同じ状態
+	s.cracks = ReadCracks(j);   // 亀裂を持たない古いセーブなら、新しいゲームと同じ状態
 
 	out = s;
 	return true;

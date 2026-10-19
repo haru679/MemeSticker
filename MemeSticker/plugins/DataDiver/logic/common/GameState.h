@@ -36,6 +36,6 @@ struct PanelPosition {
 // セーブを消しても設定は残す（遊びの進み具合と、見せ方の好みは別物なので）。
 struct DisplaySettings {
 	bool desktopVisible = true;   // デスクトップ層の物を出すか（亀裂を除く。露店など）
-	bool cracksVisible  = true;   // 亀裂を出すか（段5で使う）
+	bool cracksVisible  = true;   // 亀裂を出すか
 	PanelPosition desktopPanel;   // デスクトップ層の窓の置き場所
 };

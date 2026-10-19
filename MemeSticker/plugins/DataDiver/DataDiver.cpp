@@ -17,6 +17,7 @@
 #include "logic/common/SaveCodec.h"
 #include "logic/desktop/CrackConfig.h"
 #include "platform/SaveFile.h"
+#include "platform/WorkArea.h"
 #include "desktop/DesktopPanel.h"
 #include "desktop/CrackView.h"
 #include "overlay/Terminal.h"
@@ -54,7 +55,7 @@ namespace {
 	std::wstring SavesDir(const DDState* st)       { return st->dir + L"\\saves"; }
 	std::wstring SavePath(const DDState* st)       { return SavesDir(st) + L"\\slot1.json"; }
 	std::wstring BrokenDir(const DDState* st)      { return SavesDir(st) + L"\\broken"; }
-	std::wstring LegacySavePath(const DDState* st) { return st->dir + L"\\save.json"; }   // 10/19 以前の置き場所
+	std::wstring LegacySavePath(const DDState* st) { return st->dir + L"\\save.json"; }   // 古い置き場所（フォルダ直下）
 	std::wstring SettingsPath(const DDState* st)   { return st->dir + L"\\settings.json"; }
 	std::wstring CrackConfigPath(const DDState* st) { return st->dir + L"\\crack.json"; }
 
@@ -82,10 +83,21 @@ namespace {
 		st->clock.Start();
 	}
 
-	// 出現場所を作り直す（おまかせ。種と枠の数で決まる）
+	// 出現場所を作り直す（おまかせ。種と枠の数で決まる）。作業領域の外（タスクバー）は避ける
 	void RebuildSpawnPoints(DDState* st) {
+		int sw = 1920, sh = 1080;
+		if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+		const RECT wa = WorkArea::Get(sw, sh);
+		auto nx = [&](LONG x) { return (int)((long long)x * SpawnLayout::kScale / (sw > 0 ? sw : 1)); };
+		auto ny = [&](LONG y) { return (int)((long long)y * SpawnLayout::kScale / (sh > 0 ? sh : 1)); };
+		std::vector<NormRect> avoid;
+		const int S = SpawnLayout::kScale;
+		if (wa.top > 0)     avoid.push_back(NormRect{ 0, 0, S, ny(wa.top) });
+		if (wa.bottom < sh) avoid.push_back(NormRect{ 0, ny(wa.bottom), S, S });
+		if (wa.left > 0)    avoid.push_back(NormRect{ 0, 0, nx(wa.left), S });
+		if (wa.right < sw)  avoid.push_back(NormRect{ nx(wa.right), 0, S, S });
 		st->spawnPoints = SpawnLayout::Scattered(
-			SpawnLayout::PointCountFor(st->crackRules.slotCount), st->game.cracks.seed);
+			SpawnLayout::PointCountFor(st->crackRules.slotCount), st->game.cracks.seed, avoid, 700, 900);
 	}
 }
 
@@ -126,7 +138,7 @@ namespace {
 			GameState loaded;
 			if (SaveCodec::DecodeSave(text, loaded)) {
 				st->game = loaded;
-				if (st->game.cracks.nextSpawnMs < 0) st->game.cracks.seed = NewSeed();   // 段1のセーブ（亀裂なし）
+				if (st->game.cracks.nextSpawnMs < 0) st->game.cracks.seed = NewSeed();   // 亀裂を持たない古いセーブ
 			}
 			else {
 				// 読めないセーブは消さずに別の所へ残し、新しく始める
@@ -180,6 +192,9 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	if (host->GetPluginDir && host->GetPluginDir(host->host, dir, (int)sizeof(dir)))
 		st->dir = SaveFile::Widen(dir);
 
+	// モヤに使う白い光の玉（色は描く時に掛ける）
+	st->glowTex = host->LoadImage ? host->LoadImage(host->host, "assets\\glow.png") : 0;
+
 	LoadCrackRules(st);
 	LoadAll(st);   // ここで時計も数え始める
 	st->lastSaveMs = st->game.playMs;
@@ -216,7 +231,7 @@ static void DD_OnUpdate(void* self, double /*deltaMs*/) {
 	}
 
 	DesktopPanel::Update(st);
-	++st->flickerTick;
+	st->flickerTick = (uint32_t)(st->game.playMs / 125);   // 見た目のコマは時間で進める（起こされ方に左右されない）
 
 	// 自動セーブ（終了の処理が走らずに落ちた時も、失うのは最大30秒分）
 	if (st->game.playMs - st->lastSaveMs >= kAutoSaveMs) DDSaveGame(st);

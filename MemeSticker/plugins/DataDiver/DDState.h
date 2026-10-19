@@ -10,7 +10,7 @@
 //       desktop\      亀裂のルール・出現場所
 //     desktop\      … デスクトップ層の表示と操作（窓・亀裂）
 //     overlay\      … オーバーレイ層の端末UI
-//     dive\         … 疑似フルスクリーンの潜行（10/21 から）
+//     dive\         … 疑似フルスクリーンの潜行
 //
 //   各部は「自分の表示と操作」だけを持ち、状態はここ（DDState）を読み書きする。
 //   ログは部ごとに見出しを付けて出す（出力ウィンドウで絞り込めるように）。
@@ -55,7 +55,8 @@ struct DDState {
 
 	// desktop\CrackView
 	std::vector<CrackSurface> crackSurfs;
-	uint32_t flickerTick = 0;                // ちらつきの段（起きるたびに進む）
+	uint32_t flickerTick = 0;                // 見た目のコマ番号（起動時間 ÷ 1コマの長さ。時間で進む）
+	int      glowTex = 0;                    // モヤに使う白い光の玉（data\assets\glow.png）
 
 	// overlay\Terminal
 	int  terminalId = -1;
