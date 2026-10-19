@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 #include <commdlg.h>
+#include <shellapi.h>   // CommandLineToArgvW（--dev の判定）
 #include <atomic>
 #include <thread>
 #include "Renderer.h"
@@ -1043,6 +1044,25 @@ void RestartSelf()
 //------------------------------------------------------------
 // エントリポイント
 //------------------------------------------------------------
+// 開発者モードで起動したか。デバッグビルドなら常に、Release でも --dev を付ければ入る。
+// 開発用のホットキー（hotkey.json の "debug": true）を使えるようにする。
+static bool IsDevModeLaunch()
+{
+#ifdef _DEBUG
+	return true;
+#else
+	int argc = 0;
+	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	if (!argv) return false;
+	bool dev = false;
+	for (int i = 1; i < argc; ++i) {
+		if (lstrcmpiW(argv[i], L"--dev") == 0) { dev = true; break; }
+	}
+	LocalFree(argv);
+	return dev;
+#endif
+}
+
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 {
 	// DPIスケーリング環境でも物理ピクセルで扱う宣言（マニフェストでも可）
@@ -1163,6 +1183,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	// 基盤のホットキーを先に読む。一覧の先頭＝発火も最優先になり、
 	// 後から入ったDLLが基盤のキーを止められない（逃げ道の担保）。
+	g_hotkeys.SetDevMode(IsDevModeLaunch());   // 開発用のキーを読むか（読み込みより前に決める）
 	g_hotkeys.LoadFromFile(dir + L"\\hotkey.json", MEMESTICKER_HOST_PLUGINID);
 	// 差分の置き場所は config/_host/hotkey.json（以前の置き場所も読む）
 	g_hotkeys.ApplyOverrides(ConfigHotkeyReadPath(g_configDir, kHostConfigName), MEMESTICKER_HOST_PLUGINID);

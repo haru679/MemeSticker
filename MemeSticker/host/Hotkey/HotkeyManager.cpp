@@ -33,9 +33,14 @@ int HotkeyManager::LoadFromFile(const std::wstring& path, int owner)
 
     std::stringstream ss;
     ss << f.rdbuf();
+    return LoadFromText(ss.str(), owner);
+}
 
+// hotkey.json の中身を読んで一覧へ加える（ファイルを開く所と分けて、テストから呼べるようにした）。
+int HotkeyManager::LoadFromText(const std::string& text, int owner)
+{
     Json j;
-    j.Parse(ss.str());   // 壊れていても読めた分は使う
+    j.Parse(text);   // 壊れていても読めた分は使う
 
     const int n = j.ArrayCount("hotkeys");
     int added = 0;
@@ -46,6 +51,10 @@ int HotkeyManager::LoadFromFile(const std::wstring& path, int owner)
         e.owner = owner;
         e.id = j.GetString(p + "id");
         if (e.id.empty()) continue;            // id が無いものは扱えない
+
+        // 開発用の項目は、開発者モードでなければ一覧に入れない
+        e.debug = j.GetBool(p + "debug", false);
+        if (e.debug && !m_devMode) continue;
 
         e.name = j.GetString(p + "name");
         if (e.name.empty()) e.name = e.id;     // 表示名が無ければ id で代用

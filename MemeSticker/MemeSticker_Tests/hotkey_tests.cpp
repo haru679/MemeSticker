@@ -356,3 +356,38 @@ TEST(HotkeyConflict, ClearsAfterOwnerRemoved) {
     m.RemoveByOwner(3);
     EXPECT_FALSE(m.Conflict(2, "a").shared);
 }
+
+//------------------------------------------------------------
+// 開発用のホットキー（"debug": true）
+//------------------------------------------------------------
+static const char* kDebugHotkeyJson = R"({
+  "hotkeys": [
+    { "id": "normal", "name": "普通",   "key": "Ctrl+Alt+F8" },
+    { "id": "dbg",    "name": "開発用", "key": "Ctrl+Alt+F9", "debug": true }
+  ]
+})";
+
+TEST(HotkeyDebug, SkippedOutsideDevMode) {
+	HotkeyManager m;
+	EXPECT_EQ(m.LoadFromText(kDebugHotkeyJson, 2), 1);
+	ASSERT_EQ(m.Entries().size(), 1u);
+	EXPECT_EQ(m.Entries()[0].id, "normal");
+}
+
+TEST(HotkeyDebug, LoadedInDevMode) {
+	HotkeyManager m;
+	m.SetDevMode(true);
+	EXPECT_EQ(m.LoadFromText(kDebugHotkeyJson, 2), 2);
+	ASSERT_EQ(m.Entries().size(), 2u);
+	EXPECT_FALSE(m.Entries()[0].debug);
+	EXPECT_TRUE(m.Entries()[1].debug);
+}
+
+TEST(HotkeyDebug, SkippedKeyDoesNotFireOrConsume) {
+	HotkeyManager m;
+	m.LoadFromText(kDebugHotkeyJson, 2);
+	const HotkeyCombo c = HotkeyParse("Ctrl+Alt+F9");
+	// 読み込まれていないので、押しても発動せず、キーも他のアプリへ流れる
+	EXPECT_FALSE(m.OnKeyDown(c.mods, c.vk, [](int) { return true; }));
+	EXPECT_TRUE(m.TakeFired().empty());
+}
