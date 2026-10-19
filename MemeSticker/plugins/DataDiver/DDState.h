@@ -20,7 +20,10 @@
 #include "logic/common/GameState.h"
 #include "logic/desktop/CrackSystem.h"
 #include "logic/desktop/SpawnLayout.h"
+#include "logic/dive/Transition.h"
+#include "logic/dive/BonusRoom.h"
 #include "platform/GameClock.h"
+#include "InputState.h"
 #include <string>
 #include <vector>
 
@@ -28,6 +31,8 @@
 enum : int {
 	kSurfDesktopPanel = 0,      // デスクトップ層の窓（desktop\DesktopPanel）
 	kSurfTerminal     = 1,      // オーバーレイ層の端末（overlay\Terminal）
+	kSurfDive         = 2,      // オーバーレイ層の全画面：入る・戻る演出（dive\DiveView）
+	kSurfDiveFull     = 3,      // 疑似フルスクリーン層の全画面：潜行の画面（dive\DiveView）
 	kSurfCrackBase    = 1000,   // 亀裂：1000 + 亀裂の id（desktop\CrackView）
 };
 
@@ -57,9 +62,41 @@ struct DDState {
 	std::vector<CrackSurface> crackSurfs;
 	uint32_t flickerTick = 0;                // 見た目のコマ番号（起動時間 ÷ 1コマの長さ。時間で進む）
 	int      glowTex = 0;                    // モヤに使う白い光の玉（data\assets\glow.png）
+	bool     hideCrack = false;              // 入っている亀裂はデスクトップに出さない（演出の側で描く）
+	uint32_t hiddenCrackId = 0;
+	bool     hasSelected = false;            // 選んでいる亀裂（1回目のダブルクリック。もう一度で入る）
+	uint32_t selectedCrackId = 0;
+	int64_t  selectStartMs = 0;              // 選んだ時の起動時間
+	bool     hasLastClick = false;           // ダブルクリックの判定：1回目のクリック
+	uint32_t lastClickCrack = 0;
+	unsigned long long lastClickTick = 0;
 
 	// overlay\Terminal
 	int  terminalId = -1;
+
+	// dive\DiveView（全画面）
+	struct Dive {
+		enum class Mode { None, Entering, Room, Exiting };
+		Mode   mode = Mode::None;
+		int    surfId = -1;            // オーバーレイの面（演出）。ホストのサーフェスID（-1 = 出していない）
+		int    fullId = -1;            // 疑似フルスクリーンの面（遊ぶ画面）
+		bool   useFull = true;         // 疑似フルスクリーンの層を使うか（基盤に無ければ false にしてオーバーレイで通す）
+		double elapsedMs = 0;          // 今の段（入る・部屋・戻る）に入ってからの時間
+		bool   preview = false;        // 開発用：演出の確認（亀裂を消さず、少し見せて自動で戻る）
+		bool   paused = false;         // ポーズ中（Esc。オーバーレイ1枚の時は前面から外れた時も）
+		bool   focused = true;         // 前面か（前面でない間はキーを受けない）
+		bool   hasCrack = false;       // 実際の亀裂から入ったか（確認用の仮の亀裂なら false）
+		Crack  crack;                  // 入った亀裂（入る演出に使う。確認用なら仮の亀裂）
+		RECT   crackRect{};            // その亀裂が画面のどこにあったか
+		float  colA[3]{}, colB[3]{};   // その亀裂の縁の色（演出と部屋の色に使う）
+		float  startWiden = 1.0f, startTall = 1.0f, startGlow = 1.0f;   // 入る演出の始まりの大きさ（選んで広がっていればそこから）
+		bool   cursorHidden = false;   // 部屋の中でカーソルを消しているか
+		bool   behind = false;         // オーバーレイ1枚の時：前面から外れて、デスクトップ層へ下がっているか
+		BonusRoom room;
+		double stepAccMs = 0;          // 固定の刻みに足りない端数
+		InputState input;
+		TransitionTimings timings;     // data\transition.json
+	} dive;
 };
 
 static const char* kOwnerName = "DataDiver";   // plugin.json の name（ホットキーの問い合わせに使う）

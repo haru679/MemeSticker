@@ -21,6 +21,7 @@
 #include "desktop/DesktopPanel.h"
 #include "desktop/CrackView.h"
 #include "overlay/Terminal.h"
+#include "dive/DiveView.h"
 #include <string>
 #include <climits>
 
@@ -162,8 +163,13 @@ namespace {
 			const long long rest = st->game.cracks.nextSpawnMs - st->game.playMs;
 			take(rest > 0 ? rest : 0);
 		}
-		// 亀裂のちらつき
+		// 亀裂のちらつき・選んだ亀裂の広がりと時間切れ
 		take(CrackView::FlickerIntervalMs(st));
+		if (st->hasSelected) {
+			const TransitionTimings& m = st->dive.timings;
+			const long long since = st->game.playMs - st->selectStartMs;
+			take(since < m.selectMs ? 16 : (long long)m.selectMs + m.selectHoldMs - since);
+		}
 		// 自動セーブ
 		const long long sinceSave = st->game.playMs - st->lastSaveMs;
 		take(sinceSave >= kAutoSaveMs ? 0 : kAutoSaveMs - sinceSave);
@@ -185,6 +191,9 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	st->terminalId = -1;
 	st->crackSurfs.clear();
 	st->checkPanelPos = false;
+	st->hasLastClick = false;
+	st->hasSelected = false;
+	DiveView::Forget(st);
 	st->notice.clear();
 	st->dir.clear();
 
@@ -196,6 +205,7 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	st->glowTex = host->LoadImage ? host->LoadImage(host->host, "assets\\glow.png") : 0;
 
 	LoadCrackRules(st);
+	DiveView::LoadTimings(st);
 	LoadAll(st);   // ここで時計も数え始める
 	st->lastSaveMs = st->game.playMs;
 	CrackSystem::EnsureSlots(st->game.cracks, st->crackRules);
@@ -215,11 +225,13 @@ static void DD_OnShutdown(void* self) {
 	st->panelId = -1;
 	st->terminalId = -1;
 	st->crackSurfs.clear();
+	DiveView::Forget(st);   // 潜っている途中なら、次はその亀裂の前から（亀裂はまだ塞がっていない）
 }
 
-static void DD_OnUpdate(void* self, double /*deltaMs*/) {
+static void DD_OnUpdate(void* self, double deltaMs) {
 	DDState* st = (DDState*)self;
 	DDAdvanceTime(st);
+	DiveView::Update(st, deltaMs);   // 全画面の間だけ毎フレーム（SetContinuous）。それ以外は何もしない
 
 	// 亀裂：時間で生まれる（溢れたら一番古い物を上書き）
 	const int born = CrackSystem::Advance(st->game.cracks, st->crackRules, st->game.playMs,
@@ -230,6 +242,7 @@ static void DD_OnUpdate(void* self, double /*deltaMs*/) {
 		DDLog(L"desktop", L"亀裂が生まれた");
 	}
 
+	CrackView::UpdateSelection(st);
 	DesktopPanel::Update(st);
 	st->flickerTick = (uint32_t)(st->game.playMs / 125);   // 見た目のコマは時間で進める（起こされ方に左右されない）
 
@@ -244,18 +257,32 @@ static void DD_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 	DDState* st = (DDState*)self;
 	if (surfaceId == kSurfDesktopPanel)   DesktopPanel::Draw(st, dc);
 	else if (surfaceId == kSurfTerminal)  Terminal::Draw(st, dc);
+	else if (surfaceId == kSurfDive || surfaceId == kSurfDiveFull) DiveView::Draw(st, dc);   // 2枚とも同じ絵（切り替えの継ぎ目を見せない）
 	else if (CrackView::Owns(surfaceId))  CrackView::Draw(st, surfaceId, dc);
 }
 
 static int DD_OnHitTest(void* self, int surfaceId, const HitTestContext* hc) {
 	DDState* st = (DDState*)self;
 	if (CrackView::Owns(surfaceId)) return CrackView::HitTest(st, surfaceId, hc);
-	return 1;   // 窓と端末は全体が不透明（掴んで動かせる）
+	return 1;   // 窓・端末・全画面は全体が不透明
 }
 
 static void DD_OnKey(void* self, int vk, int down) {
 	DDState* st = (DDState*)self;
 	if (vk == VK_LBUTTON && !down) DesktopPanel::OnMouseUp(st);
+	if (DiveView::IsActive(st)) {
+		DiveView::OnKey(st, vk, down != 0);
+		return;
+	}
+	// 亀裂をダブルクリック → 選ぶ（広がって待つ）→ もう一度ダブルクリック → 入る
+	// （小窓を作るまでの仮の操作。小窓ができたら、1回目で小窓を出し「入る」で入る）
+	uint32_t id = 0;
+	if (vk == VK_LBUTTON && down && CrackView::OnMouseDown(st, id)) {
+		if (const Crack* c = CrackSystem::Find(st->game.cracks, id)) {
+			if (CrackView::IsSelected(st, id)) DiveView::Begin(st, c, false);
+			else CrackView::Select(st, id);
+		}
+	}
 }
 
 static void DD_OnHotkey(void* self, const char* id) {
@@ -275,9 +302,13 @@ static void DD_OnHotkey(void* self, const char* id) {
 		CrackView::Sync(st);
 		DDSaveSettings(st);
 	}
+	else if (s == "dive_front") {
+		DiveView::BringBack(st);
+	}
 	else if (s == "debug_reset") {
 		// セーブを消して最初から。表示の設定と、壊れたセーブの記録は残す
 		if (!st->dir.empty()) SaveFile::Remove(SavePath(st));
+		CrackView::Deselect(st);
 		NewGame(st);
 		st->lastSaveMs = 0;
 		CrackSystem::EnsureSlots(st->game.cracks, st->crackRules);
@@ -305,6 +336,14 @@ static void DD_OnHotkey(void* self, const char* id) {
 		st->game.cracks.nextSpawnMs = st->game.playMs + 3000;
 		DDSaveGame(st);
 		DDLog(L"debug", L"次の亀裂を3秒後にした");
+	}
+	else if (s == "debug_dive") {
+		// 入る演出を確認する。出ている亀裂があればその場所から、無ければ画面の真ん中の仮の亀裂で。
+		// 亀裂は消さず、部屋を少し見せて自動で戻る
+		const Crack* c = nullptr;
+		for (const CrackSurface& cs : st->crackSurfs)
+			if ((c = CrackSystem::Find(st->game.cracks, cs.crackId)) != nullptr) break;
+		DiveView::Begin(st, c, true);
 	}
 	// ホットキーで起こされた後に描き直される（onEvent）。次に起きる時刻は OnUpdate で決め直す
 	st->host->RequestUpdateAfter(st->host->host, 0);

@@ -4,9 +4,11 @@
       "whileStopped": true, "deliverOnStart": true },
     { "id": "desktop", "name": "DataDiver デスクトップ表示の切替", "key": "Ctrl+Alt+Shift+T" },
     { "id": "cracks", "name": "DataDiver 亀裂の表示の切替", "key": "" },
+    { "id": "dive_front", "name": "DataDiver 潜行の画面を手前に戻す", "key": "" },
     { "id": "debug_reset", "name": "（開発）DataDiver セーブを消す", "key": "Ctrl+Alt+F9", "debug": true },
     { "id": "debug_money", "name": "（開発）DataDiver お金を100足す", "key": "Ctrl+Alt+F10", "debug": true },
     { "id": "debug_crack", "name": "（開発）DataDiver 亀裂を出す", "key": "Ctrl+Alt+F11", "debug": true },
-    { "id": "debug_soon", "name": "（開発）DataDiver 次の亀裂を3秒後にする", "key": "Ctrl+Alt+F12", "debug": true }
+    { "id": "debug_soon", "name": "（開発）DataDiver 次の亀裂を3秒後にする", "key": "Ctrl+Alt+F12", "debug": true },
+    { "id": "debug_dive", "name": "（開発）DataDiver 入る演出を確認する", "key": "Ctrl+Alt+F8", "debug": true }
   ]
 }

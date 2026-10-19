@@ -13,6 +13,9 @@
     <Filter Include="logic\desktop">
       <UniqueIdentifier>{a50277e8-1a3e-5986-94b6-096f56c68e53}</UniqueIdentifier>
     </Filter>
+    <Filter Include="logic\dive">
+      <UniqueIdentifier>{c3d1a7e2-5b64-5f0e-9d2a-7e41b8c6f019}</UniqueIdentifier>
+    </Filter>
     <Filter Include="desktop">
       <UniqueIdentifier>{a051c936-7ebe-54ab-89ee-a4a688afa4a7}</UniqueIdentifier>
     </Filter>
@@ -37,6 +40,9 @@
     <ClCompile Include="overlay\Terminal.cpp">
       <Filter>overlay</Filter>
     </ClCompile>
+    <ClCompile Include="dive\DiveView.cpp">
+      <Filter>dive</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="DDState.h" />
@@ -44,6 +50,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\SaveFile.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\WorkArea.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="logic\common\GameState.h">
@@ -70,6 +79,15 @@
     <ClInclude Include="overlay\Terminal.h">
       <Filter>overlay</Filter>
     </ClInclude>
+    <ClInclude Include="dive\DiveView.h">
+      <Filter>dive</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\dive\Transition.h">
+      <Filter>logic\dive</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\dive\BonusRoom.h">
+      <Filter>logic\dive</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="data\plugin.json">
@@ -81,5 +99,14 @@
     <None Include="data\crack.json">
       <Filter>data</Filter>
     </None>
+    <None Include="data\transition.json">
+      <Filter>data</Filter>
+    </None>
+    <Image Include="data\assets\glow.png">
+      <Filter>data</Filter>
+    </Image>
+    <Image Include="data\assets\icon.png">
+      <Filter>data</Filter>
+    </Image>
   </ItemGroup>
 </Project>

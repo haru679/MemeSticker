@@ -20,6 +20,39 @@ namespace CrackView {
 	void Draw(DDState* st, int localId, const DrawContext* dc);
 	int  HitTest(DDState* st, int localId, const HitTestContext* hc);
 
+	// 見せ方の調整（入る演出・小窓で、ふだんより強く見せる時に使う）
+	struct CrackFx {
+		uint32_t tick = 0;          // 見た目のコマ番号
+		float alpha = 1.0f;         // 全体の濃さ
+		float widen = 1.0f;         // 割れ目の太さの倍率（1 = ふだん）
+		float tall = 1.0f;          // 縦の倍率
+		float slice = 1.0f;         // 横のずれの大きさの倍率
+		float glow = 1.0f;          // モヤの強さの倍率
+		int   split = -1;           // 色のずれの幅（-1 = ふだん通り：ずれの瞬間だけ開く）
+		bool  forceGlitch = false;  // このコマを必ず「横のずれ」にする
+		int   extraNoise = 0;       // 砂嵐を増やす数
+		float square = 0.0f;        // 0 = 割れ目の形 / 1 = 上下まで同じ太さ（画面を覆い切る時）
+	};
+	// 亀裂を (cx, cy) を中心に描く。サーフェスの中でも、全画面の演出の中でも使える
+	void Paint(DDState* st, const Crack& c, const DrawContext* dc, int cx, int cy, const CrackFx& fx);
+	// 亀裂が画面のどこに出ているか（モヤを含むサーフェスの範囲）
+	bool ScreenRect(DDState* st, const Crack& c, RECT& out);
+	// 縁の色（演出の帯などに同じ色を使う）
+	void LookColors(DDState* st, const Crack& c, float a[3], float b[3]);
+
+	// 選ぶ（1回目のダブルクリック）：少し広がって、強く見せたまま待つ。もう一度ダブルクリックで入る。
+	// 時間が過ぎた・別の亀裂を選んだ・亀裂が消えたら元に戻る
+	void  Select(DDState* st, uint32_t id);
+	void  Deselect(DDState* st);
+	bool  IsSelected(const DDState* st, uint32_t id);
+	float SelectAmount(const DDState* st);              // 広がり具合 0〜1
+	void  SelectedFx(const DDState* st, CrackFx& fx);   // 選んでいる時の見せ方（入る演出はここから始める）
+	// 時間切れを確かめる。次に起きてほしい ms（選んでいなければ -1）
+	int   UpdateSelection(DDState* st);
+
+	// 左ボタンが押された。亀裂のダブルクリックなら true と、その亀裂の id を返す
+	bool OnMouseDown(DDState* st, uint32_t& doubleClicked);
+
 	// ちらつきの間隔（ms）。表示している亀裂が無ければ -1
 	int  FlickerIntervalMs(const DDState* st);
 }

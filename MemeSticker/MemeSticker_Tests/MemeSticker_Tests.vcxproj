@@ -126,6 +126,7 @@
     <ClCompile Include="AutoStartTest.cpp" />
     <ClCompile Include="cursor_tests.cpp" />
     <ClCompile Include="datadiver_crack_tests.cpp" />
+    <ClCompile Include="datadiver_dive_tests.cpp" />
     <ClCompile Include="datadiver_save_tests.cpp" />
     <ClCompile Include="FrameSchedulerTest.cpp" />
     <ClCompile Include="hotkey_tests.cpp" />

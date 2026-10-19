@@ -6,6 +6,7 @@
   "description": "デスクトップに開く亀裂から、PCの奥に捨てられたデータを回収するゲーム",
   "icon": "assets/icon.png",
   "updatePolicy": "onEvent",
+  "updateRate": 60,
   "defaults": {
     "autoStart": true,
     "focusOnStart": false,

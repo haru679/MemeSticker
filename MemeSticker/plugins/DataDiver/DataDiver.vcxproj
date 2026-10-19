@@ -23,24 +23,32 @@
     <ClCompile Include="desktop\DesktopPanel.cpp" />
     <ClCompile Include="desktop\CrackView.cpp" />
     <ClCompile Include="overlay\Terminal.cpp" />
+    <ClCompile Include="dive\DiveView.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="DDState.h" />
     <ClInclude Include="platform\GameClock.h" />
     <ClInclude Include="platform\SaveFile.h" />
+    <ClInclude Include="platform\WorkArea.h" />
     <ClInclude Include="logic\common\GameState.h" />
     <ClInclude Include="logic\common\SaveCodec.h" />
     <ClInclude Include="logic\desktop\CrackSystem.h" />
     <ClInclude Include="logic\desktop\SpawnLayout.h" />
     <ClInclude Include="logic\desktop\CrackConfig.h" />
+    <ClInclude Include="logic\dive\Transition.h" />
+    <ClInclude Include="logic\dive\BonusRoom.h" />
     <ClInclude Include="desktop\DesktopPanel.h" />
     <ClInclude Include="desktop\CrackView.h" />
     <ClInclude Include="overlay\Terminal.h" />
+    <ClInclude Include="dive\DiveView.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="data\plugin.json" />
     <None Include="data\hotkey.json" />
     <None Include="data\crack.json" />
+    <None Include="data\transition.json" />
+    <Image Include="data\assets\glow.png" />
+    <Image Include="data\assets\icon.png" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

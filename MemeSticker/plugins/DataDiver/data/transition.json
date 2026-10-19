@@ -1,0 +1,19 @@
+{
+  "twitchMs": 300,
+  "tearMs": 480,
+  "rushMs": 2700,
+  "bandsMs": 300,
+  "blackMs": 200,
+  "bootMs": 1800,
+  "crtOnMs": 1220,
+  "ejectMs": 920,
+  "crtOffMs": 720,
+  "holdMs": 510,
+  "revealMs": 1030,
+  "sealMs": 820,
+  "tearWidenPct": 100,
+  "bandCount": 10,
+  "selectMs": 220,
+  "selectHoldMs": 8000,
+  "previewHoldMs": 900
+}

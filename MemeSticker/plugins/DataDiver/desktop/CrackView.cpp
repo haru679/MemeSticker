@@ -67,6 +67,12 @@ namespace {
 
 	uint32_t CrackIdOf(int localId) { return (uint32_t)(localId - kSurfCrackBase); }
 
+	// 選んだ亀裂は広がって見せるので、サーフェスも大きくする（真ん中は動かさない）
+	constexpr float kSelWiden = 1.5f, kSelTall = 1.15f, kSelGlow = 1.7f, kSelSlice = 1.4f;
+	constexpr float kSelSurfW = 1.6f, kSelSurfH = 1.3f;
+
+	bool IsSelectedId(const DDState* st, uint32_t id) { return st->hasSelected && st->selectedCrackId == id; }
+
 	Placement PlacementFor(const DDState* st, const Crack& c) {
 		const Look& lk = LookOf(st, c);
 		int sw = 1920, sh = 1080;
@@ -79,6 +85,11 @@ namespace {
 		// モヤまで含めて、タスクバーなど作業領域の外にかからないように内側へ寄せる
 		RECT r{ cx - lk.w / 2, cy - lk.h / 2, cx - lk.w / 2 + lk.w, cy - lk.h / 2 + lk.h };
 		WorkArea::Clamp(r, WorkArea::Get(sw, sh));
+		if (IsSelectedId(st, c.id)) {
+			const int mx = (int)(r.left + r.right) / 2, my = (int)(r.top + r.bottom) / 2;
+			const int w = (int)(lk.w * kSelSurfW), h = (int)(lk.h * kSelSurfH);
+			return Placement{ Anchor::TopLeft, mx - w / 2, my - h / 2, w, h };
+		}
 		return Placement{ Anchor::TopLeft, (int)r.left, (int)r.top, lk.w, lk.h };
 	}
 
@@ -210,7 +221,8 @@ void CrackView::Sync(DDState* st) {
 	// 出すべき亀裂（通常の枠だけ。取り置きはデスクトップに出さない）
 	std::vector<uint32_t> want;
 	if (st->settings.cracksVisible)
-		for (const Crack& c : st->game.cracks.slots) if (c.active) want.push_back(c.id);
+		for (const Crack& c : st->game.cracks.slots)
+			if (c.active && !(st->hideCrack && c.id == st->hiddenCrackId)) want.push_back(c.id);   // 入っている亀裂は演出の側で描く
 
 	for (size_t i = 0; i < st->crackSurfs.size(); ) {
 		const CrackSurface& s = st->crackSurfs[i];
@@ -244,72 +256,113 @@ void CrackView::Draw(DDState* st, int localId, const DrawContext* dc) {
 	const uint32_t id = CrackIdOf(localId);
 	const Crack* c = CrackSystem::Find(st->game.cracks, id);
 	if (!c) return;
-	const Look& lk = LookOf(st, *c);
-	const bool fading = (CrackSystem::NextToBeReplaced(st->game.cracks) == id);
-	const float a = fading ? 0.5f : 1.0f;   // 次に上書きされる亀裂は薄く
+	CrackFx fx;
+	fx.tick = st->flickerTick;
+	fx.alpha = (CrackSystem::NextToBeReplaced(st->game.cracks) == id) ? 0.5f : 1.0f;   // 次に上書きされる亀裂は薄く
+	if (IsSelectedId(st, id)) {
+		SelectedFx(st, fx);
+		fx.alpha = 1.0f;
+	}
+	Paint(st, *c, dc, dc->width / 2, dc->height / 2, fx);
+}
 
-	const uint32_t tick = st->flickerTick;
-	const int w = dc->width, hgt = dc->height;
-	const int cx = w / 2;
-	const int rowH = lk.coreH / kRows;
+void CrackView::Paint(DDState* st, const Crack& c, const DrawContext* dc, int cx, int cy, const CrackFx& fx) {
+	const uint32_t id = c.id;
+	const Look& lk = LookOf(st, c);
+	const float a = fx.alpha;
+	const uint32_t tick = fx.tick;
+	const float widen = (std::max)(0.05f, fx.widen);   // 1 未満は閉じていく途中（戻る演出）
+	const float tall = (std::max)(0.2f, fx.tall);
+
+	const int rowH = (std::max)(1, (int)(lk.coreH / kRows * tall + 0.5f));
 	const int coreH = rowH * kRows;
-	const int top = (hgt - coreH) / 2;
+	const int top = cy - coreH / 2;
+	// モヤの範囲（広がる時は一緒に大きくする）
+	const int w = (int)(lk.w * (1.0f + (widen - 1.0f) * 0.5f));
+	const int hgt = (int)(lk.h * tall);
 
 	// モヤ：ゆっくり明滅（約3秒で1周）。亀裂ごとに位相をずらす
 	const float phase = (float)((tick * (uint32_t)kFrameMs + (id * 997u) % 3000u) % 3000u) / 3000.0f;
 	const float breath = 0.78f + 0.22f * std::sin(phase * 6.2831853f);
-	// ふだんの強さ。小窓を開いている時・入る瞬間はこれより強くする
-	Glow(st, dc, cx, hgt / 2, w, hgt, lk.edgeA, 0.30f * breath * a);
-	Glow(st, dc, cx, hgt / 2, w * 6 / 10, hgt * 8 / 10, lk.edgeB, 0.20f * breath * a);
+	Glow(st, dc, cx, cy, w, hgt, lk.edgeA, 0.30f * breath * a * fx.glow);
+	Glow(st, dc, cx, cy, w * 6 / 10, hgt * 8 / 10, lk.edgeB, 0.20f * breath * a * fx.glow);
 
 	// 走査線：モヤの真ん中の範囲にだけ、薄い横線
 	for (int y = top - 6; y < top + coreH + 6; y += 3)
 		Fill(dc, cx - w / 3, y, cx + w / 3, y + 1, 1.0f, 1.0f, 1.0f, 0.05f * a);
 
+	// 形：太さと縦は広がりに合わせて伸ばす。横のガタつきも少し大きくする
 	Row rows[kRows];
 	Shape(id, lk, rows);
+	const float offScale = (std::min)(widen, 4.0f);
+	int maxHalf = 1;
+	for (int r = 0; r < kRows; ++r) {
+		rows[r].half = (std::max)(1, (int)(rows[r].half * widen + 0.5f));
+		rows[r].off = (int)(rows[r].off * offScale);
+		maxHalf = (std::max)(maxHalf, rows[r].half);
+	}
+	// 四角へ寄せる：上下の細い所も太くして、画面の四隅まで覆えるようにする
+	if (fx.square > 0.0f) {
+		const float q = (std::min)(1.0f, fx.square);
+		for (int r = 0; r < kRows; ++r) {
+			rows[r].half = (int)(rows[r].half + (maxHalf - rows[r].half) * q);
+			rows[r].off = (int)(rows[r].off * (1.0f - q));
+		}
+	}
 	bool glitch = false, prevGlitch = false;
 	int shift[kRows], prevShift[kRows];
 	Shifts(id, tick, glitch, shift);
 	Shifts(id, tick - 1, prevGlitch, prevShift);
+	if (fx.forceGlitch && !glitch) {
+		glitch = true;
+		for (int r = 0; r < kRows; ++r) shift[r] = (int)(CrackSystem::Mix(id * 7u + tick * 131u + (uint32_t)r * 17u) % 15) - 7;
+	}
+	for (int r = 0; r < kRows; ++r) {
+		shift[r] = (int)(shift[r] * fx.slice);
+		prevShift[r] = (int)(prevShift[r] * fx.slice);
+	}
+	const int split = (fx.split >= 0) ? fx.split : (glitch ? 3 : 0);
 
 	// 残像：1つ前のコマを少し横にずらして薄く
-	Core(dc, lk, rows, prevShift, cx + 2, top, rowH, 0, (glitch ? 0.45f : 0.22f) * a, true);
+	Core(dc, lk, rows, prevShift, cx + 2 + (int)(fx.slice - 1.0f), top, rowH, 0, (glitch ? 0.45f : 0.22f) * a, true);
 
 	// 枝：割れ目の途中から斜めに数段だけ伸びる（深いほど多い）
 	for (int b = 0; b < lk.branches; ++b) {
 		const uint32_t k = CrackSystem::Mix(id * 131u + (uint32_t)b * 17u);
 		const int row = 3 + (int)(k % (uint32_t)(kRows - 6));
 		const int dir = ((k >> 8) & 1) ? 1 : -1;
-		int x = cx + rows[row].off + shift[row];
+		int x = cx + rows[row].off + shift[row] + dir * rows[row].half / 2;
 		int y = top + row * rowH;
 		for (int step = 0; step < 3; ++step) {
-			x += dir * 5;
+			x += dir * (int)(5 * widen);
 			y += rowH / 2 + 1;
-			const int hw = 2 - step / 2;
+			const int hw = (int)((2 - step / 2) * widen);
 			Fill(dc, x - hw - 1, y, x + hw - 1, y + rowH / 2 + 1, lk.edgeA[0], lk.edgeA[1], lk.edgeA[2], 0.6f * a);
 			Fill(dc, x - hw, y, x + hw, y + rowH / 2 + 1, 0.02f, 0.01f, 0.05f, 0.9f * a);
 		}
 	}
 
 	// 割れ目の本体。横のずれの瞬間は色のずれも大きく開く
-	Core(dc, lk, rows, shift, cx, top, rowH, glitch ? 3 : 0, a, false);
+	Core(dc, lk, rows, shift, cx, top, rowH, split, a, false);
 	Depth(dc, lk, id, tick, rows, shift, cx, top, rowH, a);
 
 	// 上下の端を色で閉じる（途中で切れて見えないように）
 	{
 		const int xt = cx + rows[0].off + shift[0];
 		const int xb = cx + rows[kRows - 1].off + shift[kRows - 1];
-		Fill(dc, xt - kEdge, top - 3, xt + kEdge, top + 1, lk.edgeA[0], lk.edgeA[1], lk.edgeA[2], kCapA * a);
-		Fill(dc, xb - kEdge, top + coreH - 1, xb + kEdge, top + coreH + 3, lk.edgeB[0], lk.edgeB[1], lk.edgeB[2], kCapA * a);
+		const int capW = kEdge + rows[0].half / 2;
+		Fill(dc, xt - capW, top - 3, xt + capW, top + 1, lk.edgeA[0], lk.edgeA[1], lk.edgeA[2], kCapA * a);
+		Fill(dc, xb - capW, top + coreH - 1, xb + capW, top + coreH + 3, lk.edgeB[0], lk.edgeB[1], lk.edgeB[2], kCapA * a);
 	}
 
 	// 砂嵐の点と、色の固まった小さな四角（コマごとに場所が変わる）
-	for (int i = 0; i < 5; ++i) {
+	const int noise = 5 + fx.extraNoise;
+	for (int i = 0; i < noise; ++i) {
 		const uint32_t k = CrackSystem::Mix(id * 911u + (uint32_t)i * 13u + tick * 29u);
-		const int sx = cx - w / 3 + (int)(k % (uint32_t)(w * 2 / 3));
+		const int span = (std::max)(1, w * 2 / 3);
+		const int sx = cx - w / 3 + (int)(k % (uint32_t)span);
 		const int sy = top + (int)((k >> 10) % (uint32_t)coreH);
-		if (i < 3) {
+		if (i % 5 < 3) {
 			const float v = 0.6f + (float)((k >> 20) % 40) / 100.0f;
 			Fill(dc, sx, sy, sx + 2, sy + 2, v, v, v, 0.7f * a);
 		}
@@ -320,6 +373,101 @@ void CrackView::Draw(DDState* st, int localId, const DrawContext* dc) {
 		}
 	}
 	// 深さの数字は出さない。ダブルクリックで出す小窓で見せる
+}
+
+float CrackView::SelectAmount(const DDState* st) {
+	if (!st->hasSelected) return 0.0f;
+	const int len = st->dive.timings.selectMs;
+	const double t = len > 0 ? (double)(st->game.playMs - st->selectStartMs) / len : 1.0;
+	const float u = (float)(std::max)(0.0, (std::min)(1.0, t));
+	return 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);   // 最初に速く開き、ゆっくり止まる
+}
+
+void CrackView::SelectedFx(const DDState* st, CrackFx& fx) {
+	const float u = SelectAmount(st);
+	fx.widen = 1.0f + (kSelWiden - 1.0f) * u;
+	fx.tall = 1.0f + (kSelTall - 1.0f) * u;
+	fx.glow = 1.0f + (kSelGlow - 1.0f) * u;
+	fx.slice = 1.0f + (kSelSlice - 1.0f) * u;
+	fx.extraNoise = (int)(3 * u);
+	fx.forceGlitch = (fx.tick % 6u) == 0;   // ふだんより乱れが多い
+	if (u >= 1.0f) fx.split = (fx.tick % 6u) == 0 ? 4 : 1;   // 色のずれが少し開いたまま
+}
+
+void CrackView::Select(DDState* st, uint32_t id) {
+	if (st->hasSelected && st->selectedCrackId != id) Deselect(st);
+	DDAdvanceTime(st);
+	st->hasSelected = true;
+	st->selectedCrackId = id;
+	st->selectStartMs = st->game.playMs;
+	for (const CrackSurface& s : st->crackSurfs) {
+		if (s.crackId != id) continue;
+		if (const Crack* c = CrackSystem::Find(st->game.cracks, id)) {
+			st->host->MoveSurface(st->host->host, s.hostId, PlacementFor(st, *c));
+			st->host->BringToFront(st->host->host, s.hostId);
+		}
+	}
+	DDLog(L"desktop", L"亀裂を選んだ（もう一度ダブルクリックで入る）");
+}
+
+void CrackView::Deselect(DDState* st) {
+	if (!st->hasSelected) return;
+	const uint32_t id = st->selectedCrackId;
+	st->hasSelected = false;
+	for (const CrackSurface& s : st->crackSurfs) {
+		if (s.crackId != id) continue;
+		if (const Crack* c = CrackSystem::Find(st->game.cracks, id))
+			st->host->MoveSurface(st->host->host, s.hostId, PlacementFor(st, *c));
+	}
+}
+
+bool CrackView::IsSelected(const DDState* st, uint32_t id) { return IsSelectedId(st, id); }
+
+int CrackView::UpdateSelection(DDState* st) {
+	if (!st->hasSelected) return -1;
+	const TransitionTimings& m = st->dive.timings;
+	const int64_t since = st->game.playMs - st->selectStartMs;
+	if (!CrackSystem::Find(st->game.cracks, st->selectedCrackId) || since >= (int64_t)m.selectMs + m.selectHoldMs) {
+		Deselect(st);
+		DDLog(L"desktop", L"選んだ亀裂を元に戻した");
+		return -1;
+	}
+	if (since < m.selectMs) return 16;   // 広がっている間だけ滑らかに
+	return (int)((int64_t)m.selectMs + m.selectHoldMs - since);
+}
+
+bool CrackView::ScreenRect(DDState* st, const Crack& c, RECT& out) {
+	const Placement p = PlacementFor(st, c);
+	out = RECT{ p.offX, p.offY, p.offX + p.w, p.offY + p.h };   // 亀裂は左上基準で置いている
+	return true;
+}
+
+void CrackView::LookColors(DDState* st, const Crack& c, float a[3], float b[3]) {
+	const Look& lk = LookOf(st, c);
+	for (int i = 0; i < 3; ++i) { a[i] = lk.edgeA[i]; b[i] = lk.edgeB[i]; }
+}
+
+bool CrackView::OnMouseDown(DDState* st, uint32_t& doubleClicked) {
+	// カーソルの下で一番手前にある亀裂（隠れている所は基盤が 0 を返す）
+	uint32_t hit = 0;
+	bool any = false;
+	for (const CrackSurface& s : st->crackSurfs) {
+		if (st->host->IsTopmostAt(st->host->host, s.hostId)) { hit = s.crackId; any = true; break; }
+	}
+	if (!any) { st->lastClickCrack = 0; st->hasLastClick = false; return false; }
+
+	const unsigned long long now = GetTickCount64();
+	const bool dbl = st->hasLastClick && st->lastClickCrack == hit &&
+		now - st->lastClickTick <= (unsigned long long)GetDoubleClickTime();
+	if (dbl) {
+		st->hasLastClick = false;   // 3回目のクリックで、もう一度ダブルクリックにならないように
+		doubleClicked = hit;
+		return true;
+	}
+	st->hasLastClick = true;
+	st->lastClickCrack = hit;
+	st->lastClickTick = now;
+	return false;
 }
 
 int CrackView::HitTest(DDState*, int, const HitTestContext* hc) {
