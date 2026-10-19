@@ -1,0 +1,14 @@
+{
+  "name": "DataDiver",
+  "displayName": "DataDiver",
+  "author": "",
+  "version": "0.1.0",
+  "description": "デスクトップに開く亀裂から、PCの奥に捨てられたデータを回収するゲーム",
+  "icon": "assets/icon.png",
+  "updatePolicy": "onEvent",
+  "defaults": {
+    "autoStart": true,
+    "focusOnStart": false,
+    "keepUpdating": false
+  }
+}

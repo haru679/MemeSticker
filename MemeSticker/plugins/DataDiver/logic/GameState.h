@@ -1,0 +1,37 @@
+//============================================================
+// GameState — DataDiver のセーブする全状態と、表示の設定
+//
+//   ロジック（logic\）は Windows にも基盤にも依存しない。GoogleTestで単体検証できる。
+//   段1はお金と稼働時間だけ。段2以降で倉庫・鞄・図鑑・強化・亀裂…を足していく。
+//   形を変えたら SaveCodec の版番号を上げ、古いセーブの読み替えを書く。
+//============================================================
+#pragma once
+#include <cstdint>
+
+struct GameState {
+	int     money = 0;    // 所持金（0以上）
+
+	// ゲームが動いていた合計の時間（ms）。亀裂が開く・客が来る時刻の基準になる。
+	// PCのスリープ中・電源オフ中・このプラグインの停止中は進まない（GameClock.h）。
+	// 動いている間は ms で数え、保存する時は「秒」と「端数のms」に分けて書く（SaveCodec）。
+	int64_t playMs = 0;
+};
+
+// 窓の置き場所。基盤の状態表示・通知と同じく「9方向の基準＋ずらし量」で持つ。
+// custom = false なら既定の位置（DLLが決める）。ドラッグして離した時に記録する。
+// anchor は Placement.h の Anchor の番号（0=左上 … 8=右下）。logic\ は Windows に
+// 依存させないため、Placement.h は読まずに番号で持つ。
+struct PanelPosition {
+	bool custom = false;
+	int  anchor = 0;
+	int  offX = 0;
+	int  offY = 0;
+};
+
+// 表示の設定。セーブとは別のファイル（settings.json）に持つ。
+// セーブを消しても設定は残す（遊びの進み具合と、見せ方の好みは別物なので）。
+struct DisplaySettings {
+	bool desktopVisible = true;   // デスクトップ層の物を出すか（亀裂を除く。露店など）
+	bool cracksVisible  = true;   // 亀裂を出すか（段5で使う）
+	PanelPosition desktopPanel;   // デスクトップ層の窓の置き場所
+};
