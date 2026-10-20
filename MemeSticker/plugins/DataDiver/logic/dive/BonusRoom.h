@@ -13,11 +13,18 @@
 #include <cmath>
 #include <vector>
 
-// 落ちている素材1つ（item は素材の定義の番号。ItemCatalog の並び）
+// 落ちている素材1つ（item は素材の定義の番号。ItemCatalog の並び。rarity は 1〜5）
 struct Pickup {
 	float x = 0, y = 0;
 	int   item = 0;
+	int   rarity = 1;
 	bool  taken = false;
+};
+
+// 拾った素材1つ
+struct BagItem {
+	int item = 0;
+	int rarity = 1;
 };
 
 // 1刻み分の入力の命令
@@ -44,7 +51,7 @@ struct BonusRoom {
 	// 落ちている素材と、拾った物（拾った順に素材の番号）
 	std::vector<Pickup> pickups;
 	float pickRadius = 26.0f;   // プレイヤーの真ん中からこの距離に入ったら拾う
-	std::vector<int> bag;
+	std::vector<BagItem> bag;
 	long  lastPickStep = -1;    // 最後に拾った刻み（拾った知らせを少しの間出す）
 
 	bool  reachedExit = false;
@@ -71,7 +78,7 @@ inline void Step(BonusRoom& r, const DiveCommand& cmd) {
 		const float dx = p.x - r.px, dy = p.y - r.py;
 		if (dx * dx + dy * dy > r.pickRadius * r.pickRadius) continue;
 		p.taken = true;
-		r.bag.push_back(p.item);
+		r.bag.push_back(BagItem{ p.item, p.rarity });
 		r.lastPickStep = r.steps;
 	}
 

@@ -71,7 +71,7 @@ void Terminal::Draw(DDState* st, const DrawContext* dc) {
 		for (const ItemStack& it : st->game.stash) {
 			const ItemDef* def = st->items.Find(it.id);
 			char one[64];
-			snprintf(one, sizeof(one), "%s×%d　", def ? def->name.c_str() : it.id.c_str(), it.count);
+			snprintf(one, sizeof(one), "%s★%d×%d　", def ? def->name.c_str() : it.id.c_str(), it.rarity, it.count);
 			if (dc->TextWidth && dc->TextWidth(dc->impl, (list + one).c_str()) > dc->width - 40) { list += "…"; break; }
 			list += one;
 		}

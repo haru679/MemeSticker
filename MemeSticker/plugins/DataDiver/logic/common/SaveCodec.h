@@ -155,13 +155,14 @@ inline void WriteStacks(JsonWriter& w, const char* key, const std::vector<ItemSt
 		if (s.id.empty() || s.count <= 0) continue;
 		w.BeginObject();
 		w.Str("id", s.id);
+		w.Int("r", s.rarity);
 		w.Int("n", s.count);
 		w.EndObject();
 	}
 	w.EndArray();
 }
 
-// 同じ種類が2行あればまとめる。個数0・名前の無い行は捨てる
+// 同じ種類・レア度が2行あればまとめる。個数0・名前の無い行は捨てる。レア度は1〜5に丸める
 inline std::vector<ItemStack> ReadStacks(const Json& j, const std::string& key) {
 	std::vector<ItemStack> out;
 	const int n = j.ArrayCount(key);
@@ -169,15 +170,18 @@ inline std::vector<ItemStack> ReadStacks(const Json& j, const std::string& key) 
 		const std::string p = key + "." + std::to_string(i) + ".";
 		const std::string id = j.GetString(p + "id");
 		const int count = ReadNonNegInt(j, p + "n", 0);
+		int rarity = ReadNonNegInt(j, p + "r", 1);   // 無ければ ★1
+		if (rarity < 1) rarity = 1;
+		if (rarity > 5) rarity = 5;
 		if (id.empty() || count <= 0) continue;
 		bool merged = false;
 		for (ItemStack& s : out) {
-			if (s.id != id) continue;
+			if (s.id != id || s.rarity != rarity) continue;
 			const long long v = (long long)s.count + count;
 			s.count = v > 2000000000LL ? 2000000000 : (int)v;
 			merged = true;
 		}
-		if (!merged) out.push_back(ItemStack{ id, count });
+		if (!merged) out.push_back(ItemStack{ id, rarity, count });
 	}
 	return out;
 }

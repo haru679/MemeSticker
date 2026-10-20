@@ -297,7 +297,7 @@ namespace {
 			if (p.taken || p.item < 0 || p.item >= (int)st->items.defs.size()) continue;
 			const ItemDef& def = st->items.defs[(size_t)p.item];
 			float rc[3], rb[3];
-			RarityColors(st, def.rarity, rc, rb);
+			RarityColors(st, p.rarity, rc, rb);
 			const float bob = 4.0f * std::sin((float)d.elapsedMs / 400.0f + p.x * 0.01f);
 			const int x = sx(p.x), y = sy(p.y + bob);
 			if (x < -60 || x > W + 60 || y < -60 || y > H + 60) continue;
@@ -339,13 +339,15 @@ namespace {
 			dc->DrawTextColor(dc->impl, bag, W - 24 - bw, 20, 1.0f, 1.0f, 1.0f, 0.9f);
 			const long since = r.steps - r.lastPickStep;
 			if (r.lastPickStep >= 0 && since < 90 && !r.bag.empty()) {
-				const int idx = r.bag.back();
-				if (idx >= 0 && idx < (int)st->items.defs.size()) {
-					const ItemDef& def = st->items.defs[(size_t)idx];
-					char msg[96];
-					snprintf(msg, sizeof(msg), "＋ %s（.%s）", def.name.c_str(), def.id.c_str());
+				const BagItem last = r.bag.back();
+				if (last.item >= 0 && last.item < (int)st->items.defs.size()) {
+					const ItemDef& def = st->items.defs[(size_t)last.item];
+					std::string stars;
+					for (int i = 0; i < last.rarity; ++i) stars += "★";
+					char msg[128];
+					snprintf(msg, sizeof(msg), "＋ %s（.%s）%s", def.name.c_str(), def.id.c_str(), stars.c_str());
 					float rc[3], rb[3];
-					RarityColors(st, def.rarity, rc, rb);
+					RarityColors(st, last.rarity, rc, rb);
 					const int mw = dc->TextWidth ? dc->TextWidth(dc->impl, msg) : 0;
 					const float a = since < 60 ? 1.0f : 1.0f - (since - 60) / 30.0f;
 					dc->DrawTextColor(dc->impl, msg, W - 24 - mw, 20 + lh, rc[0], rc[1], rc[2], a);
