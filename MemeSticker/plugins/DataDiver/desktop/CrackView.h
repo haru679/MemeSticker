@@ -15,6 +15,10 @@ namespace CrackView {
 	void Sync(DDState* st);
 	// 全部消す（停止時など）
 	void Clear(DDState* st);
+	// 消える演出の終わった物を片付ける（OnUpdate から）
+	void UpdateFades(DDState* st);
+	// 消える演出を描く（Draw から）
+	void DrawFade(DDState* st, const CrackFade& f, const DrawContext* dc);
 
 	bool Owns(int localId);   // この番号が亀裂のサーフェスか
 	void Draw(DDState* st, int localId, const DrawContext* dc);

@@ -36,12 +36,28 @@ enum : int {
 	kSurfDiveFull     = 3,      // 疑似フルスクリーン層の全画面：潜行の画面（dive\DiveView）
 	kSurfCrackCard    = 4,      // デスクトップ層：選んだ亀裂の小窓（desktop\CrackCard）
 	kSurfCrackBase    = 1000,   // 亀裂：1000 + 亀裂の id（desktop\CrackView）
+	kSurfCrackFadeBase = 0x40000000,   // 消えていく亀裂の演出：これ + 通し番号（desktop\CrackView）
 };
 
 // 亀裂1つ分の表示
 struct CrackSurface {
 	uint32_t crackId = 0;
 	int      hostId = -1;
+	Crack    crack;              // 最後に見た中身（消えた後の演出に使う）
+	int64_t  shownMs = -1;       // 出した時の起動時間（開く演出。-1 = 演出なしで出した）
+};
+
+// 消えていく亀裂（演出が終わるまでサーフェスを残す）
+struct CrackFade {
+	enum class Kind { Close, Store };   // 閉じて消える（削除・時間で入れ替わり）／取り置きへしまわれる
+	Kind     kind = Kind::Close;
+	Crack    crack;
+	int      hostId = -1;
+	int      localId = 0;
+	int64_t  startMs = 0;        // 始めた時の起動時間
+	RECT     from{};             // 亀裂がいた所（画面の座標）
+	RECT     area{};             // 演出のサーフェスの範囲（画面の座標）
+	POINT    target{};           // しまわれる先（Store の時）
 };
 
 struct DDState {
@@ -63,6 +79,10 @@ struct DDState {
 
 	// desktop\CrackView
 	std::vector<CrackSurface> crackSurfs;
+	std::vector<CrackFade>    crackFades;
+	int      nextFadeLocal = 0;
+	uint32_t storeFadeId = 0;                // 次の Sync で消える亀裂のうち、取り置きへしまわれる物
+	bool     quietSync = false;              // 起動直後の Sync では開く演出をしない
 	uint32_t flickerTick = 0;                // 見た目のコマ番号（起動時間 ÷ 1コマの長さ。時間で進む）
 	int      glowTex = 0;                    // モヤに使う白い光の玉（data\assets\glow.png）
 	bool     hideCrack = false;              // 入っている亀裂はデスクトップに出さない（演出の側で描く）

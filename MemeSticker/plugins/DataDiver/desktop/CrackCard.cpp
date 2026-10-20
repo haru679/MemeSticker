@@ -165,6 +165,7 @@ bool CrackCard::OnMouseDown(DDState* st) {
 		DDAdvanceTime(st);
 		if (CrackSystem::MoveToReserve(st->game.cracks, id)) {
 			CrackView::Deselect(st);
+			st->storeFadeId = id;   // 取り置きへしまわれる演出で消す
 			CrackView::Sync(st);
 			DDSaveGame(st);
 			st->notice = "亀裂を取り置きへ移しました（端末の亀裂の画面から入れます）";

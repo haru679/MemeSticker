@@ -30,6 +30,7 @@ struct CrackState {
 	uint32_t nextId = 1;
 	int64_t  nextSpawnMs = -1;    // 次に生まれる稼働時間（-1 = まだ決めていない＝新しいゲーム）
 	uint32_t seed = 1;            // 乱数の種（新しいゲームの時に決める。0 は使わない）
+	uint32_t protectedId = 0;     // 入っている亀裂。満杯の時の上書きで選ばない（セーブしない）
 };
 
 // 数値（後で crack.json に出す）
@@ -68,6 +69,7 @@ inline uint32_t NextToBeReplaced(const CrackState& s) {
 	uint32_t oldest = 0;
 	for (const Crack& c : s.slots) {
 		if (!c.active) return 0;   // 空きがあるうちは上書きされない
+		if (s.protectedId != 0 && c.id == s.protectedId) continue;   // 入っている亀裂は上書きされない
 		if (oldest == 0 || c.id < oldest) oldest = c.id;
 	}
 	return oldest;
@@ -83,8 +85,12 @@ inline uint32_t SpawnAt(CrackState& s, const CrackRules& r, int64_t bornMs, int 
 	size_t slot = s.slots.size();
 	for (size_t i = 0; i < s.slots.size(); ++i) if (!s.slots[i].active) { slot = i; break; }
 	if (slot == s.slots.size()) {
-		slot = 0;
-		for (size_t i = 1; i < s.slots.size(); ++i) if (s.slots[i].id < s.slots[slot].id) slot = i;
+		// 一番古い亀裂を上書きする。入っている亀裂（protectedId）は選ばない
+		for (size_t i = 0; i < s.slots.size(); ++i) {
+			if (s.protectedId != 0 && s.slots[i].id == s.protectedId) continue;
+			if (slot == s.slots.size() || s.slots[i].id < s.slots[slot].id) slot = i;
+		}
+		if (slot == s.slots.size()) return 0;   // 全部守られている（枠が1つで入っている時）
 	}
 	const uint32_t replaced = s.slots[slot].active ? s.slots[slot].id : 0;
 	const int replacedPoint = s.slots[slot].active ? s.slots[slot].spawnIndex : -1;
@@ -149,6 +155,12 @@ inline void ClampSchedule(CrackState& s, const CrackRules& r, int64_t nowMs) {
 inline bool Remove(CrackState& s, uint32_t id) {
 	for (Crack& c : s.slots)   if (c.active && c.id == id) { c = Crack{}; return true; }
 	for (Crack& c : s.reserve) if (c.active && c.id == id) { c = Crack{}; return true; }
+	return false;
+}
+
+// 取り置きにある亀裂か
+inline bool IsReserved(const CrackState& s, uint32_t id) {
+	for (const Crack& c : s.reserve) if (c.active && c.id == id) return true;
 	return false;
 }
 

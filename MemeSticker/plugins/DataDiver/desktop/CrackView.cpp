@@ -216,6 +216,71 @@ namespace {
 
 bool CrackView::Owns(int localId) { return localId >= kSurfCrackBase; }
 
+namespace {
+	constexpr int kOpenMs = 600;    // 生まれた亀裂が開く
+	constexpr int kCloseMs = 750;   // 消える亀裂が閉じる（削除・時間で入れ替わり）
+	constexpr int kStoreMs = 1000;  // 取り置きへしまわれる
+
+	float Smooth01(float t) { t = (std::max)(0.0f, (std::min)(1.0f, t)); return t * t * (3.0f - 2.0f * t); }
+
+	// 置き場所（9方向の基準＋ずらし量）を画面の矩形にする。DesktopPanel の置き方と同じ考え方
+	RECT Resolve(const Placement& p, int sw, int sh) {
+		const int a = (int)p.anchor;
+		const int col = a % 3, row = a / 3;
+		int x = col == 0 ? p.offX : (col == 1 ? (sw - p.w) / 2 + p.offX : sw - p.offX - p.w);
+		int y = row == 0 ? p.offY : (row == 1 ? (sh - p.h) / 2 + p.offY : sh - p.offY - p.h);
+		return RECT{ x, y, x + p.w, y + p.h };
+	}
+
+	// しまわれる先：デスクトップの窓（出していれば）、無ければ作業領域の右下
+	POINT StoreTarget(const DDState* st, int sw, int sh) {
+		const HostApi* h = st->host;
+		Placement pl{};
+		if (st->panelId >= 0 && h->GetSurfaceRect && h->GetSurfaceRect(h->host, st->panelId, &pl)) {
+			const RECT r = Resolve(pl, sw, sh);
+			return POINT{ (r.left + r.right) / 2, (r.top + r.bottom) / 2 };
+		}
+		const RECT wa = WorkArea::Get(sw, sh);
+		return POINT{ wa.right - 60, wa.bottom - 60 };
+	}
+
+	// 消える演出を始める（サーフェスを残して、演出が終わったら消す）
+	void StartFade(DDState* st, const CrackSurface& s, CrackFade::Kind kind) {
+		const HostApi* h = st->host;
+		int sw = 1920, sh = 1080;
+		if (h->GetScreenSize) h->GetScreenSize(h->host, &sw, &sh);
+		CrackFade f;
+		f.kind = kind;
+		f.crack = s.crack;
+		f.startMs = st->game.playMs;
+		Placement pl = PlacementFor(st, s.crack);
+		f.from = RECT{ pl.offX, pl.offY, pl.offX + pl.w, pl.offY + pl.h };
+		f.area = f.from;
+		if (kind == CrackFade::Kind::Store) {
+			// しまわれる先まで飛ぶので、そこまで覆う大きさにする
+			f.target = StoreTarget(st, sw, sh);
+			f.area.left = (std::min)(f.area.left, f.target.x - 80);
+			f.area.top = (std::min)(f.area.top, f.target.y - 80);
+			f.area.right = (std::max)(f.area.right, f.target.x + 80);
+			f.area.bottom = (std::max)(f.area.bottom, f.target.y + 80);
+		}
+		f.localId = kSurfCrackFadeBase + (st->nextFadeLocal++ & 0x0FFFFFFF);
+		// 今のサーフェスはそのまま消し、演出用に作り直す（大きさと番号が変わるため）
+		h->DestroySurface(h->host, s.hostId);
+		f.hostId = h->CreateSurface(h->host, f.localId,
+			Placement{ Anchor::TopLeft, (int)f.area.left, (int)f.area.top,
+			           (int)(f.area.right - f.area.left), (int)(f.area.bottom - f.area.top) });
+		h->SetDraggable(h->host, f.hostId, 0);
+		h->SetSurfaceLayer(h->host, f.hostId, MS_LAYER_DESKTOP);
+		st->crackFades.push_back(f);
+	}
+
+	const CrackFade* FadeOf(const DDState* st, int localId) {
+		for (const CrackFade& f : st->crackFades) if (f.localId == localId) return &f;
+		return nullptr;
+	}
+}
+
 void CrackView::Sync(DDState* st) {
 	const HostApi* h = st->host;
 
@@ -228,11 +293,21 @@ void CrackView::Sync(DDState* st) {
 	for (size_t i = 0; i < st->crackSurfs.size(); ) {
 		const CrackSurface& s = st->crackSurfs[i];
 		if (std::find(want.begin(), want.end(), s.crackId) == want.end()) {
-			h->DestroySurface(h->host, s.hostId);
+			// 亀裂そのものが無くなった（削除・入れ替わり・取り置き）なら、消える演出をする。
+			// 隠しただけ（表示の切替・入っている間）なら、すぐ消す
+			const bool gone = !CrackSystem::Find(st->game.cracks, s.crackId)
+				|| CrackSystem::IsReserved(st->game.cracks, s.crackId);
+			if (gone && st->settings.cracksVisible && !st->quietSync)
+				StartFade(st, s, s.crackId == st->storeFadeId ? CrackFade::Kind::Store : CrackFade::Kind::Close);
+			else
+				h->DestroySurface(h->host, s.hostId);
 			st->crackSurfs.erase(st->crackSurfs.begin() + i);
 		}
 		else ++i;
 	}
+	st->storeFadeId = 0;
+	for (CrackSurface& s : st->crackSurfs)
+		if (const Crack* c = CrackSystem::Find(st->game.cracks, s.crackId)) s.crack = *c;
 	for (uint32_t id : want) {
 		bool have = false;
 		for (const CrackSurface& s : st->crackSurfs) if (s.crackId == id) { have = true; break; }
@@ -241,6 +316,8 @@ void CrackView::Sync(DDState* st) {
 		if (!c) continue;
 		CrackSurface s;
 		s.crackId = id;
+		s.crack = *c;
+		s.shownMs = st->quietSync ? -1 : st->game.playMs;   // 生まれた・戻ってきた亀裂は開いて見せる
 		s.hostId = h->CreateSurface(h->host, kSurfCrackBase + (int)id, PlacementFor(st, *c));
 		h->SetDraggable(h->host, s.hostId, 0);                  // 亀裂は動かせない
 		h->SetSurfaceLayer(h->host, s.hostId, MS_LAYER_DESKTOP);
@@ -251,9 +328,27 @@ void CrackView::Sync(DDState* st) {
 void CrackView::Clear(DDState* st) {
 	for (const CrackSurface& s : st->crackSurfs) st->host->DestroySurface(st->host->host, s.hostId);
 	st->crackSurfs.clear();
+	for (const CrackFade& f : st->crackFades) st->host->DestroySurface(st->host->host, f.hostId);
+	st->crackFades.clear();
+}
+
+void CrackView::UpdateFades(DDState* st) {
+	for (size_t i = 0; i < st->crackFades.size(); ) {
+		const CrackFade& f = st->crackFades[i];
+		const int len = f.kind == CrackFade::Kind::Store ? kStoreMs : kCloseMs;
+		if (st->game.playMs - f.startMs >= len) {
+			st->host->DestroySurface(st->host->host, f.hostId);
+			st->crackFades.erase(st->crackFades.begin() + i);
+		}
+		else ++i;
+	}
 }
 
 void CrackView::Draw(DDState* st, int localId, const DrawContext* dc) {
+	if (localId >= kSurfCrackFadeBase) {
+		if (const CrackFade* f = FadeOf(st, localId)) DrawFade(st, *f, dc);
+		return;
+	}
 	const uint32_t id = CrackIdOf(localId);
 	const Crack* c = CrackSystem::Find(st->game.cracks, id);
 	if (!c) return;
@@ -263,6 +358,19 @@ void CrackView::Draw(DDState* st, int localId, const DrawContext* dc) {
 	if (IsSelectedId(st, id)) {
 		SelectedFx(st, fx);
 		fx.alpha = 1.0f;
+	}
+	// 生まれたばかり：細い線から開く。開き切る瞬間に一度だけ乱れる
+	for (const CrackSurface& s : st->crackSurfs) {
+		if (s.crackId != id || s.shownMs < 0) continue;
+		const float t = (float)(st->game.playMs - s.shownMs) / kOpenMs;
+		if (t >= 1.0f) break;
+		const float e = Smooth01(t);
+		fx.widen *= 0.05f + 0.95f * e;
+		fx.tall *= 0.6f + 0.4f * e;
+		fx.glow *= 0.4f + 1.2f * (1.0f - std::fabs(1.0f - 2.0f * t)) + 0.6f * e;
+		fx.forceGlitch = t > 0.75f;
+		fx.split = t > 0.75f ? 4 : -1;
+		break;
 	}
 	Paint(st, *c, dc, dc->width / 2, dc->height / 2, fx);
 }
@@ -477,7 +585,86 @@ bool CrackView::OnMouseDown(DDState* st, uint32_t& doubleClicked) {
 	return false;
 }
 
-int CrackView::HitTest(DDState*, int, const HitTestContext* hc) {
+void CrackView::DrawFade(DDState* st, const CrackFade& f, const DrawContext* dc) {
+	const int len = f.kind == CrackFade::Kind::Store ? kStoreMs : kCloseMs;
+	const float t = (std::max)(0.0f, (std::min)(1.0f, (float)(st->game.playMs - f.startMs) / len));
+	const Look& lk = LookOf(st, f.crack);
+	// 演出のサーフェスの中での、元の亀裂の真ん中
+	const int cx = (f.from.left + f.from.right) / 2 - f.area.left;
+	const int cy = (f.from.top + f.from.bottom) / 2 - f.area.top;
+	const uint32_t tick = (uint32_t)(st->game.playMs / 40);
+
+	if (f.kind == CrackFade::Kind::Close) {
+		// 閉じて消える：細くなりながら乱れ、閉じた瞬間に縦の光が走る
+		if (t < 0.75f) {
+			const float e = Smooth01(t / 0.75f);
+			CrackFx fx;
+			fx.tick = tick;
+			fx.widen = 1.0f - 0.95f * e;
+			fx.tall = 1.0f - 0.35f * e;
+			fx.glow = 1.0f + 0.8f * (1.0f - e);
+			fx.alpha = 1.0f - 0.3f * e;
+			fx.forceGlitch = (tick % 3u) == 0;
+			fx.split = 1 + (int)(4.0f * (1.0f - e));
+			Paint(st, f.crack, dc, cx, cy, fx);
+		}
+		const float flash = t < 0.65f ? 0.0f : (t < 0.75f ? (t - 0.65f) / 0.1f : 1.0f - (t - 0.75f) / 0.25f);
+		if (flash > 0.0f) {
+			const int h = (int)(lk.coreH * (0.4f + 0.3f * flash));
+			Fill(dc, cx - 1, cy - h, cx + 1, cy + h, 1.0f, 1.0f, 1.0f, flash);
+			Glow(st, dc, cx, cy, 40, h * 3, lk.edgeA, 0.6f * flash);
+		}
+		return;
+	}
+
+	// 取り置きへしまわれる：割れ目が縮んで光る四角（データの塊）になり、しまわれる先へ飛んで消える
+	const float tx = (float)(f.target.x - f.area.left), ty = (float)(f.target.y - f.area.top);
+	if (t < 0.35f) {
+		const float e = Smooth01(t / 0.35f);
+		CrackFx fx;
+		fx.tick = tick;
+		fx.widen = 1.0f - 0.7f * e;
+		fx.tall = 1.0f - 0.75f * e;
+		fx.glow = 1.0f + 1.5f * e;
+		fx.forceGlitch = (tick % 2u) == 0;
+		fx.split = 2;
+		Paint(st, f.crack, dc, cx, cy, fx);
+		// 縮むほど、真ん中に塊が現れる
+		const int b = (int)(4 + 8 * e);
+		Fill(dc, cx - b, cy - b, cx + b, cy + b, lk.edgeA[0], lk.edgeA[1], lk.edgeA[2], 0.8f * e);
+		return;
+	}
+	if (t < 0.88f) {
+		// 弧を描いて飛ぶ。少し前の位置を残像として残す
+		const float u = (t - 0.35f) / 0.53f;
+		auto posAt = [&](float v, float& x, float& y) {
+			const float e = v * v * (3.0f - 2.0f * v);
+			const float mx = (cx + tx) * 0.5f, my = (std::min)((float)cy, ty) - 120.0f;   // 上へ膨らむ
+			const float a = 1.0f - e;
+			x = a * a * cx + 2 * a * e * mx + e * e * tx;
+			y = a * a * cy + 2 * a * e * my + e * e * ty;
+		};
+		for (int k = 4; k >= 0; --k) {
+			const float v = (std::max)(0.0f, u - k * 0.06f);
+			float x, y;
+			posAt(v, x, y);
+			const int b = (int)(10 - 6 * u) - k;
+			if (b <= 0) continue;
+			const float a = k == 0 ? 1.0f : 0.5f / (k + 1);
+			Fill(dc, (int)x - b, (int)y - b, (int)x + b, (int)y + b, lk.edgeB[0], lk.edgeB[1], lk.edgeB[2], 0.7f * a);
+			Fill(dc, (int)x - b + 2, (int)y - b + 2, (int)x + b - 2, (int)y + b - 2, 1.0f, 1.0f, 1.0f, 0.9f * a);
+			if (k == 0) Glow(st, dc, (int)x, (int)y, 60, 60, lk.edgeA, 0.6f);
+		}
+		return;
+	}
+	// 着いた所で一度光って消える
+	const float u = (t - 0.88f) / 0.12f;
+	Glow(st, dc, (int)tx, (int)ty, (int)(40 + 80 * u), (int)(40 + 80 * u), lk.edgeA, 0.7f * (1.0f - u));
+	Fill(dc, (int)tx - 3, (int)ty - 3, (int)tx + 3, (int)ty + 3, 1.0f, 1.0f, 1.0f, 1.0f - u);
+}
+
+int CrackView::HitTest(DDState*, int localId, const HitTestContext* hc) {
+	if (localId >= kSurfCrackFadeBase) return 0;   // 消えていく演出はクリックを拾わない
 	// 真ん中の割れ目だけ拾う。周り（モヤ）は素通し（下のアイコンを触れるように）
 	const int l = hc->width * 35 / 100, r = hc->width * 65 / 100;
 	const int t = hc->height * 15 / 100, b = hc->height * 85 / 100;
@@ -485,5 +672,9 @@ int CrackView::HitTest(DDState*, int, const HitTestContext* hc) {
 }
 
 int CrackView::FlickerIntervalMs(const DDState* st) {
+	// 消える・開く演出の間は滑らかに
+	if (!st->crackFades.empty()) return 16;
+	for (const CrackSurface& s : st->crackSurfs)
+		if (s.shownMs >= 0 && st->game.playMs - s.shownMs < kOpenMs) return 16;
 	return st->crackSurfs.empty() ? -1 : kFrameMs;
 }

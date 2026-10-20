@@ -223,3 +223,48 @@ TEST(DDLoot, PutIntoStash) {
 	EXPECT_EQ(Inventory::Count(stash, "png", 2), 1);
 	EXPECT_EQ(Inventory::Total(stash), 5);
 }
+
+//------------------------------------------------------------
+// 入っている亀裂は、時間の入れ替わりで消えない
+//------------------------------------------------------------
+TEST(DDCrack, ProtectedIsNotReplaced) {
+	CrackRules rules;
+	rules.slotCount = 2;
+	CrackState s;
+	s.seed = 3;
+	CrackSystem::EnsureSlots(s, rules);
+	CrackSystem::SpawnAt(s, rules, 0, 10);   // 1
+	CrackSystem::SpawnAt(s, rules, 0, 10);   // 2
+	s.protectedId = 1;                       // 一番古い 1 に入っている
+	EXPECT_EQ(CrackSystem::NextToBeReplaced(s), 2u);
+	EXPECT_EQ(CrackSystem::SpawnAt(s, rules, 0, 10), 2u);   // 2 が上書きされる
+	EXPECT_TRUE(CrackSystem::Find(s, 1) != nullptr);
+	EXPECT_EQ(CrackSystem::SpawnAt(s, rules, 0, 10), 3u);   // 次は 3（1 は守られたまま）
+	EXPECT_TRUE(CrackSystem::Find(s, 1) != nullptr);
+}
+
+TEST(DDCrack, OnlySlotProtectedSpawnsNothing) {
+	CrackRules rules;
+	rules.slotCount = 1;
+	CrackState s;
+	s.seed = 3;
+	CrackSystem::EnsureSlots(s, rules);
+	CrackSystem::SpawnAt(s, rules, 0, 10);
+	s.protectedId = 1;
+	const uint32_t next = s.nextId;
+	EXPECT_EQ(CrackSystem::SpawnAt(s, rules, 0, 10), 0u);
+	EXPECT_EQ(s.nextId, next);                 // 生まれていない
+	EXPECT_TRUE(CrackSystem::Find(s, 1) != nullptr);
+}
+
+TEST(DDCrack, IsReserved) {
+	CrackRules rules;
+	rules.slotCount = 2;
+	rules.reserveCount = 1;
+	CrackState s;
+	CrackSystem::EnsureSlots(s, rules);
+	CrackSystem::SpawnAt(s, rules, 0, 10);
+	EXPECT_FALSE(CrackSystem::IsReserved(s, 1));
+	CrackSystem::MoveToReserve(s, 1);
+	EXPECT_TRUE(CrackSystem::IsReserved(s, 1));
+}

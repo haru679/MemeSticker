@@ -201,6 +201,7 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	st->panelId = -1;
 	st->terminalId = -1;
 	st->crackSurfs.clear();
+	st->crackFades.clear();
 	st->checkPanelPos = false;
 	st->hasLastClick = false;
 	st->hasSelected = false;
@@ -226,7 +227,9 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	RebuildSpawnPoints(st);
 
 	DesktopPanel::Show(st, st->settings.desktopVisible);
+	st->quietSync = true;    // 起動した時に出す亀裂は、開く演出をしない
 	CrackView::Sync(st);
+	st->quietSync = false;
 	host->RequestUpdateAfter(host->host, 0);
 	DDLog(L"main", L"起動した");
 }
@@ -238,6 +241,7 @@ static void DD_OnShutdown(void* self) {
 	st->panelId = -1;
 	st->terminalId = -1;
 	st->crackSurfs.clear();
+	st->crackFades.clear();
 	st->cardId = -1;
 	st->hasSelected = false;
 	DiveView::Forget(st);   // 潜っている途中なら、次はその亀裂の前から（亀裂はまだ塞がっていない）
@@ -258,6 +262,7 @@ static void DD_OnUpdate(void* self, double deltaMs) {
 	}
 
 	CrackView::UpdateSelection(st);
+	CrackView::UpdateFades(st);
 	DesktopPanel::Update(st);
 	st->flickerTick = (uint32_t)(st->game.playMs / 125);   // 見た目のコマは時間で進める（起こされ方に左右されない）
 

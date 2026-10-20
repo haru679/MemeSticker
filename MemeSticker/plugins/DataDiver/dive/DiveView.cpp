@@ -200,6 +200,7 @@ namespace {
 
 		// 入った亀裂は、戻ったら塞がる（演出の確認の時は消さない）
 		st->hideCrack = false;
+		st->game.cracks.protectedId = 0;
 		if (d.hasCrack && !d.preview) {
 			DDAdvanceTime(st);
 			CrackSystem::Remove(st->game.cracks, d.crack.id);
@@ -850,6 +851,7 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 	// 入る亀裂はデスクトップから外し、演出の側で同じ場所に描く（二重に見えないように）
 	st->hideCrack = d.hasCrack;
 	st->hiddenCrackId = d.crack.id;
+	st->game.cracks.protectedId = d.hasCrack ? d.crack.id : 0;   // 潜っている間、時間の入れ替わりで消さない
 	CrackView::Sync(st);
 
 	// 演出はオーバーレイから始める（デスクトップの上で亀裂が裂ける）。遊ぶ画面は黒になってから出す
@@ -969,4 +971,5 @@ void DiveView::Forget(DDState* st) {
 	d.cursorHidden = false;   // 止まったら基盤がカーソルを戻す
 	d.input.Clear();
 	st->hideCrack = false;
+	st->game.cracks.protectedId = 0;
 }
