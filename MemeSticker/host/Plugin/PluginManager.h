@@ -13,6 +13,7 @@
 class SurfaceManager;
 class AssetManager;
 class AudioManager;
+class FontLibrary;
 class HotkeyManager;
 class TextInput;
 
@@ -186,6 +187,9 @@ public:
     // ホイール回転量の供給元を差す。LoadAll より先に呼ぶこと。
     void SetWheelSource(const int* w) { m_wheel = w; }
 
+    // フォントの一覧（所有はホスト側）を差す。LoadAll より先に呼ぶこと。差していなければ LoadFont は 0
+    void SetFonts(FontLibrary* fonts) { m_fonts = fonts; }
+
     // ホットキーの一覧と、ユーザー変更差分の置き場（config フォルダ）を差す。
     // LoadAll より先に呼ぶこと。差していなければ、ホットキーも既定値の差分も読まない。
     void SetHotkeys(HotkeyManager* hotkeys, const std::wstring& configDir) {
@@ -247,6 +251,7 @@ private:
         SurfaceManager* fullscreen = nullptr;  // 疑似フルスクリーン層の台帳
         AssetManager*   assets = nullptr;   // LoadImage 実体が使う
         AudioManager*   audio = nullptr;    // LoadSound/Play 実体が使う
+        FontLibrary* fonts = nullptr; // LoadFont 実体が使う
         PluginManager*  manager = nullptr;  // 自分を管理している側（RequestStop 用）
         const int* wheel = nullptr;         // このフレームのホイール回転量（読むだけ）
         const int* cursorX = nullptr;       // ホストが持つカーソル位置（読むだけ）
@@ -360,6 +365,7 @@ private:
     static int   ApiClaimMouseButton(void* host, int vk, int claim);
     static int   ApiTakeKeyboardFocus(void* host, int surfaceId);
     static int   ApiIsKeyboardFocused(void* host);
+    static int   ApiLoadFont(void* host, const char* utf8Path, int px);
 
     // plugins\ 以下を再帰的に潜り、見つかった *.dll をすべてロードする
     void LoadFolderRecursive(const std::wstring& dir, SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio);
@@ -402,6 +408,7 @@ private:
 
     // カーソル位置の供給元（ホストのフックが更新している変数を差す）。
     const int* m_wheel = nullptr;
+    FontLibrary* m_fonts = nullptr;
     const int* m_cursorX = nullptr;
     const int* m_cursorY = nullptr;
 

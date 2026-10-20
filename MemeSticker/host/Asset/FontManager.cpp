@@ -50,6 +50,7 @@ bool FontManager::Init(const std::wstring& fontPath, float pxSize,
 	ComPtr<IDWriteInMemoryFontFileLoader> memLoader;
 	if (FAILED(m_dwrite->CreateInMemoryFontFileLoader(memLoader.GetAddressOf()))) return false;
 	if (FAILED(m_dwrite->RegisterFontFileLoader(memLoader.Get()))) return false;
+	m_memLoader = memLoader;   // 共有のファクトリに登録したままにしないよう、Uninit で外す
 
 	ComPtr<IDWriteFontFile> fontFile;
 	if (FAILED(memLoader->CreateInMemoryFontFileReference(
@@ -99,6 +100,8 @@ void FontManager::Uninit()
 	m_cache.clear();
 	m_textFormat.Reset();
 	m_fontColl.Reset();
+	if (m_dwrite && m_memLoader) m_dwrite->UnregisterFontFileLoader(m_memLoader.Get());
+	m_memLoader.Reset();
 	m_wic.Reset();
 	m_dwrite.Reset();
 	m_d2dFactory.Reset();

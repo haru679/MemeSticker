@@ -27,6 +27,7 @@
 #include "AudioManager.h"
 #include "InputState.h"
 #include "FontManager.h"
+#include "FontLibrary.h"
 #include "TextInput.h"
 #include "Launcher.h"
 #include "HotkeyManager.h"
@@ -114,6 +115,7 @@ namespace {
 	});
 	AudioManager   g_audio;                  // 音の管理・再生（ホストもDLLも使う）
 	FontManager    g_font;                   // 文字描画（DirectWrite、ホストもDLLも使う）
+	FontLibrary    g_fonts;                  // DLLが読んだフォント（番号 0 は g_font）
 	bool           g_needsRedraw = true;    // 描き直しが要る（変化があった時だけ描画）
 	bool           g_wakeFrame = false;     // フレームを1回回す（入力で基盤のUIを更新する等）。描くとは限らない
 	HostSettings   g_hostSettings;          // 基盤の設定（config/_host/config.json）
@@ -1439,6 +1441,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		if (!g_font.Init(fontPath, 18.0f, fontUpload, &g_renderer)) {
 			OutputDebugStringW(L"[MemeSticker] font init 失敗（ttfのパス/名前を確認）\n");
 		}
+		g_fonts.Init(&g_font, fontPath, fontUpload, &g_renderer);
 	}
 	g_pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
 
@@ -1458,6 +1461,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
 	g_pluginManager.SetCursorSource(&g_cursorX, &g_cursorY);
 	g_pluginManager.SetWheelSource(&g_wheelNotches);
+	g_pluginManager.SetFonts(&g_fonts);
 	g_pluginManager.SetHotkeys(&g_hotkeys, g_configDir); // プラグインのホットキーを読ませる
 	g_pluginManager.LoadAll(g_pluginDir, g_surfaces, g_assets, g_audio);
 
@@ -1907,12 +1911,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			if (g_overlayDrewDesktop) {
 				for (const RECT& piece : DesktopWatch::Pieces()) {
 					g_renderer.SetClip(&piece);
-					g_renderManager.Draw(g_desktopSurfaces, g_renderer, &g_font);
+					g_renderManager.Draw(g_desktopSurfaces, g_renderer, &g_font, &g_fonts);
 				}
 				g_renderer.SetClip(nullptr);
 			}
-			g_renderManager.Draw(g_surfaces, g_renderer, &g_font);   // 台帳の状態を読み取り描画（画像・文字含む）
-			g_renderManager.Draw(g_systemSurfaces, g_renderer, &g_font);   // 層4は後から描く（いちばん手前）
+			g_renderManager.Draw(g_surfaces, g_renderer, &g_font, &g_fonts);   // 台帳の状態を読み取り描画（画像・文字含む）
+			g_renderManager.Draw(g_systemSurfaces, g_renderer, &g_font, &g_fonts);   // 層4は後から描く（いちばん手前）
 			g_renderer.EndFrame();         // Present（同期の間隔は描画の上限で決まる）
 			g_lastPresentMs = NowMs();     // 書き換えの直後。次に描いてよい時刻の基準
 			++statDraws;
@@ -1927,7 +1931,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			g_desktopFrameSlot = false;
 			g_desktopNeedsRedraw = false;
 			g_renderer.BeginFrame(*g_desktopOut);
-			g_renderManager.Draw(g_desktopSurfaces, g_renderer, &g_font);
+			g_renderManager.Draw(g_desktopSurfaces, g_renderer, &g_font, &g_fonts);
 			g_renderer.EndFrame();
 			g_lastPresentMs = NowMs();
 			++statDraws;
@@ -1942,7 +1946,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			g_fullNeedsRedraw = false;
 			static const float kOpaqueBlack[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 			g_renderer.BeginFrame(*g_fullOut, kOpaqueBlack);
-			g_renderManager.Draw(g_fullSurfaces, g_renderer, &g_font);
+			g_renderManager.Draw(g_fullSurfaces, g_renderer, &g_font, &g_fonts);
 			g_renderer.EndFrame();
 			g_lastPresentMs = NowMs();
 			++statDraws;
@@ -2008,6 +2012,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	if (g_displayNotify) UnregisterPowerSettingNotification(g_displayNotify);
 	if (g_waitTimer) CloseHandle(g_waitTimer);
 	g_pluginManager.UnloadAll();
+	g_fonts.Uninit();
 	g_font.Uninit();
 	g_audio.Uninit();
 	g_renderer.Uninit();

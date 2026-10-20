@@ -48,6 +48,9 @@
     <ClCompile Include="Asset\FontManager.cpp">
       <Filter>Asset</Filter>
     </ClCompile>
+    <ClCompile Include="Asset\FontLibrary.cpp">
+      <Filter>Asset</Filter>
+    </ClCompile>
     <ClCompile Include="Asset\ImageDecoder.cpp">
       <Filter>Asset</Filter>
     </ClCompile>
@@ -120,6 +123,9 @@
       <Filter>Asset</Filter>
     </ClInclude>
     <ClInclude Include="Asset\FontManager.h">
+      <Filter>Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Asset\FontLibrary.h">
       <Filter>Asset</Filter>
     </ClInclude>
     <ClInclude Include="Asset\ImageDecoder.h">

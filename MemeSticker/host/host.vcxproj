@@ -22,6 +22,7 @@
     <ClCompile Include="Asset\AssetManager.cpp" />
     <ClCompile Include="Asset\AudioManager.cpp" />
     <ClCompile Include="Asset\FontManager.cpp" />
+    <ClCompile Include="Asset\FontLibrary.cpp" />
     <ClCompile Include="Asset\ImageDecoder.cpp" />
     <ClCompile Include="Core\AutoStart.cpp" />
     <ClCompile Include="Core\DesktopProbe.cpp">
@@ -53,6 +54,7 @@
     <ClInclude Include="Asset\AudioDecoder.h" />
     <ClInclude Include="Asset\AudioManager.h" />
     <ClInclude Include="Asset\FontManager.h" />
+    <ClInclude Include="Asset\FontLibrary.h" />
     <ClInclude Include="Asset\ImageDecoder.h" />
     <ClInclude Include="Asset\SpriteSheet.h" />
     <ClInclude Include="Core\AnchorSnap.h" />

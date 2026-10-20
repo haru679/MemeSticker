@@ -114,6 +114,8 @@
   <ItemGroup>
     <ClCompile Include="..\host\Asset\AssetManager.cpp" />
     <ClCompile Include="..\host\Asset\AudioManager.cpp" />
+    <ClCompile Include="..\host\Asset\FontLibrary.cpp" />
+    <ClCompile Include="..\host\Asset\FontManager.cpp" />
     <ClCompile Include="..\host\Asset\ImageDecoder.cpp" />
     <ClCompile Include="..\host\External\stb_image.cpp" />
     <ClCompile Include="..\host\Hotkey\HotkeyManager.cpp" />

@@ -30,6 +30,8 @@
     <ClCompile Include="..\host\Launcher\Launcher.cpp" />
     <ClCompile Include="..\host\Plugin\PluginManager.cpp" />
     <ClCompile Include="..\host\Asset\AudioManager.cpp" />
+    <ClCompile Include="..\host\Asset\FontLibrary.cpp" />
+    <ClCompile Include="..\host\Asset\FontManager.cpp" />
     <ClCompile Include="hotkey_tests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

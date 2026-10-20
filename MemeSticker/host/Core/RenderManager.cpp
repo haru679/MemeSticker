@@ -4,13 +4,16 @@
 #include "PlacementResolve.h"
 #include "AnimationPlayer.h"
 #include "FontManager.h"
+#include "FontLibrary.h"
 #include <string>
 
 // FillRect / DrawImage / DrawText に渡す文脈（impl の中身）。1サーフェスの描画中だけ有効。
 struct DrawBridge {
 	Renderer*    renderer;
 	RECT         absRect;   // このサーフェスの絶対矩形（ローカルAnchor解決の基準）
-	FontManager* font;      // 文字描画用（無ければ DrawText は何もしない）
+	FontManager* font;      // 今の文字のフォント（無ければ DrawText は何もしない）
+	FontManager* hostFont;  // 基盤の文字（番号 0。サーフェスごとにここから始まる）
+	const FontLibrary* fonts;   // DLLが読んだフォント（無ければ基盤の文字だけ）
 };
 
 //------------------------------------------------------------
@@ -67,6 +70,14 @@ static int HostTextWidth(void* impl, const char* utf8)
 	return br->font->MeasureWidth(w.c_str());
 }
 
+// DrawContext.SetFont の実体。以降の文字の描画・高さ・幅がこのフォントになる。
+static void HostSetFont(void* impl, int fontId)
+{
+	DrawBridge* br = (DrawBridge*)impl;
+	FontManager* f = br->fonts ? br->fonts->Get(fontId) : nullptr;
+	br->font = f ? f : br->hostFont;
+}
+
 //------------------------------------------------------------
 // 文字を描く本体。UTF-8文字列を1文字ずつグリフ化して並べて描く。
 // x,y はサーフェス内ローカル座標。グリフは FontManager がテクスチャ化・キャッシュ。
@@ -113,7 +124,7 @@ static void HostDrawTextColor(void* impl, const char* utf8, int x, int y,
 // 台帳の状態を読み取り、Renderer に描く。
 // 少数サーフェス前提の全再描画。プラグインがあれば OnDraw に委譲し、
 // なければ色版(DrawQuad)でデバッグ描画する。
-void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, FontManager* font) const
+void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, FontManager* font, const FontLibrary* fonts) const
 {
 	const RECT& monitorRect = surfaces.MonitorRect();
 
@@ -136,7 +147,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 		}
 		else if (s.onDrawHost) {
 			// ホスト自身のサーフェス内描画（DLLのOnDrawと同じDrawContextを渡す）
-			DrawBridge bridge{ &renderer, abs, font };
+			DrawBridge bridge{ &renderer, abs, font, font, fonts };
 			DrawContext dc{};
 			dc.impl = &bridge;
 			dc.width = abs.right - abs.left;
@@ -148,11 +159,12 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.TextWidth = HostTextWidth;
 			dc.DrawImageEx = HostDrawImageEx;
 			dc.DrawTextColor = HostDrawTextColor;
+			dc.SetFont = HostSetFont;
 			s.onDrawHost(&dc);
 		}
 		else if (s.plugin && s.plugin->OnDraw) {
 			// プラグインに委譲。ローカル→絶対の橋渡しを impl に載せる
-			DrawBridge bridge{ &renderer, abs, font };
+			DrawBridge bridge{ &renderer, abs, font, font, fonts };
 			DrawContext dc{};
 			dc.impl = &bridge;
 			dc.width = abs.right - abs.left;
@@ -164,6 +176,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.TextWidth = HostTextWidth;
 			dc.DrawImageEx = HostDrawImageEx;
 			dc.DrawTextColor = HostDrawTextColor;
+			dc.SetFont = HostSetFont;
 			s.plugin->OnDraw(s.plugin->self, s.pluginSurfaceId, &dc);
 		}
 		else {

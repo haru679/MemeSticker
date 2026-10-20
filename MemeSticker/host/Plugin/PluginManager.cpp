@@ -5,6 +5,7 @@
 #include "SurfaceManager.h"
 #include "AssetManager.h"
 #include "AudioManager.h"
+#include "FontLibrary.h"
 #include "HotkeyManager.h"
 #include "Hotkey.h"     // HotkeyDisplayString（表示用の文字）
 #include <cstring>     // 版の比較（strcmp）
@@ -516,6 +517,19 @@ int PluginManager::ApiLoadSprite(void* host, const char* utf8Path, int cols, int
     return ld->assets->LoadSpriteTexture(wpath, cols, rows);
 }
 
+// フォントのロード窓口。パス解決はDLLフォルダ基準（画像と同じ規則）。空なら基盤の文字のファイル。
+int PluginManager::ApiLoadFont(void* host, const char* utf8Path, int px)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->fonts) return 0;
+    std::wstring wpath;
+    if (utf8Path && utf8Path[0]) {
+        wpath = ResolveAssetPath(utf8Path, ld->dllDir);
+        if (wpath.empty()) return 0;
+    }
+    return ld->fonts->Load(wpath, px);
+}
+
 // 音のロード窓口。パス解決はDLLフォルダ基準（画像と同じ規則）。
 int PluginManager::ApiLoadSound(void* host, const char* utf8Path)
 {
@@ -637,6 +651,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->audio = &audio;
     ld->manager = this;                 // RequestStop でここへ戻ってくる
     ld->wheel = m_wheel;                // 供給元は SetWheelSource で差す
+    ld->fonts = m_fonts;                // 供給元は SetFonts で差す
     ld->cursorX = m_cursorX;            // 供給元は SetCursorSource で差す
     ld->cursorY = m_cursorY;
     // 識別IDを読込順で採番（基盤=1 の次、2から連番）。永続的な指定には name を使う。
@@ -751,6 +766,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->api.ClaimMouseButton = &PluginManager::ApiClaimMouseButton;
     ld->api.TakeKeyboardFocus = &PluginManager::ApiTakeKeyboardFocus;
     ld->api.IsKeyboardFocused = &PluginManager::ApiIsKeyboardFocused;
+    ld->api.LoadFont = &PluginManager::ApiLoadFont;
 
     // ホットキーを申告しているプラグインだけ hotkey.json を読む。
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない

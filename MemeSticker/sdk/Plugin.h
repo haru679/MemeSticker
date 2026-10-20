@@ -63,6 +63,10 @@ extern "C" {
         // 色付きの文字。DrawText の色と濃さを指定できる版。
         void (*DrawTextColor)(void* impl, const char* utf8, int x, int y,
                               float r, float g, float b, float a);
+        // 文字のフォントを選ぶ。fontId は HostApi.LoadFont の戻り値、0 は基盤の文字（Noto Sans JP 18px）。
+        // 以降の DrawText・DrawTextColor・TextHeight・TextWidth に効く。OnDraw のたびに 0 から始まる。
+        // 知らない番号は 0 と同じ。古い基盤では nullptr（基盤の文字だけ）。
+        void (*SetFont)(void* impl, int fontId);
     };
 
     //------------------------------------------------------------
@@ -332,6 +336,19 @@ extern "C" {
         // Alt+Tab などで離れたら 0。
         // 全画面で遊ぶDLLは、これが 0 になったらポーズする（毎フレーム聞いてよい。軽い）。
         int  (*IsKeyboardFocused)(void* host);
+
+        //--- フォント ----------------------------------------------------------
+        // フォントファイル（.ttf / .otf）を、この大きさ（px。6〜128）で読んで番号を返す。
+        // 描く時は DrawContext.SetFont(番号) で選ぶ。1つのDLLがいくつ読んでもよい
+        // （見出し用・本文用、同じファイルの大きさ違いなど。大きさごとに1つの番号）。
+        // path は画像と同じくDLLのフォルダ基準。nullptr か "" なら基盤の文字（Noto Sans JP）をこの大きさで。
+        // ・読むのは OnInit で（ファイルを読むので、OnDraw の中では呼ばない）。
+        // ・文字の形は、その文字が初めて描かれた時に作る（最初の1回だけ少し重い）。
+        // ・同じファイル・同じ大きさは同じ番号（DLLをまたいでも使い回す）。読んだ物は基盤が終わるまで持つ
+        //   （止めて起動し直した時も、同じ番号が返る）。
+        // ・ファイルの中の最初のファミリを使う。可変フォントは既定の太さ。
+        // 戻り値：番号（1以上）/ 0=失敗（ファイルが無い・読めない・大きさが範囲外・数の上限）
+        int  (*LoadFont)(void* host, const char* utf8Path, int px);
     };
 
     //------------------------------------------------------------

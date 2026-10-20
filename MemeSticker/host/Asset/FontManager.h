@@ -7,7 +7,7 @@
 //   描画は今の画像描画経路と同じ（文字＝1枚のテクスチャ）。
 //
 //   ・多言語対応：フォントを差し替えれば任意の言語（まずは Noto Sans JP）。
-//     DLLが自分のフォントを読める窓口は後で足す（今は基盤が1フォント）。
+//     DLLが読むフォントも同じ作り（1ファイル×1つの大きさ）で、FontLibrary が番号で束ねる。
 //   ・日本語は字数が多いので、使う文字だけ都度ピクセル化してキャッシュする
 //     （全字テクスチャ化はしない）。
 //   ・DirectWrite/D2D/WIC 依存のため Windows 専用。
@@ -66,6 +66,7 @@ private:
 	ComPtr<IDWriteFactory5>     m_dwrite;        // 5: InMemoryFontFileLoader を持つ版
 	ComPtr<IWICImagingFactory>  m_wic;
 	ComPtr<IDWriteFontCollection1> m_fontColl;   // .ttfから作る自前コレクション
+	ComPtr<IDWriteInMemoryFontFileLoader> m_memLoader;   // ファクトリに登録した読み手（Uninit で外す）
 	ComPtr<IDWriteTextFormat>   m_textFormat;    // フォント＋サイズの指定
 
 	float        m_pxSize = 24.0f;

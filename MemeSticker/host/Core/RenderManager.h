@@ -25,7 +25,9 @@ class RenderManager
 public:
 	// 台帳の状態を読み取り、Renderer に描く。
 	// 台帳の中身は const 参照で受け取り、描画側からは書き換えない。
-	void Draw(const SurfaceManager& surfaces, Renderer& renderer, class FontManager* font = nullptr) const;
+	// font は基盤の文字。fonts はDLLが読んだフォントの一覧（DrawContext.SetFont で選ぶ。無ければ基盤の文字だけ）
+	void Draw(const SurfaceManager& surfaces, Renderer& renderer, class FontManager* font = nullptr,
+	          const class FontLibrary* fonts = nullptr) const;
 
 	// ★接続点（後続コミットで実装）:
 	//   void DrawImage(Renderer&, int imageHandle, RECT dst);   // 画像描画
