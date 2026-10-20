@@ -2,6 +2,7 @@
 #include "../desktop/CrackView.h"
 #include "../platform/SaveFile.h"
 #include "../logic/dive/Loot.h"
+#include "../overlay/Terminal.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -836,7 +837,10 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 			d.startGlow = f.glow;
 		}
 		CrackView::Deselect(st);
-		CrackView::ScreenRect(st, d.crack, d.crackRect);
+		if (CrackSystem::IsReserved(st->game.cracks, crack->id))
+			d.crackRect = RECT{ sw / 2 - 60, sh / 2 - 80, sw / 2 + 60, sh / 2 + 80 };   // 取り置きの亀裂は画面の真ん中から
+		else
+			CrackView::ScreenRect(st, d.crack, d.crackRect);
 	}
 	else {
 		// 確認用の仮の亀裂：画面の真ん中に、いちばん深い見た目で
@@ -847,6 +851,8 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 		d.crackRect = RECT{ sw / 2 - 60, sh / 2 - 80, sw / 2 + 60, sh / 2 + 80 };
 	}
 	CrackView::LookColors(st, d.crack, d.colA, d.colB);
+	Terminal::Close(st);   // 潜っている間に見せる物は別（設計メモ 1章）。閉じておく
+	st->prepCrackId = 0;
 
 	// 入る亀裂はデスクトップから外し、演出の側で同じ場所に描く（二重に見えないように）
 	st->hideCrack = d.hasCrack;

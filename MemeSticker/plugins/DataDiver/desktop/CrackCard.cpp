@@ -1,6 +1,7 @@
 #include "CrackCard.h"
 #include "CrackView.h"
 #include "../dive/DiveView.h"
+#include "../overlay/Terminal.h"
 #include "../platform/WorkArea.h"
 #include <cstdio>
 
@@ -136,7 +137,7 @@ void CrackCard::Draw(DDState* st, const DrawContext* dc) {
 		if (hot) Fill(dc, { r.l, r.b - 2, r.r, r.b }, 1.0f, 1.0f, 1.0f, 0.8f);
 		TextIn(dc, label, r, enabled ? 0.95f : 0.35f);
 	};
-	button(Button::Enter, "入る", true, ca);
+	button(Button::Enter, "準備して入る", true, ca);
 	const bool reserveOk = CrackSystem::ReserveFree(st->game.cracks) > 0;
 	button(Button::Reserve, reserveOk ? "取り置き" : "取り置き満杯", reserveOk, nullptr);
 	const float red[3] = { 1.0f, 0.2f, 0.25f };
@@ -156,11 +157,11 @@ bool CrackCard::OnMouseDown(DDState* st) {
 	const uint32_t id = c->id;
 
 	switch (HitButton(x, y)) {
-	case Button::Enter: {
-		const Crack copy = *c;
-		DiveView::Begin(st, &copy, false);   // クリックの直後なので、前面を取れる
+	case Button::Enter:
+		// 端末の準備の画面を開く（入るのはそこから）。亀裂は選んだまま、小窓だけ閉じる
+		Terminal::OpenPrep(st, id);
+		CrackCard::Hide(st);
 		break;
-	}
 	case Button::Reserve:
 		DDAdvanceTime(st);
 		if (CrackSystem::MoveToReserve(st->game.cracks, id)) {
@@ -168,7 +169,7 @@ bool CrackCard::OnMouseDown(DDState* st) {
 			st->storeFadeId = id;   // 取り置きへしまわれる演出で消す
 			CrackView::Sync(st);
 			DDSaveGame(st);
-			st->notice = "亀裂を取り置きへ移しました（端末の亀裂の画面から入れます）";
+			st->notice = "亀裂を取り置きへ移しました";
 			DDLog(L"desktop", L"亀裂を取り置きへ移した");
 		}
 		break;

@@ -28,6 +28,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="DDState.h" />
+    <ClInclude Include="DeviceLook.h" />
     <ClInclude Include="platform\GameClock.h" />
     <ClInclude Include="platform\SaveFile.h" />
     <ClInclude Include="platform\WorkArea.h" />

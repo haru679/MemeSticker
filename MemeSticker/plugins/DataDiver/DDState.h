@@ -4,6 +4,7 @@
 //   フォルダの分け方（設計メモ_ゲーム.md 2章）：
 //     DataDiver.cpp … 入口。IPlugin とホットキー、各部の呼び出し順だけを持つ
 //     DDState.h     … 共有する状態と、各部が使う小さな道具（セーブ・ログ）
+//     DeviceLook.h  … 端末とウィジェットで共通の見た目（回収屋の機械の色・本体・ボタン）
 //     platform\     … Windows に触る物（時刻・ファイル）
 //     logic\        … Windows にも基盤にも触らないロジック（テストから使う）
 //       common\       セーブする状態とその変換
@@ -30,7 +31,7 @@
 
 // このDLLの中で決めるサーフェスの番号（OnDraw / OnHitTest に返ってくる）
 enum : int {
-	kSurfDesktopPanel = 0,      // デスクトップ層の窓（desktop\DesktopPanel）
+	kSurfDesktopPanel = 0,      // デスクトップ層のウィジェット（desktop\DesktopPanel）
 	kSurfTerminal     = 1,      // オーバーレイ層の端末（overlay\Terminal）
 	kSurfDive         = 2,      // オーバーレイ層の全画面：入る・戻る演出（dive\DiveView）
 	kSurfDiveFull     = 3,      // 疑似フルスクリーン層の全画面：潜行の画面（dive\DiveView）
@@ -101,6 +102,18 @@ struct DDState {
 
 	// overlay\Terminal
 	int  terminalId = -1;
+	enum class TermTab { Prep, Cracks, Stash, Settings };
+	TermTab  termTab = TermTab::Cracks;
+	uint32_t prepCrackId = 0;                // 準備の画面で見ている亀裂（0 = 無し）
+	int      termX = -1, termY = -1;         // 端末の左上（画面の座標。-1 = 真ん中に出す）
+	bool     termDragging = false;           // 上の縁を掴んで動かしている
+	int      termGrabX = 0, termGrabY = 0;   // 掴んだ所（端末の中の座標）
+	int      termScroll[4] = {};             // タブごとのスクロールの量（px）
+	int      termContentH = 0;               // 今のタブの中身の高さ（最後に描いた時）
+	bool     termThumbDragging = false;      // スクロールのつまみを掴んでいる
+	int      termThumbGrabY = 0, termThumbGrabScroll = 0;
+	uint32_t termDeleteArmId = 0;            // 端末で「削除」を1回押した亀裂
+	int64_t  termDeleteArmUntilMs = -1;
 
 	// dive\DiveView（全画面）
 	struct Dive {

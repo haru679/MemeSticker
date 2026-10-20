@@ -38,7 +38,7 @@ struct PanelPosition {
 // 表示の設定。セーブとは別のファイル（settings.json）に持つ。
 // セーブを消しても設定は残す（遊びの進み具合と、見せ方の好みは別物なので）。
 struct DisplaySettings {
-	bool desktopVisible = true;   // デスクトップ層の物を出すか（亀裂を除く。露店など）
+	bool desktopVisible = true;   // ウィジェットを出すか（露店などデスクトップに出す物は、ウィジェットから出し入れする）
 	bool cracksVisible  = true;   // 亀裂を出すか
-	PanelPosition desktopPanel;   // デスクトップ層の窓の置き場所
+	PanelPosition desktopPanel;   // ウィジェットの置き場所
 };

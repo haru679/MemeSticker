@@ -168,6 +168,7 @@ namespace {
 
 		// 稼働時間の表示が変わる（秒の切れ目）
 		if (st->panelId >= 0 || Terminal::IsOpen(st)) take(1000 - (st->game.playMs % 1000));
+		take(Terminal::NextWakeMs(st));   // 端末（動かしている間・ランプ・削除の確認）
 		// 亀裂が生まれる
 		if (st->game.cracks.nextSpawnMs >= 0) {
 			const long long rest = st->game.cracks.nextSpawnMs - st->game.playMs;
@@ -263,6 +264,7 @@ static void DD_OnUpdate(void* self, double deltaMs) {
 
 	CrackView::UpdateSelection(st);
 	CrackView::UpdateFades(st);
+	Terminal::Update(st);
 	DesktopPanel::Update(st);
 	st->flickerTick = (uint32_t)(st->game.playMs / 125);   // 見た目のコマは時間で進める（起こされ方に左右されない）
 
@@ -290,14 +292,21 @@ static int DD_OnHitTest(void* self, int surfaceId, const HitTestContext* hc) {
 
 static void DD_OnKey(void* self, int vk, int down) {
 	DDState* st = (DDState*)self;
-	if (vk == VK_LBUTTON && !down) DesktopPanel::OnMouseUp(st);
+	if (vk == VK_LBUTTON && !down) {
+		DesktopPanel::OnMouseUp(st);
+		Terminal::OnMouseUp(st);
+	}
+	// 端末は一番手前なので先に見る（潜っている間にキーで開いた時も触れるように）
+	if (vk == VK_LBUTTON && down && Terminal::OnMouseDown(st)) return;
 	if (DiveView::IsActive(st)) {
 		DiveView::OnKey(st, vk, down != 0);
 		return;
 	}
-	// 亀裂をダブルクリック → 選ぶ（広がって待つ）→ もう一度ダブルクリック → 入る
-	// （小窓を作るまでの仮の操作。小窓ができたら、1回目で小窓を出し「入る」で入る）
-	if (vk == VK_LBUTTON && down && CrackCard::OnMouseDown(st)) return;   // 小窓のボタン
+	if (vk == VK_LBUTTON && down) {
+		if (CrackCard::OnMouseDown(st)) return;      // 亀裂の小窓
+		if (DesktopPanel::OnMouseDown(st)) return;   // ウィジェットの「端末」
+	}
+	// 亀裂をダブルクリック → 選ぶ（広がって小窓が出る）→ もう一度ダブルクリックで、準備を飛ばして入る（慣れた人向けの近道）
 	uint32_t id = 0;
 	if (vk == VK_LBUTTON && down && CrackView::OnMouseDown(st, id)) {
 		if (const Crack* c = CrackSystem::Find(st->game.cracks, id)) {

@@ -2,7 +2,7 @@
   "hotkeys": [
     { "id": "terminal", "name": "DataDiver 端末 開く／閉じる", "key": "Ctrl+Alt+T",
       "whileStopped": true, "deliverOnStart": true },
-    { "id": "desktop", "name": "DataDiver デスクトップ表示の切替", "key": "Ctrl+Alt+Shift+T" },
+    { "id": "desktop", "name": "DataDiver ウィジェットの表示の切替", "key": "Ctrl+Alt+Shift+T" },
     { "id": "cracks", "name": "DataDiver 亀裂の表示の切替", "key": "" },
     { "id": "dive_front", "name": "DataDiver 潜行の画面を手前に戻す", "key": "" },
     { "id": "debug_reset", "name": "（開発）DataDiver セーブを消す", "key": "Ctrl+Alt+F9", "debug": true },

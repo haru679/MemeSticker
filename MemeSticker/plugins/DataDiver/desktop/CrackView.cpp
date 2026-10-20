@@ -1,6 +1,7 @@
 #include "CrackView.h"
 #include "../platform/WorkArea.h"
 #include "CrackCard.h"
+#include "../overlay/Terminal.h"
 #include <algorithm>
 #include <cmath>
 
@@ -232,7 +233,7 @@ namespace {
 		return RECT{ x, y, x + p.w, y + p.h };
 	}
 
-	// しまわれる先：デスクトップの窓（出していれば）、無ければ作業領域の右下
+	// しまわれる先：ウィジェット（出していれば）、無ければ作業領域の右下
 	POINT StoreTarget(const DDState* st, int sw, int sh) {
 		const HostApi* h = st->host;
 		Placement pl{};
@@ -541,7 +542,9 @@ int CrackView::UpdateSelection(DDState* st) {
 	const TransitionTimings& m = st->dive.timings;
 	const int64_t since = st->game.playMs - st->selectStartMs;
 	// 小窓を出している間は時間切れにしない（閉じるのは小窓の操作か、亀裂が消えた時）
-	const bool timedOut = !CrackCard::IsOpen(st) && since >= (int64_t)m.selectMs + m.selectHoldMs;
+	// 端末の準備の画面で見ている間も同じ
+	const bool timedOut = !CrackCard::IsOpen(st) && !Terminal::IsPrepFor(st, st->selectedCrackId)
+		&& since >= (int64_t)m.selectMs + m.selectHoldMs;
 	if (!CrackSystem::Find(st->game.cracks, st->selectedCrackId) || timedOut) {
 		Deselect(st);
 		DDLog(L"desktop", L"選んだ亀裂を元に戻した");
