@@ -37,6 +37,8 @@ namespace CrackView {
 	void Paint(DDState* st, const Crack& c, const DrawContext* dc, int cx, int cy, const CrackFx& fx);
 	// 亀裂が画面のどこに出ているか（モヤを含むサーフェスの範囲）
 	bool ScreenRect(DDState* st, const Crack& c, RECT& out);
+	// 深さの段（0〜4。見た目の5段）
+	int  TierOf(const DDState* st, const Crack& c);
 	// 縁の色（演出の帯などに同じ色を使う）
 	void LookColors(DDState* st, const Crack& c, float a[3], float b[3]);
 

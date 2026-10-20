@@ -22,6 +22,7 @@
 #include "logic/desktop/SpawnLayout.h"
 #include "logic/dive/Transition.h"
 #include "logic/dive/BonusRoom.h"
+#include "logic/common/Items.h"
 #include "platform/GameClock.h"
 #include "InputState.h"
 #include <string>
@@ -33,6 +34,7 @@ enum : int {
 	kSurfTerminal     = 1,      // オーバーレイ層の端末（overlay\Terminal）
 	kSurfDive         = 2,      // オーバーレイ層の全画面：入る・戻る演出（dive\DiveView）
 	kSurfDiveFull     = 3,      // 疑似フルスクリーン層の全画面：潜行の画面（dive\DiveView）
+	kSurfCrackCard    = 4,      // デスクトップ層：選んだ亀裂の小窓（desktop\CrackCard）
 	kSurfCrackBase    = 1000,   // 亀裂：1000 + 亀裂の id（desktop\CrackView）
 };
 
@@ -48,6 +50,7 @@ struct DDState {
 	DisplaySettings settings;
 	GameClock       clock;
 	CrackRules      crackRules;              // 数値（data\crack.json から読む）
+	ItemCatalog     items;                   // 素材の種類（data\items.json から読む）
 	std::vector<SpawnPoint> spawnPoints;     // 出現場所（おまかせで作る）
 
 	std::wstring dir;                        // このプラグインのフォルダ（空ならセーブしない）
@@ -70,6 +73,11 @@ struct DDState {
 	bool     hasLastClick = false;           // ダブルクリックの判定：1回目のクリック
 	uint32_t lastClickCrack = 0;
 	unsigned long long lastClickTick = 0;
+
+	// desktop\CrackCard（選んだ亀裂の小窓）
+	int      cardId = -1;                    // ホストのサーフェスID（-1 = 出していない）
+	uint32_t cardCrackId = 0;
+	int64_t  deleteArmedUntilMs = -1;        // 「削除」を1回押した。この起動時間までにもう一度押すと消す
 
 	// overlay\Terminal
 	int  terminalId = -1;

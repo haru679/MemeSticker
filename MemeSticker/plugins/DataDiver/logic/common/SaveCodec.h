@@ -21,7 +21,7 @@
 namespace SaveCodec {
 
 // セーブの版。GameState の形を変えたら上げ、DecodeSave に古い版の読み替えを書く。
-constexpr int kSaveVersion = 1;
+constexpr int kSaveVersion = 2;   // 2：倉庫（stash）を足した。1 は倉庫が空として読む
 constexpr int kSettingsVersion = 1;
 
 // 0以上の整数を読む。無い・数字でない・マイナスなら def。INT_MAX を超えたら INT_MAX に丸める。
@@ -147,6 +147,41 @@ inline CrackState ReadCracks(const Json& j) {
 	return c;
 }
 
+//--- 倉庫 --------------------------------------------------------
+
+inline void WriteStacks(JsonWriter& w, const char* key, const std::vector<ItemStack>& list) {
+	w.BeginArray(key);
+	for (const ItemStack& s : list) {
+		if (s.id.empty() || s.count <= 0) continue;
+		w.BeginObject();
+		w.Str("id", s.id);
+		w.Int("n", s.count);
+		w.EndObject();
+	}
+	w.EndArray();
+}
+
+// 同じ種類が2行あればまとめる。個数0・名前の無い行は捨てる
+inline std::vector<ItemStack> ReadStacks(const Json& j, const std::string& key) {
+	std::vector<ItemStack> out;
+	const int n = j.ArrayCount(key);
+	for (int i = 0; i < n; ++i) {
+		const std::string p = key + "." + std::to_string(i) + ".";
+		const std::string id = j.GetString(p + "id");
+		const int count = ReadNonNegInt(j, p + "n", 0);
+		if (id.empty() || count <= 0) continue;
+		bool merged = false;
+		for (ItemStack& s : out) {
+			if (s.id != id) continue;
+			const long long v = (long long)s.count + count;
+			s.count = v > 2000000000LL ? 2000000000 : (int)v;
+			merged = true;
+		}
+		if (!merged) out.push_back(ItemStack{ id, count });
+	}
+	return out;
+}
+
 //--- セーブ ------------------------------------------------------
 
 inline std::string EncodeSave(const GameState& s) {
@@ -156,6 +191,7 @@ inline std::string EncodeSave(const GameState& s) {
 	w.Int("money", (s.money < 0) ? 0 : s.money);
 	WriteTime(w, "playTime", s.playMs);
 	WriteCracks(w, s.cracks);
+	WriteStacks(w, "stash", s.stash);
 	w.EndObject();
 	return w.Result();
 }
@@ -174,6 +210,7 @@ inline bool DecodeSave(const std::string& text, GameState& out) {
 	s.money = ReadNonNegInt(j, "money", 0);
 	s.playMs = ReadTime(j, "playTime", 0);
 	s.cracks = ReadCracks(j);   // 亀裂を持たない古いセーブなら、新しいゲームと同じ状態
+	s.stash = ReadStacks(j, "stash");   // 版1には無い（空の倉庫）
 
 	out = s;
 	return true;

@@ -24,7 +24,7 @@ void Terminal::Toggle(DDState* st) {
 		st->terminalId = -1;
 		return;
 	}
-	st->terminalId = h->CreateSurface(h->host, kSurfTerminal, Placement{ Anchor::Center, 0, 0, 460, 280 });
+	st->terminalId = h->CreateSurface(h->host, kSurfTerminal, Placement{ Anchor::Center, 0, 0, 560, 340 });
 	h->BringToFront(h->host, st->terminalId);   // 既にある物の奥に隠れないように
 }
 
@@ -53,6 +53,30 @@ void Terminal::Draw(DDState* st, const DrawContext* dc) {
 		FormatHms(cs.nextSpawnMs - st->game.playMs).c_str(),
 		(active >= slots && slots > 0) ? "　満杯：次は一番古い亀裂と入れ替わる" : "");
 	dc->DrawText(dc->impl, line, 16, y); y += lh;
+
+	// 取り置き（入る画面は端末の亀裂の画面で作る。今は数だけ）
+	{
+		int kept = 0;
+		for (const Crack& c : cs.reserve) if (c.active) ++kept;
+		snprintf(line, sizeof(line), "取り置き：%d / %d", kept, (int)cs.reserve.size());
+		dc->DrawText(dc->impl, line, 16, y); y += lh;
+	}
+
+	// 倉庫：合計と、種類ごとの個数（入りきらない分は「…」）
+	{
+		snprintf(line, sizeof(line), "倉庫：%d 個（基準の値段の合計 %lld）",
+			Inventory::Total(st->game.stash), Inventory::Worth(st->game.stash, st->items));
+		dc->DrawText(dc->impl, line, 16, y); y += lh;
+		std::string list = "　";
+		for (const ItemStack& it : st->game.stash) {
+			const ItemDef* def = st->items.Find(it.id);
+			char one[64];
+			snprintf(one, sizeof(one), "%s×%d　", def ? def->name.c_str() : it.id.c_str(), it.count);
+			if (dc->TextWidth && dc->TextWidth(dc->impl, (list + one).c_str()) > dc->width - 40) { list += "…"; break; }
+			list += one;
+		}
+		if (!st->game.stash.empty()) { dc->DrawText(dc->impl, list.c_str(), 16, y); y += lh; }
+	}
 
 	snprintf(line, sizeof(line), "デスクトップ表示：%s%s　亀裂の表示：%s%s",
 		st->settings.desktopVisible ? "オン" : "オフ", KeyHint(st, "desktop").c_str(),

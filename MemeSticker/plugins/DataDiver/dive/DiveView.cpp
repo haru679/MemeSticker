@@ -1,6 +1,7 @@
 #include "DiveView.h"
 #include "../desktop/CrackView.h"
 #include "../platform/SaveFile.h"
+#include "../logic/dive/Loot.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -35,6 +36,16 @@ namespace {
 		if (st->glowTex <= 0 || !dc->DrawImageEx || a <= 0.0f || w <= 0 || h <= 0) return;
 		dc->DrawImageEx(dc->impl, Placement{ Anchor::TopLeft, cx - w / 2, cy - h / 2, w, h },
 			st->glowTex, 0, r, g, b, a, MS_BLEND_ADD);
+	}
+
+	// 素材のレア度（1〜5）の色。亀裂の5段と同じ色を使う
+	void RarityColors(DDState* st, int rarity, float a[3], float b[3]) {
+		Crack c;
+		c.active = true;
+		const int span = (std::max)(1, st->crackRules.depthMax - st->crackRules.depthMin + 1);
+		const int r = (std::max)(1, (std::min)(5, rarity));
+		c.depth = st->crackRules.depthMin + ((r - 1) * span + span / 2) / 5;
+		CrackView::LookColors(st, c, a, b);
 	}
 
 	void TextCenter(const DrawContext* dc, const char* s, int cx, int y, float a) {
@@ -192,8 +203,9 @@ namespace {
 		if (d.hasCrack && !d.preview) {
 			DDAdvanceTime(st);
 			CrackSystem::Remove(st->game.cracks, d.crack.id);
+			Loot::PutInto(st->game.stash, d.room.bag, st->items);   // 拾った物は倉庫へ
 			DDSaveGame(st);
-			DDLog(L"dive", L"戻った。亀裂が塞がった");
+			DDLog(L"dive", L"戻った。亀裂が塞がり、拾った物を倉庫へ入れた");
 		}
 		else {
 			DDLog(L"dive", L"戻った（演出の確認）");
@@ -280,6 +292,28 @@ namespace {
 			TextCenter(dc, "出口", ex + ew / 2, ey - 28, 0.9f);
 		}
 
+		// 落ちている素材：ファイルの形（角が折れた四角）に拡張子。レア度の色で、ゆっくり上下する
+		for (const Pickup& p : r.pickups) {
+			if (p.taken || p.item < 0 || p.item >= (int)st->items.defs.size()) continue;
+			const ItemDef& def = st->items.defs[(size_t)p.item];
+			float rc[3], rb[3];
+			RarityColors(st, def.rarity, rc, rb);
+			const float bob = 4.0f * std::sin((float)d.elapsedMs / 400.0f + p.x * 0.01f);
+			const int x = sx(p.x), y = sy(p.y + bob);
+			if (x < -60 || x > W + 60 || y < -60 || y > H + 60) continue;
+			Glow(st, dc, x, y, 90, 90, rc[0], rc[1], rc[2], 0.35f);
+			FillC(dc, x - 12, y - 15, x + 12, y + 15, rc, 0.85f);           // 紙
+			Fill(dc, x - 10, y - 13, x + 10, y + 13, 0.05f, 0.05f, 0.09f, 0.9f);
+			FillC(dc, x + 4, y - 15, x + 12, y - 7, rb, 0.95f);             // 折れた角
+			FillC(dc, x - 7, y - 6, x + 4, y - 5, rc, 0.7f);                // 中の行
+			FillC(dc, x - 7, y - 2, x + 7, y - 1, rc, 0.5f);
+			FillC(dc, x - 7, y + 2, x + 2, y + 3, rc, 0.5f);
+			char ext[16];
+			snprintf(ext, sizeof(ext), ".%s", def.id.c_str());
+			const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, ext) : 0;
+			if (dc->DrawTextColor) dc->DrawTextColor(dc->impl, ext, x - tw / 2, y + 17, rc[0], rc[1], rc[2], 0.9f);
+		}
+
 		// プレイヤー：白い四角に、縁の色のずれ
 		{
 			const int px = sx(r.px), py = sy(r.py), hs = (int)r.half;
@@ -296,6 +330,27 @@ namespace {
 			dc->DrawTextColor(dc->impl, "WASD・矢印：動く　光る出口に入ると戻る　Esc：ポーズ", 24, 20 + lh, 1.0f, 1.0f, 1.0f, 0.6f);
 			if (d.preview)
 				dc->DrawTextColor(dc->impl, "（演出の確認：少しすると自動で戻る）", 24, 20 + 2 * lh, 1.0f, 0.9f, 0.5f, 0.8f);
+			// 拾った数（右上）と、拾った時の知らせ
+			char bag[64];
+			int left = 0;
+			for (const Pickup& p : r.pickups) if (!p.taken) ++left;
+			snprintf(bag, sizeof(bag), "回収 %d　残り %d", (int)r.bag.size(), left);
+			const int bw = dc->TextWidth ? dc->TextWidth(dc->impl, bag) : 0;
+			dc->DrawTextColor(dc->impl, bag, W - 24 - bw, 20, 1.0f, 1.0f, 1.0f, 0.9f);
+			const long since = r.steps - r.lastPickStep;
+			if (r.lastPickStep >= 0 && since < 90 && !r.bag.empty()) {
+				const int idx = r.bag.back();
+				if (idx >= 0 && idx < (int)st->items.defs.size()) {
+					const ItemDef& def = st->items.defs[(size_t)idx];
+					char msg[96];
+					snprintf(msg, sizeof(msg), "＋ %s（.%s）", def.name.c_str(), def.id.c_str());
+					float rc[3], rb[3];
+					RarityColors(st, def.rarity, rc, rb);
+					const int mw = dc->TextWidth ? dc->TextWidth(dc->impl, msg) : 0;
+					const float a = since < 60 ? 1.0f : 1.0f - (since - 60) / 30.0f;
+					dc->DrawTextColor(dc->impl, msg, W - 24 - mw, 20 + lh, rc[0], rc[1], rc[2], a);
+				}
+			}
 		}
 
 		if (d.paused) {
@@ -659,7 +714,10 @@ namespace {
 		FillC(dc, 0, H / 2 - bandH / 2, W, H / 2 - bandH / 2 + 2, d.colA, 0.8f * in);
 		FillC(dc, 0, H / 2 + bandH / 2 - 2, W, H / 2 + bandH / 2, d.colB, 0.8f * in);
 		if (in > 0.6f) {
-			TextCenter(dc, d.preview ? "演出の確認" : "回収完了", W / 2, H / 2 - lh + 2, 1.0f);
+			char head[64];
+			if (d.preview) snprintf(head, sizeof(head), "演出の確認");
+			else snprintf(head, sizeof(head), "回収完了　素材 %d 個", (int)d.room.bag.size());
+			TextCenter(dc, head, W / 2, H / 2 - lh + 2, 1.0f);
 			const uint32_t frame = (uint32_t)(d.elapsedMs / kFastFrameMs);
 			const bool blink = (frame / 5u) % 2u == 0;
 			TextCenter(dc, "接続を切断します", W / 2, H / 2 + 4, blink ? 0.8f : 0.45f);
@@ -802,6 +860,11 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 	if (h->TakeKeyboardFocus) h->TakeKeyboardFocus(h->host, d.surfId);
 
 	d.room = BonusRoom{};
+	{
+		const uint32_t seed = CrackSystem::Mix(st->game.cracks.seed ^ (d.crack.id * 2654435761u) ^ 0xA5u);
+		const int tier = Loot::TierOf(d.crack.depth, st->crackRules.depthMin, st->crackRules.depthMax);
+		d.room.pickups = Loot::Generate(d.room, st->items, seed, tier);
+	}
 	d.stepAccMs = 0;
 	d.input.Clear();
 	d.paused = false;

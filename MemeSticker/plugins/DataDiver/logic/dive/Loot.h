@@ -1,11 +1,8 @@
 //============================================================
 // Loot — ボーナス部屋に落ちている素材を決める
 //
-//   数は亀裂の深さで増える（4 + 深さの段。段は 1〜5）。
-//   1つずつ「種類」と「レア度」を決める：
-//     出せるレア度の上限は「段 + 1」。
-//     種類 … その上限までに出るレア度がある種類から、出やすさ（weight）で選ぶ。
-//     レア度 … その種類の範囲（rarityMin〜Max）と上限の中から、段に近いほど出やすく選ぶ。
+//   数は亀裂の深さで増え（4 + 深さ）、深いほど高いレア度が出る。
+//   出るレア度の上限は「深さの段（1〜5）+ 1」。段に近いレア度ほど出やすい。
 //   置き場所は部屋の中にまばらに、入口（プレイヤーの始めの位置）と出口の近くは避ける。
 //   乱数は種から決める（同じ亀裂なら同じ並び）。Windows にも基盤にも触らない。
 //============================================================
@@ -25,42 +22,24 @@ inline int TierOf(int depth, int depthMin, int depthMax) {
 	return t;
 }
 
-inline int MaxRarity(int tier) { return tier + 1 > 5 ? 5 : tier + 1; }
-
 // レア度 r の出やすさ（段 tier の亀裂で）。0 は出ない
 inline int Weight(int rarity, int tier) {
-	if (rarity > MaxRarity(tier)) return 0;
+	if (rarity > tier + 1) return 0;
 	const int d = rarity > tier ? rarity - tier : tier - rarity;
 	const int w = 6 - 2 * d;   // 段と同じ：6、1つ違い：4、2つ違い：2
 	return w > 0 ? w : 1;
 }
 
-// この段で、その種類が出られるか（範囲の下の端が上限以下）
-inline bool KindAllowed(const ItemDef& d, int tier) { return d.rarityMin <= MaxRarity(tier); }
-
-// その種類のレア度を選ぶ（roll は乱数）
-inline int RollRarity(const ItemDef& d, int tier, uint32_t roll) {
-	const int hi = d.rarityMax < MaxRarity(tier) ? d.rarityMax : MaxRarity(tier);
-	int total = 0;
-	for (int r = d.rarityMin; r <= hi; ++r) total += Weight(r, tier);
-	if (total <= 0) return d.rarityMin;
-	int x = (int)(roll % (uint32_t)total);
-	for (int r = d.rarityMin; r <= hi; ++r) {
-		x -= Weight(r, tier);
-		if (x < 0) return r;
-	}
-	return hi;
-}
-
 inline std::vector<Pickup> Generate(const BonusRoom& room, const ItemCatalog& cat, uint32_t seed, int tier) {
 	std::vector<Pickup> out;
+	if (cat.defs.empty()) return out;
 	int total = 0;
-	for (const ItemDef& d : cat.defs) if (KindAllowed(d, tier)) total += d.weight;
+	for (const ItemDef& d : cat.defs) total += Weight(d.rarity, tier);
 	if (total <= 0) return out;
 
 	const int count = 4 + tier;
 	const float margin = 80.0f;
-	for (int tries = 0; (int)out.size() < count && tries < count * 40; ++tries) {
+	for (int i = 0, tries = 0; (int)out.size() < count && tries < count * 40; ++tries) {
 		const uint32_t k = CrackSystem::Mix(seed ^ (0x9E3779B9u * (uint32_t)(tries + 1)));
 		Pickup p;
 		p.x = margin + (float)(k % 10000u) / 10000.0f * (room.worldW - 2 * margin);
@@ -79,21 +58,19 @@ inline std::vector<Pickup> Generate(const BonusRoom& room, const ItemCatalog& ca
 		// 種類：出やすさの重みで選ぶ
 		int r = (int)(CrackSystem::Mix(k + 0x51u) % (uint32_t)total);
 		for (size_t d = 0; d < cat.defs.size(); ++d) {
-			if (!KindAllowed(cat.defs[d], tier)) continue;
-			r -= cat.defs[d].weight;
+			r -= Weight(cat.defs[d].rarity, tier);
 			if (r < 0) { p.item = (int)d; break; }
 		}
-		// レア度：その種類の範囲の中で
-		p.rarity = RollRarity(cat.defs[(size_t)p.item], tier, CrackSystem::Mix(k + 0xA3u));
 		out.push_back(p);
+		++i;
 	}
 	return out;
 }
 
-// 拾った物を、倉庫の形（種類 × レア度ごとの個数）にまとめて足す
-inline void PutInto(std::vector<ItemStack>& stash, const std::vector<BagItem>& bag, const ItemCatalog& cat) {
-	for (const BagItem& b : bag)
-		if (b.item >= 0 && b.item < (int)cat.defs.size()) Inventory::Add(stash, cat.defs[(size_t)b.item].id, b.rarity, 1);
+// 拾った物（素材の番号の並び）を、倉庫の形（種類ごとの個数）にまとめて足す
+inline void PutInto(std::vector<ItemStack>& stash, const std::vector<int>& bag, const ItemCatalog& cat) {
+	for (int idx : bag)
+		if (idx >= 0 && idx < (int)cat.defs.size()) Inventory::Add(stash, cat.defs[(size_t)idx].id, 1);
 }
 
 } // namespace Loot

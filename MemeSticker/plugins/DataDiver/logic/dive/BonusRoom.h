@@ -11,6 +11,14 @@
 //============================================================
 #pragma once
 #include <cmath>
+#include <vector>
+
+// 落ちている素材1つ（item は素材の定義の番号。ItemCatalog の並び）
+struct Pickup {
+	float x = 0, y = 0;
+	int   item = 0;
+	bool  taken = false;
+};
 
 // 1刻み分の入力の命令
 struct DiveCommand {
@@ -33,6 +41,12 @@ struct BonusRoom {
 	// 出口（右端）
 	float exitX = 2600.0f, exitY = 600.0f, exitW = 120.0f, exitH = 200.0f;
 
+	// 落ちている素材と、拾った物（拾った順に素材の番号）
+	std::vector<Pickup> pickups;
+	float pickRadius = 26.0f;   // プレイヤーの真ん中からこの距離に入ったら拾う
+	std::vector<int> bag;
+	long  lastPickStep = -1;    // 最後に拾った刻み（拾った知らせを少しの間出す）
+
 	bool  reachedExit = false;
 	long  steps = 0;   // 何刻み進んだか（演出の時間に使う）
 };
@@ -50,6 +64,16 @@ inline void Step(BonusRoom& r, const DiveCommand& cmd) {
 	if (dx != 0 && dy != 0) { dx *= 0.70710678f; dy *= 0.70710678f; }   // 斜めでも速さは同じ
 	r.px = Clamp(r.px + dx * r.speed * BonusRoom::kStepSec, r.half, r.worldW - r.half);
 	r.py = Clamp(r.py + dy * r.speed * BonusRoom::kStepSec, r.half, r.worldH - r.half);
+
+	// 近くの素材を拾う
+	for (Pickup& p : r.pickups) {
+		if (p.taken) continue;
+		const float dx = p.x - r.px, dy = p.y - r.py;
+		if (dx * dx + dy * dy > r.pickRadius * r.pickRadius) continue;
+		p.taken = true;
+		r.bag.push_back(p.item);
+		r.lastPickStep = r.steps;
+	}
 
 	const bool inX = r.px + r.half > r.exitX && r.px - r.half < r.exitX + r.exitW;
 	const bool inY = r.py + r.half > r.exitY && r.py - r.half < r.exitY + r.exitH;

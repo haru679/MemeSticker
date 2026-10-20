@@ -37,6 +37,9 @@
     <ClCompile Include="desktop\CrackView.cpp">
       <Filter>desktop</Filter>
     </ClCompile>
+    <ClCompile Include="desktop\CrackCard.cpp">
+      <Filter>desktop</Filter>
+    </ClCompile>
     <ClCompile Include="overlay\Terminal.cpp">
       <Filter>overlay</Filter>
     </ClCompile>
@@ -76,6 +79,18 @@
     <ClInclude Include="desktop\CrackView.h">
       <Filter>desktop</Filter>
     </ClInclude>
+    <ClInclude Include="desktop\CrackCard.h">
+      <Filter>desktop</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\common\ItemStack.h">
+      <Filter>logic\common</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\common\Items.h">
+      <Filter>logic\common</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\dive\Loot.h">
+      <Filter>logic\dive</Filter>
+    </ClInclude>
     <ClInclude Include="overlay\Terminal.h">
       <Filter>overlay</Filter>
     </ClInclude>
@@ -100,6 +115,9 @@
       <Filter>data</Filter>
     </None>
     <None Include="data\transition.json">
+      <Filter>data</Filter>
+    </None>
+    <None Include="data\items.json">
       <Filter>data</Filter>
     </None>
     <Image Include="data\assets\glow.png">

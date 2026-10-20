@@ -1,13 +1,12 @@
 {
-  "rarityValue": [100, 160, 260, 420, 700],
   "items": [
-    { "id": "txt", "name": "テキスト",     "category": "文書",       "value": 8,   "weight": 10, "rarityMin": 1, "rarityMax": 4 },
-    { "id": "log", "name": "ログ",         "category": "文書",       "value": 10,  "weight": 8,  "rarityMin": 1, "rarityMax": 4 },
-    { "id": "png", "name": "画像",         "category": "メディア",   "value": 18,  "weight": 7,  "rarityMin": 1, "rarityMax": 5 },
-    { "id": "mp3", "name": "音声",         "category": "メディア",   "value": 24,  "weight": 6,  "rarityMin": 1, "rarityMax": 5 },
-    { "id": "dll", "name": "部品",         "category": "部品",       "value": 45,  "weight": 4,  "rarityMin": 2, "rarityMax": 5 },
-    { "id": "zip", "name": "圧縮ファイル", "category": "部品",       "value": 60,  "weight": 3,  "rarityMin": 2, "rarityMax": 5 },
-    { "id": "exe", "name": "実行ファイル", "category": "プログラム", "value": 90,  "weight": 2,  "rarityMin": 3, "rarityMax": 5 },
-    { "id": "sav", "name": "セーブデータ", "category": "記録",       "value": 150, "weight": 1,  "rarityMin": 4, "rarityMax": 5 }
+    { "id": "txt", "name": "テキスト",     "value": 8,   "rarity": 1 },
+    { "id": "log", "name": "ログ",         "value": 10,  "rarity": 1 },
+    { "id": "png", "name": "画像",         "value": 18,  "rarity": 2 },
+    { "id": "mp3", "name": "音声",         "value": 24,  "rarity": 2 },
+    { "id": "dll", "name": "部品",         "value": 45,  "rarity": 3 },
+    { "id": "zip", "name": "圧縮ファイル", "value": 60,  "rarity": 3 },
+    { "id": "exe", "name": "実行ファイル", "value": 90,  "rarity": 4 },
+    { "id": "sav", "name": "セーブデータ", "value": 150, "rarity": 5 }
   ]
 }

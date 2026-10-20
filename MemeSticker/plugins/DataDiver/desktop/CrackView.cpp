@@ -1,5 +1,6 @@
 #include "CrackView.h"
 #include "../platform/WorkArea.h"
+#include "CrackCard.h"
 #include <algorithm>
 #include <cmath>
 
@@ -407,13 +408,15 @@ void CrackView::Select(DDState* st, uint32_t id) {
 			st->host->BringToFront(st->host->host, s.hostId);
 		}
 	}
-	DDLog(L"desktop", L"亀裂を選んだ（もう一度ダブルクリックで入る）");
+	CrackCard::Show(st, id);
+	DDLog(L"desktop", L"亀裂を選んだ（小窓から入る・もう一度ダブルクリックでも入る）");
 }
 
 void CrackView::Deselect(DDState* st) {
 	if (!st->hasSelected) return;
 	const uint32_t id = st->selectedCrackId;
 	st->hasSelected = false;
+	CrackCard::Hide(st);
 	for (const CrackSurface& s : st->crackSurfs) {
 		if (s.crackId != id) continue;
 		if (const Crack* c = CrackSystem::Find(st->game.cracks, id))
@@ -423,11 +426,15 @@ void CrackView::Deselect(DDState* st) {
 
 bool CrackView::IsSelected(const DDState* st, uint32_t id) { return IsSelectedId(st, id); }
 
+int CrackView::TierOf(const DDState* st, const Crack& c) { return ::TierOf(st->crackRules, c.depth); }
+
 int CrackView::UpdateSelection(DDState* st) {
 	if (!st->hasSelected) return -1;
 	const TransitionTimings& m = st->dive.timings;
 	const int64_t since = st->game.playMs - st->selectStartMs;
-	if (!CrackSystem::Find(st->game.cracks, st->selectedCrackId) || since >= (int64_t)m.selectMs + m.selectHoldMs) {
+	// 小窓を出している間は時間切れにしない（閉じるのは小窓の操作か、亀裂が消えた時）
+	const bool timedOut = !CrackCard::IsOpen(st) && since >= (int64_t)m.selectMs + m.selectHoldMs;
+	if (!CrackSystem::Find(st->game.cracks, st->selectedCrackId) || timedOut) {
 		Deselect(st);
 		DDLog(L"desktop", L"選んだ亀裂を元に戻した");
 		return -1;

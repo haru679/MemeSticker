@@ -6,7 +6,7 @@
 //     ・枠が埋まっている時に生まれたら、一番古い亀裂を上書きする（ローテ）。
 //       上書きされた亀裂は、元と違う出現場所に生える。
 //     ・出現場所は枠より多く用意する（SpawnLayout.h）。
-//     ・取り置きの枠は、データの形だけ（操作は端末UIを作る時）。
+//     ・取り置きの枠：通常の枠から移して、ローテで流されないようにする。時間では変わらない。
 //
 //   時刻は外から渡す（GameState の稼働時間）。Windows にも基盤にも依存しない。
 //   乱数は状態に持たず、「種 × 亀裂の通し番号」から決める。同じ種なら必ず同じ結果になり、
@@ -149,6 +149,28 @@ inline void ClampSchedule(CrackState& s, const CrackRules& r, int64_t nowMs) {
 inline bool Remove(CrackState& s, uint32_t id) {
 	for (Crack& c : s.slots)   if (c.active && c.id == id) { c = Crack{}; return true; }
 	for (Crack& c : s.reserve) if (c.active && c.id == id) { c = Crack{}; return true; }
+	return false;
+}
+
+// 取り置きの空きの数
+inline int ReserveFree(const CrackState& s) {
+	int n = 0;
+	for (const Crack& c : s.reserve) if (!c.active) ++n;
+	return n;
+}
+
+// 通常の枠の亀裂を取り置きへ移す。空いた通常の枠には、時間でまた生まれる。
+// 取り置きが満杯・通常の枠に無い（既に取り置き・無い番号）なら何もせず false
+inline bool MoveToReserve(CrackState& s, uint32_t id) {
+	Crack* from = nullptr;
+	for (Crack& c : s.slots) if (c.active && c.id == id) { from = &c; break; }
+	if (!from) return false;
+	for (Crack& r : s.reserve) {
+		if (r.active) continue;
+		r = *from;
+		*from = Crack{};
+		return true;
+	}
 	return false;
 }
 

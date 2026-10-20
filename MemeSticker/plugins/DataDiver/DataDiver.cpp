@@ -20,6 +20,7 @@
 #include "platform/WorkArea.h"
 #include "desktop/DesktopPanel.h"
 #include "desktop/CrackView.h"
+#include "desktop/CrackCard.h"
 #include "overlay/Terminal.h"
 #include "dive/DiveView.h"
 #include <string>
@@ -59,6 +60,7 @@ namespace {
 	std::wstring LegacySavePath(const DDState* st) { return st->dir + L"\\save.json"; }   // 古い置き場所（フォルダ直下）
 	std::wstring SettingsPath(const DDState* st)   { return st->dir + L"\\settings.json"; }
 	std::wstring CrackConfigPath(const DDState* st) { return st->dir + L"\\crack.json"; }
+	std::wstring ItemsPath(const DDState* st)       { return st->dir + L"\\items.json"; }
 
 	constexpr int64_t kAutoSaveMs = 30 * 1000;   // 自動セーブの間隔
 
@@ -68,6 +70,14 @@ namespace {
 		std::string text;
 		if (!st->dir.empty() && SaveFile::ReadAll(CrackConfigPath(st), text))
 			st->crackRules = CrackConfig::Decode(text);
+	}
+
+	// 素材の種類を data\items.json から読む（無い・壊れている時は既定）
+	void LoadItems(DDState* st) {
+		st->items = ItemConfig::Default();
+		std::string text;
+		if (!st->dir.empty() && SaveFile::ReadAll(ItemsPath(st), text))
+			st->items = ItemConfig::Decode(text);
 	}
 
 	// 新しいゲームの乱数の種（起動するたびに違う。0 は使わない）
@@ -165,6 +175,7 @@ namespace {
 		}
 		// 亀裂のちらつき・選んだ亀裂の広がりと時間切れ
 		take(CrackView::FlickerIntervalMs(st));
+		take(CrackCard::NextWakeMs(st));
 		if (st->hasSelected) {
 			const TransitionTimings& m = st->dive.timings;
 			const long long since = st->game.playMs - st->selectStartMs;
@@ -193,6 +204,7 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	st->checkPanelPos = false;
 	st->hasLastClick = false;
 	st->hasSelected = false;
+	st->cardId = -1;
 	DiveView::Forget(st);
 	st->notice.clear();
 	st->dir.clear();
@@ -205,6 +217,7 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	st->glowTex = host->LoadImage ? host->LoadImage(host->host, "assets\\glow.png") : 0;
 
 	LoadCrackRules(st);
+	LoadItems(st);
 	DiveView::LoadTimings(st);
 	LoadAll(st);   // ここで時計も数え始める
 	st->lastSaveMs = st->game.playMs;
@@ -225,6 +238,8 @@ static void DD_OnShutdown(void* self) {
 	st->panelId = -1;
 	st->terminalId = -1;
 	st->crackSurfs.clear();
+	st->cardId = -1;
+	st->hasSelected = false;
 	DiveView::Forget(st);   // 潜っている途中なら、次はその亀裂の前から（亀裂はまだ塞がっていない）
 }
 
@@ -257,14 +272,15 @@ static void DD_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 	DDState* st = (DDState*)self;
 	if (surfaceId == kSurfDesktopPanel)   DesktopPanel::Draw(st, dc);
 	else if (surfaceId == kSurfTerminal)  Terminal::Draw(st, dc);
-	else if (surfaceId == kSurfDive || surfaceId == kSurfDiveFull) DiveView::Draw(st, dc);   // 2枚とも同じ絵（切り替えの継ぎ目を見せない）
+	else if (surfaceId == kSurfDive || surfaceId == kSurfDiveFull) DiveView::Draw(st, dc);
+	else if (surfaceId == kSurfCrackCard) CrackCard::Draw(st, dc);   // 2枚とも同じ絵（切り替えの継ぎ目を見せない）
 	else if (CrackView::Owns(surfaceId))  CrackView::Draw(st, surfaceId, dc);
 }
 
 static int DD_OnHitTest(void* self, int surfaceId, const HitTestContext* hc) {
 	DDState* st = (DDState*)self;
 	if (CrackView::Owns(surfaceId)) return CrackView::HitTest(st, surfaceId, hc);
-	return 1;   // 窓・端末・全画面は全体が不透明
+	return 1;   // 窓・端末・全画面・小窓は全体が不透明
 }
 
 static void DD_OnKey(void* self, int vk, int down) {
@@ -276,6 +292,7 @@ static void DD_OnKey(void* self, int vk, int down) {
 	}
 	// 亀裂をダブルクリック → 選ぶ（広がって待つ）→ もう一度ダブルクリック → 入る
 	// （小窓を作るまでの仮の操作。小窓ができたら、1回目で小窓を出し「入る」で入る）
+	if (vk == VK_LBUTTON && down && CrackCard::OnMouseDown(st)) return;   // 小窓のボタン
 	uint32_t id = 0;
 	if (vk == VK_LBUTTON && down && CrackView::OnMouseDown(st, id)) {
 		if (const Crack* c = CrackSystem::Find(st->game.cracks, id)) {
