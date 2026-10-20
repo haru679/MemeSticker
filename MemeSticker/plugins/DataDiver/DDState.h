@@ -71,12 +71,17 @@ struct DDState {
 	std::vector<SpawnPoint> spawnPoints;     // 出現場所（おまかせで作る）
 
 	std::wstring dir;                        // このプラグインのフォルダ（空ならセーブしない）
+	// 文字のフォント（data\fonts.json から読む。HostApi.LoadFont の番号。0 = 基盤の文字）
+	int fontBody = 0;                        // 本文（端末・ウィジェットの細かい文字）
+	int fontHead = 0;                        // 見出し
 	std::string  notice;                     // 端末に出す知らせ（セーブが読めなかった等）
 	int64_t      lastSaveMs = 0;             // 最後にセーブした時の起動時間（自動セーブの間隔に使う）
 
 	// desktop\DesktopPanel
 	int  panelId = -1;                       // ホストのサーフェスID（-1 = 出していない）
-	bool checkPanelPos = false;              // 左ボタンが離された。次の OnUpdate で位置を確かめる
+	bool checkPanelPos = false;              // 動かし終えた。次の OnUpdate で位置を確かめて記録する
+	bool panelDragging = false;              // ボタン以外を掴んで動かしている
+	int  panelGrabX = 0, panelGrabY = 0;     // 掴んだ所（ウィジェットの中の座標）
 
 	// desktop\CrackView
 	std::vector<CrackSurface> crackSurfs;

@@ -1,4 +1,5 @@
 #include "CrackCard.h"
+#include "../DeviceLook.h"
 #include "CrackView.h"
 #include "../dive/DiveView.h"
 #include "../overlay/Terminal.h"
@@ -94,6 +95,7 @@ void CrackCard::Hide(DDState* st) {
 void CrackCard::Draw(DDState* st, const DrawContext* dc) {
 	const Crack* c = CrackSystem::Find(st->game.cracks, st->cardCrackId);
 	if (!c) return;
+	const Look::FontScope font(dc, st->fontBody);   // 小窓は端末の機能なので、端末の文字で
 	float ca[3], cb[3];
 	CrackView::LookColors(st, *c, ca, cb);
 
@@ -111,7 +113,7 @@ void CrackCard::Draw(DDState* st, const DrawContext* dc) {
 	Fill(dc, { 0, 30, kW, 31 }, cb[0], cb[1], cb[2], 0.6f);
 
 	char line[96];
-	snprintf(line, sizeof(line), "亀裂 #%04u", (unsigned)(c->id % 10000u));
+	snprintf(line, sizeof(line), "亀裂 %s", CrackView::Code(st, *c).c_str());
 	Text(dc, line, kPad, 6, ca[0], ca[1], ca[2], 1.0f);
 	// ×
 	{
@@ -122,10 +124,10 @@ void CrackCard::Draw(DDState* st, const DrawContext* dc) {
 
 	// 中身
 	const int tier = CrackView::TierOf(st, *c);   // 0〜4
-	snprintf(line, sizeof(line), "深さ　%d 層", c->depth);
+	snprintf(line, sizeof(line), "深さ　%s", CrackView::DepthName(st, *c));
 	Text(dc, line, kPad, 40, 0.9f, 0.95f, 1.0f, 0.95f);
 	std::string stars = "レア度　";
-	for (int i = 0; i < 5; ++i) stars += (i <= tier) ? "★" : "☆";
+	for (int i = 0; i < 5; ++i) stars += (i <= tier) ? "◆" : "◇";
 	Text(dc, stars.c_str(), kPad, 64, 0.9f, 0.95f, 1.0f, 0.85f);
 
 	// ボタン
@@ -139,9 +141,9 @@ void CrackCard::Draw(DDState* st, const DrawContext* dc) {
 	};
 	button(Button::Enter, "準備して入る", true, ca);
 	const bool reserveOk = CrackSystem::ReserveFree(st->game.cracks) > 0;
-	button(Button::Reserve, reserveOk ? "取り置き" : "取り置き満杯", reserveOk, nullptr);
+	button(Button::Reserve, reserveOk ? "保管" : "保管は満杯", reserveOk, nullptr);
 	const float red[3] = { 1.0f, 0.2f, 0.25f };
-	button(Button::Delete, DeleteArmed(st) ? "もう一度で削除" : "削除", true, DeleteArmed(st) ? red : nullptr);
+	button(Button::Delete, DeleteArmed(st) ? "もう一度" : "削除", true, DeleteArmed(st) ? red : nullptr);
 	button(Button::Cancel, "閉じる", true, nullptr);
 }
 
@@ -166,11 +168,11 @@ bool CrackCard::OnMouseDown(DDState* st) {
 		DDAdvanceTime(st);
 		if (CrackSystem::MoveToReserve(st->game.cracks, id)) {
 			CrackView::Deselect(st);
-			st->storeFadeId = id;   // 取り置きへしまわれる演出で消す
+			st->storeFadeId = id;   // 保管へしまわれる演出で消す
 			CrackView::Sync(st);
 			DDSaveGame(st);
-			st->notice = "亀裂を取り置きへ移しました";
-			DDLog(L"desktop", L"亀裂を取り置きへ移した");
+			st->notice = "亀裂を保管しました";
+			DDLog(L"desktop", L"亀裂を保管した");
 		}
 		break;
 	case Button::Delete:

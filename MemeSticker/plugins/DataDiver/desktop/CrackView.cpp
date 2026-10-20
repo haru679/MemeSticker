@@ -17,6 +17,9 @@
 //     コマ止まり  … たまに形の揺れが止まる（同じコマが続く）
 //     横のずれ    … たまに一瞬、割れ目を横の帯に切って左右に大きくずらす
 //     色のずれ    … 縁のシアンとマゼンタ。横のずれの瞬間だけ大きく開く
+//     縁の色      … 一番外だけ自分の色。黒に近いほど相手の色・2色の間の淡い色に寄り、黒へ沈む（穴の底へ落ちる感じ）。
+//                   混ざり具合は 2px ごとに縦になめらかに変え、4段に分けて市松に散らす（境目を分かりにくく）
+//     縁を走る色  … 縁の色の明るい版が、割れ目のまわりを時計回りに1周して休む（控えめに）
 //     砂嵐・ブロック … 灰色の点と、色の固まった小さな四角
 //   穴の中は、奥行きが見えるようにする：
 //     内側の縁   … 穴の縁の内側に、薄い色の線（縁が光を受けている感じ）
@@ -41,21 +44,21 @@ namespace {
 		int   halfMin, halfMax;// 真ん中の太さの半分。亀裂ごとにこの範囲から1つ選ぶ
 		int   branches;
 		float edgeA[3], edgeB[3];
+		float blend;           // 縁の内側を2色の間の淡い色へ寄せる強さ（0 = 寄せず、左右の色を分けたまま）
 	};
-	constexpr int kEdge = 3;        // 縁の色の太さ（黒からはみ出す幅）
-	// 縁の濃さ。外側の1pxは Outer だけ、黒に近い側は Outer と Inner が重なって濃くなる
-	constexpr float kEdgeOuterA = 0.56f, kEdgeInnerA = 0.27f;   // 左の縁（edgeA）
-	constexpr float kEdgeOuterB = 0.50f, kEdgeInnerB = 0.20f;   // 右の縁（edgeB）
+	constexpr int kEdge = 3;        // 上下の端を閉じる色の幅の基準（縁そのものは kEdge + 2 px）
 	constexpr float kCapA = 0.72f;                               // 上下の端を閉じる色
+	constexpr float kWhite3[3] = { 1.0f, 1.0f, 1.0f };
 
 	// 浅い → 深い の5段
 	constexpr int kTierCount = 5;
 	const Look kLooks[kTierCount] = {
-		{  88, 116,  76, 7,  8, 0, { 0.92f, 0.96f, 1.00f }, { 0.25f, 0.92f, 1.00f } },   // 白＋シアン
-		{  96, 126,  86, 7,  9, 0, { 0.25f, 0.92f, 1.00f }, { 0.35f, 0.55f, 1.00f } },   // シアン＋青
-		{ 104, 140,  96, 8, 10, 1, { 0.25f, 0.92f, 1.00f }, { 1.00f, 0.25f, 0.80f } },   // シアン＋マゼンタ
-		{ 112, 150, 104, 8, 11, 1, { 1.00f, 0.25f, 0.80f }, { 0.80f, 0.04f, 0.16f } },   // マゼンタ＋真紅
-		{ 120, 160, 112, 9, 11, 2, { 0.80f, 0.04f, 0.16f }, { 0.50f, 0.00f, 0.04f } },   // 真紅＋濃い赤（いちばん深い。危ない感じ）
+		{  88, 116,  76, 7,  8, 0, { 0.92f, 0.96f, 1.00f }, { 0.25f, 0.92f, 1.00f }, 1.0f },   // 白＋シアン
+		{  96, 126,  86, 7,  9, 0, { 0.25f, 0.92f, 1.00f }, { 0.35f, 0.55f, 1.00f }, 1.0f },   // シアン＋青
+		// シアン＋マゼンタは同系色ではなく反対の色なので、なじませると味が消える。左右の色を分けたまま、ほんの少しだけ寄せる
+		{ 104, 140,  96, 8, 10, 1, { 0.25f, 0.92f, 1.00f }, { 1.00f, 0.25f, 0.80f }, 0.15f },  // シアン＋マゼンタ
+		{ 112, 150, 104, 8, 11, 1, { 1.00f, 0.25f, 0.80f }, { 0.80f, 0.04f, 0.16f }, 1.0f },   // マゼンタ＋真紅
+		{ 120, 160, 112, 9, 11, 2, { 0.80f, 0.04f, 0.16f }, { 0.50f, 0.00f, 0.04f }, 1.0f },   // 真紅＋濃い赤（いちばん深い。危ない感じ）
 	};
 	// 深さの範囲（crack.json）を5段に割り振る。範囲を変えても5段に収まる
 	int TierOf(const CrackRules& rules, int depth) {
@@ -143,28 +146,123 @@ namespace {
 		}
 	}
 
-	// 割れ目を1回描く（縁の色2つ＋中の黒）。split は色のずれの幅。ghost は残像（黒だけ薄く）
+	void Lerp3(const float* a, const float* b, float u, float out[3]) {
+		for (int i = 0; i < 3; ++i) out[i] = a[i] + (b[i] - a[i]) * u;
+	}
+
+	// 縦に滑らかに変わる 0〜1 の値（8px ごとの乱数の間をなめらかにつなぐ）。縁の色の混ざり具合に使う
+	float EdgeNoise(uint32_t seed, int y) {
+		const int cell = 8;
+		const int i = (y >= 0) ? y / cell : (y - cell + 1) / cell;
+		const float f = (float)(y - i * cell) / cell;
+		const float a = (float)(CrackSystem::Mix(seed + (uint32_t)i * 2654435761u) % 1000u) / 999.0f;
+		const float b = (float)(CrackSystem::Mix(seed + (uint32_t)(i + 1) * 2654435761u) % 1000u) / 999.0f;
+		const float u = f * f * (3.0f - 2.0f * f);
+		return a + (b - a) * u;
+	}
+
+	// 縁を走る明るい色：割れ目のまわりを時計回り（右の縁を上→下、左の縁を下→上）に1周して、少し休む。
+	// 右・左それぞれの縁で、今かかっている範囲（y0〜y1）を返す。かかっていなければ false
+	struct EdgeRun { bool right, left; int r0, r1, l0, l1; };
+	EdgeRun EdgeRunOf(uint32_t id, uint32_t tick, int top, int coreH) {
+		const int len = (std::max)(6, coreH / 5);
+		const int step = (std::max)(2, coreH / 8);               // 1コマで進む量（片側を8コマ＝1秒）
+		const int cycle = 2 * coreH + len + coreH;               // 1周＋休み
+		const int p = (int)(((uint64_t)tick * (uint32_t)step + id * 37u) % (uint32_t)cycle);
+		EdgeRun e{};
+		e.r0 = (std::max)(top, top + p - len);
+		e.r1 = (std::min)(top + coreH, top + p);
+		e.right = e.r1 > e.r0;
+		const int q = p - coreH;
+		e.l0 = (std::max)(top, top + coreH - q);
+		e.l1 = (std::min)(top + coreH, top + coreH - q + len);
+		e.left = q > 0 && e.l1 > e.l0;
+		return e;
+	}
+
+	// 割れ目を1回描く（縁の色2つ＋中の黒）。split は色のずれの幅。ghost は残像（黒だけ薄く）。
+	// 縁（外 → 黒）：自分の色 → 相手の色を少し含む色 → 2色の間の淡い色 → それを暗くした色 → 黒。
+	//   一番外だけが自分の色で、黒に近いほど左右で同じ淡い色に寄り、黒へ沈んでいく（穴の底へ落ちる感じ）。
+	//   混ざり具合は 2px ごとに縦になめらかに変え、段の数を4つに分けて市松に散らす（境目を分かりにくく）
 	void Core(const DrawContext* dc, const Look& lk, const Row rows[kRows], const int shift[kRows],
-		int cx, int top, int rowH, int split, float a, bool ghost) {
+		int cx, int top, int rowH, int split, float a, bool ghost, uint32_t id, uint32_t tick) {
+		const int coreH = rowH * kRows;
+		const EdgeRun run = ghost ? EdgeRun{} : EdgeRunOf(id, tick, top, coreH);
+		const int edge = kEdge + 2;                     // 縁の幅（黒からはみ出す量）
+		const int drift = (int)(tick / 3u) * 2;         // 混ざり具合を、ゆっくり下へ流す
+		float mid[3];                                   // 2色の間の淡い色
+		Lerp3(lk.edgeA, lk.edgeB, 0.5f, mid);
+		Lerp3(mid, kWhite3, 0.2f, mid);
 		for (int r = 0; r < kRows; ++r) {
 			const int x0 = cx + rows[r].off + shift[r] - rows[r].half;
 			const int x1 = cx + rows[r].off + shift[r] + rows[r].half;
+			const int w = x1 - x0;
 			const int y0 = top + r * rowH;
 			const int y1 = (r == kRows - 1) ? top + kRows * rowH : y0 + rowH;
 			if (ghost) {
 				Fill(dc, x0, y0, x1, y1, 0.02f, 0.01f, 0.05f, a);
 				continue;
 			}
-			// 縁は2枚重ねで、黒に近い側を少し濃く、いちばん外の1pxを少し薄くする
-			Fill(dc, x0 - kEdge - split, y0, x1 - kEdge - split, y1, lk.edgeA[0], lk.edgeA[1], lk.edgeA[2], kEdgeOuterA * a);
-			Fill(dc, x0 - kEdge + 1 - split, y0, x1 - kEdge + 1 - split, y1, lk.edgeA[0], lk.edgeA[1], lk.edgeA[2], kEdgeInnerA * a);
-			Fill(dc, x0 + kEdge + split, y0, x1 + kEdge + split, y1, lk.edgeB[0], lk.edgeB[1], lk.edgeB[2], kEdgeOuterB * a);
-			Fill(dc, x0 + kEdge - 1 + split, y0, x1 + kEdge - 1 + split, y1, lk.edgeB[0], lk.edgeB[1], lk.edgeB[2], kEdgeInnerB * a);
+			// 2px ごとの横の帯に分けて描く
+			for (int sy = y0; sy < y1; sy += 2) {
+				const int sy1 = (std::min)(y1, sy + 2);
+				const int slice = (sy - top) / 2;
+				for (int side = 0; side < 2; ++side) {
+					const bool left = side == 0;
+					const float* own = left ? lk.edgeA : lk.edgeB;
+					const float* other = left ? lk.edgeB : lk.edgeA;
+					const float n = EdgeNoise(id * 7919u + (left ? 0u : 104729u), sy - top + drift);
+					// 外から k px目の色。k が奥ほど相手の色・淡い色・暗い色へ（どこまで寄せるかは段ごとの blend）
+					float base[3];   // 内側の色の元：自分の色を、2色の間の淡い色へ blend だけ寄せた物
+					Lerp3(own, mid, lk.blend, base);
+					for (int k = 0; k < edge; ++k) {
+						// 4段に分け、隣と市松にずらして境目をぼかす
+						const float dither = ((slice + k) & 1) ? 0.5f : 0.0f;
+						const float q = (std::min)(3.0f, std::floor(n * 3.0f + dither)) / 3.0f;
+						float c[3];
+						float alpha;
+						if (k == 0) {        // 一番外：自分の色（少しだけ相手の色）
+							Lerp3(own, other, 0.15f * q * lk.blend, c);
+							alpha = 0.7f;
+						}
+						else if (k == 1) {   // 自分の色から淡い色へ（混ざり具合で行き来する）
+							Lerp3(own, mid, (0.6f + 0.4f * q) * lk.blend, c);
+							alpha = 0.85f;
+						}
+						else if (k == 2) {   // 内側の色（混ざりが強い所は相手の色寄り）
+							Lerp3(base, other, 0.3f * q * lk.blend, c);
+							if (lk.blend < 1.0f) for (float& v : c) v *= 0.85f;   // 分けたままの段は、ここから少しずつ暗く
+							alpha = 0.9f;
+						}
+						else if (k == 3) {   // 底へ沈み始める
+							for (int i = 0; i < 3; ++i) c[i] = base[i] * (0.62f + 0.1f * q);
+							alpha = 0.9f;
+						}
+						else {               // 黒の手前
+							for (int i = 0; i < 3; ++i) c[i] = base[i] * 0.26f;
+							alpha = 0.95f;
+						}
+						const int lx = left ? x0 - edge - split + k : x0 + edge + split - k;
+						Fill(dc, lx, sy, lx + w, sy1, c[0], c[1], c[2], alpha * a);
+					}
+				}
+			}
+			// 縁を走る明るい色（この段にかかる所だけ。外の2pxに、縁の色の明るい版を薄く重ねる）
+			auto runOn = [&](bool on, int ry0, int ry1, bool left, const float* col) {
+				if (!on) return;
+				const int t0 = (std::max)(y0, ry0), t1 = (std::min)(y1, ry1);
+				if (t1 <= t0) return;
+				float hi[3];
+				Lerp3(col, kWhite3, 0.35f, hi);
+				for (int k = 0; k < 2; ++k) {
+					const int l = left ? x0 - edge - split + k : x0 + edge + split - k;
+					Fill(dc, l, t0, l + w, t1, hi[0], hi[1], hi[2], 0.5f * a);
+				}
+			};
+			runOn(run.right, run.r0, run.r1, false, lk.edgeB);
+			runOn(run.left, run.l0, run.l1, true, lk.edgeA);
 			Fill(dc, x0, y0, x1, y1, 0.03f, 0.01f, 0.07f, 0.97f * a);
 			if (rows[r].half >= 4) Fill(dc, x0 + 2, y0, x1 - 2, y1, 0.0f, 0.0f, 0.015f, a);   // 奥ほど暗く
-			// 内側の縁
-			Fill(dc, x0, y0, x0 + 1, y1, lk.edgeA[0], lk.edgeA[1], lk.edgeA[2], 0.40f * a);
-			Fill(dc, x1 - 1, y0, x1, y1, lk.edgeB[0], lk.edgeB[1], lk.edgeB[2], 0.32f * a);
 		}
 	}
 
@@ -434,7 +532,7 @@ void CrackView::Paint(DDState* st, const Crack& c, const DrawContext* dc, int cx
 	const int split = (fx.split >= 0) ? fx.split : (glitch ? 3 : 0);
 
 	// 残像：1つ前のコマを少し横にずらして薄く
-	Core(dc, lk, rows, prevShift, cx + 2 + (int)(fx.slice - 1.0f), top, rowH, 0, (glitch ? 0.45f : 0.22f) * a, true);
+	Core(dc, lk, rows, prevShift, cx + 2 + (int)(fx.slice - 1.0f), top, rowH, 0, (glitch ? 0.45f : 0.22f) * a, true, id, tick);
 
 	// 枝：割れ目の途中から斜めに数段だけ伸びる（深いほど多い）
 	for (int b = 0; b < lk.branches; ++b) {
@@ -453,7 +551,7 @@ void CrackView::Paint(DDState* st, const Crack& c, const DrawContext* dc, int cx
 	}
 
 	// 割れ目の本体。横のずれの瞬間は色のずれも大きく開く
-	Core(dc, lk, rows, shift, cx, top, rowH, split, a, false);
+	Core(dc, lk, rows, shift, cx, top, rowH, split, a, false, id, tick);
 	Depth(dc, lk, id, tick, rows, shift, cx, top, rowH, a);
 
 	// 上下の端を色で閉じる（途中で切れて見えないように）
@@ -482,7 +580,7 @@ void CrackView::Paint(DDState* st, const Crack& c, const DrawContext* dc, int cx
 			Fill(dc, sx, sy, sx + bw, sy + 3, col[0], col[1], col[2], 0.8f * a);
 		}
 	}
-	// 深さの数字は出さない。ダブルクリックで出す小窓で見せる
+	// 深さは出さない。ダブルクリックで出す小窓で、呼び名で見せる
 }
 
 float CrackView::SelectAmount(const DDState* st) {
@@ -537,6 +635,28 @@ bool CrackView::IsSelected(const DDState* st, uint32_t id) { return IsSelectedId
 
 int CrackView::TierOf(const DDState* st, const Crack& c) { return ::TierOf(st->crackRules, c.depth); }
 
+std::string CrackView::Code(const DDState* st, const Crack& c) {
+	// 頭は「≡」（美咲フォントの半角の # は H に見え、◇ はレア度の印に使うため）。英字は小文字。
+	// 見間違えやすい字（0 と o、1 と l、9 と g、2 と z）と、美咲フォントで読みにくい記号（% & @ #）は使わない。
+	// 記号はたまに1文字だけ混ぜる
+	static const char kAlnum[] = "abcdefhijkmnpqrstuvwxy2345678";
+	static const char kSymbols[] = "!$*+=?/";
+	uint32_t h = CrackSystem::Mix(c.id * 2654435761u ^ st->game.cracks.seed);
+	std::string s = "≡";
+	const int symbolAt = (h & 3u) == 0 ? (int)((h >> 2) % 4u) : -1;   // 4つに1つの亀裂だけ、記号が1文字入る
+	for (int i = 0; i < 4; ++i) {
+		h = CrackSystem::Mix(h + 0x9E3779B9u);
+		s += (i == symbolAt) ? kSymbols[h % (sizeof(kSymbols) - 1)] : kAlnum[h % (sizeof(kAlnum) - 1)];
+	}
+	return s;
+}
+
+const char* CrackView::DepthName(const DDState* st, const Crack& c) {
+	// 浅い → 深い。亀裂の見た目（割れ方）で呼ぶ
+	static const char* const kNames[kTierCount] = { "ひび", "裂け目", "断層", "深層", "底なし" };
+	return kNames[::TierOf(st->crackRules, c.depth)];
+}
+
 int CrackView::UpdateSelection(DDState* st) {
 	if (!st->hasSelected) return -1;
 	const TransitionTimings& m = st->dive.timings;
@@ -559,6 +679,8 @@ bool CrackView::ScreenRect(DDState* st, const Crack& c, RECT& out) {
 	out = RECT{ p.offX, p.offY, p.offX + p.w, p.offY + p.h };   // 亀裂は左上基準で置いている
 	return true;
 }
+
+float CrackView::EdgeBlend(const DDState* st, const Crack& c) { return LookOf(st, c).blend; }
 
 void CrackView::LookColors(DDState* st, const Crack& c, float a[3], float b[3]) {
 	const Look& lk = LookOf(st, c);

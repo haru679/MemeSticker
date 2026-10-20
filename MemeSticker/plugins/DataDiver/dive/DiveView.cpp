@@ -1,4 +1,5 @@
 #include "DiveView.h"
+#include "../DeviceLook.h"
 #include "../desktop/CrackView.h"
 #include "../platform/SaveFile.h"
 #include "../logic/dive/Loot.h"
@@ -345,7 +346,7 @@ namespace {
 				if (last.item >= 0 && last.item < (int)st->items.defs.size()) {
 					const ItemDef& def = st->items.defs[(size_t)last.item];
 					std::string stars;
-					for (int i = 0; i < last.rarity; ++i) stars += "★";
+					for (int i = 0; i < last.rarity; ++i) stars += "◆";
 					char msg[128];
 					snprintf(msg, sizeof(msg), "＋ %s（.%s）%s", def.name.c_str(), def.id.c_str(), stars.c_str());
 					float rc[3], rb[3];
@@ -498,6 +499,7 @@ namespace {
 		const int W = dc->width, H = dc->height;
 		Black(dc, 1.0f);
 		if (!dc->DrawTextColor) return;
+		const Look::FontScope font(dc, st->fontHead);   // 回収屋の端末が立ち上がる所なので、端末の文字で
 		const float len = (float)(std::max)(1, d.timings.bootMs);
 		const float ms = t * len;
 		const int lh = (dc->TextHeight ? dc->TextHeight(dc->impl) : 20) + 10;
@@ -506,9 +508,10 @@ namespace {
 		constexpr float kBarFrom = 600.0f, kBarMs = 340.0f;   // 接続の棒が伸びる時刻と長さ
 
 		char crackLine[96], depthLine[96];
-		if (d.hasCrack) snprintf(crackLine, sizeof(crackLine), "> 亀裂 #%04u に接続 ............ OK", (unsigned)(d.crack.id % 10000u));
+		if (d.hasCrack) snprintf(crackLine, sizeof(crackLine), "> 亀裂 %s に接続 ............ OK", CrackView::Code(st, d.crack).c_str());
 		else            snprintf(crackLine, sizeof(crackLine), "> 亀裂 #TEST に接続 ............ OK");
-		snprintf(depthLine, sizeof(depthLine), "> 深さ %d 層　回収領域を展開", d.crack.depth);
+		snprintf(depthLine, sizeof(depthLine), "> 推定深度 %s　回収領域を展開",
+			d.hasCrack ? CrackView::DepthName(st, d.crack) : "不明");
 		struct Line { const char* text; float atMs; bool accent; };
 		const Line lines[] = {
 			{ "DATA DIVER // 回収端末", 0.0f,   true },
@@ -710,7 +713,8 @@ namespace {
 			Fill(dc, 0, 0, w * W / H, H, 0.0f, 0.0f, 0.0f, a);
 			Fill(dc, W - w * W / H, 0, W, H, 0.0f, 0.0f, 0.0f, a);
 		}
-		// 真ん中の帯に文字
+		// 真ん中の帯に文字（端末からの回収の報告なので、端末の文字で。上の部屋の表示は基盤の文字のまま）
+		const Look::FontScope font(dc, st->fontHead);
 		const int lh = (dc->TextHeight ? dc->TextHeight(dc->impl) : 20) + 6;
 		const float in = Smooth(t / 0.25f);
 		const int bandH = (int)(lh * 3 * in);

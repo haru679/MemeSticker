@@ -8,6 +8,7 @@
 //   次に上書きされる亀裂（枠が満杯の時の一番古い物）は薄く描いて見分けられるようにする。
 //============================================================
 #pragma once
+#include <string>
 #include "../DDState.h"
 
 namespace CrackView {
@@ -43,8 +44,15 @@ namespace CrackView {
 	bool ScreenRect(DDState* st, const Crack& c, RECT& out);
 	// 深さの段（0〜4。見た目の5段）
 	int  TierOf(const DDState* st, const Crack& c);
+	// 深さの呼び名（段ごと）。裏の世界は測り切れないので、層の数は見せずに呼び名で濁す
+	const char* DepthName(const DDState* st, const Crack& c);
+	// 亀裂の識別記号（"≡k7*q" のような、頭の記号＋4文字。英字は小文字）。英数字と一部の記号で、バグった感じを出しつつ見分けられるように。
+	// 生まれた順の番号は見せない。同じ亀裂はいつも同じ記号（id とセーブの乱数の種から決まる）
+	std::string Code(const DDState* st, const Crack& c);
 	// 縁の色（演出の帯などに同じ色を使う）
 	void LookColors(DDState* st, const Crack& c, float a[3], float b[3]);
+	// 縁の内側を2色の間の淡い色へ寄せる強さ（0〜1。シアン＋マゼンタの段だけ小さい）
+	float EdgeBlend(const DDState* st, const Crack& c);
 
 	// 選ぶ（1回目のダブルクリック）：少し広がって、強く見せたまま待つ。もう一度ダブルクリックで入る。
 	// 時間が過ぎた・別の亀裂を選んだ・亀裂が消えたら元に戻る

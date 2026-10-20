@@ -61,6 +61,7 @@ namespace {
 	std::wstring SettingsPath(const DDState* st)   { return st->dir + L"\\settings.json"; }
 	std::wstring CrackConfigPath(const DDState* st) { return st->dir + L"\\crack.json"; }
 	std::wstring ItemsPath(const DDState* st)       { return st->dir + L"\\items.json"; }
+	std::wstring FontsPath(const DDState* st)       { return st->dir + L"\\fonts.json"; }
 
 	constexpr int64_t kAutoSaveMs = 30 * 1000;   // 自動セーブの間隔
 
@@ -78,6 +79,32 @@ namespace {
 		std::string text;
 		if (!st->dir.empty() && SaveFile::ReadAll(ItemsPath(st), text))
 			st->items = ItemConfig::Decode(text);
+	}
+
+	// 文字のフォントを data\fonts.json から読む。
+	//   { "body": { "file": "assets\\fonts\\xxx.ttf", "px": 16 }, "head": { ... } }
+	//   file が空・無い・読めない時は基盤の文字（その大きさ）。基盤が古ければ 0（基盤の文字 18px）
+	void LoadFonts(DDState* st) {
+		const HostApi* h = st->host;
+		st->fontBody = st->fontHead = 0;
+		if (!h->LoadFont) return;
+		Json j;
+		std::string text;
+		if (!st->dir.empty() && SaveFile::ReadAll(FontsPath(st), text)) j.Parse(text);
+		auto load = [&](const char* key, int defPx) {
+			const std::string file = j.GetString(std::string(key) + ".file", "");
+			const int px = j.GetInt(std::string(key) + ".px", defPx);
+			int id = file.empty() ? 0 : h->LoadFont(h->host, file.c_str(), px);
+			if (!file.empty() && id == 0) {
+				// 置き場所の間違いに気付けるように出しておく（パスは DLL のフォルダ基準）
+				DDLog(L"font", (L"フォントが読めない。基盤の文字で代わりに描く: " + SaveFile::Widen(file)).c_str());
+			}
+			if (id == 0) id = h->LoadFont(h->host, "", px);   // 読めなければ基盤の文字をその大きさで
+			if (id == 0) id = h->LoadFont(h->host, "", defPx);
+			return id;
+		};
+		st->fontBody = load("body", 14);
+		st->fontHead = load("head", 18);
 	}
 
 	// 新しいゲームの乱数の種（起動するたびに違う。0 は使わない）
@@ -169,6 +196,7 @@ namespace {
 		// 稼働時間の表示が変わる（秒の切れ目）
 		if (st->panelId >= 0 || Terminal::IsOpen(st)) take(1000 - (st->game.playMs % 1000));
 		take(Terminal::NextWakeMs(st));   // 端末（動かしている間・ランプ・削除の確認）
+		if (st->panelDragging) take(16);   // ウィジェットを動かしている間
 		// 亀裂が生まれる
 		if (st->game.cracks.nextSpawnMs >= 0) {
 			const long long rest = st->game.cracks.nextSpawnMs - st->game.playMs;
@@ -220,6 +248,7 @@ static void DD_OnInit(void* self, const HostApi* host) {
 
 	LoadCrackRules(st);
 	LoadItems(st);
+	LoadFonts(st);
 	DiveView::LoadTimings(st);
 	LoadAll(st);   // ここで時計も数え始める
 	st->lastSaveMs = st->game.playMs;
@@ -304,7 +333,7 @@ static void DD_OnKey(void* self, int vk, int down) {
 	}
 	if (vk == VK_LBUTTON && down) {
 		if (CrackCard::OnMouseDown(st)) return;      // 亀裂の小窓
-		if (DesktopPanel::OnMouseDown(st)) return;   // ウィジェットの「端末」
+		if (DesktopPanel::OnMouseDown(st)) return;   // ウィジェット（「端末」・掴んで動かす）
 	}
 	// 亀裂をダブルクリック → 選ぶ（広がって小窓が出る）→ もう一度ダブルクリックで、準備を飛ばして入る（慣れた人向けの近道）
 	uint32_t id = 0;

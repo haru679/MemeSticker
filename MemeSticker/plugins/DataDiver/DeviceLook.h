@@ -12,6 +12,17 @@
 #include <algorithm>
 
 namespace Look {
+	// この範囲の文字を、端末のフォント（DDState の fontBody / fontHead）にする。抜ける時に基盤の文字へ戻す。
+	// 端末の外に出る文字でも、端末の機能として見せる物（亀裂の小窓・入る時の端末の起動・戻る時の回収の報告）に使う。
+	// 潜った先の世界（部屋の表示）や、お店など端末と関係ない物には使わない（区別がつくように）
+	struct FontScope {
+		const DrawContext* dc;
+		FontScope(const DrawContext* d, int font) : dc(d) { if (dc->SetFont) dc->SetFont(dc->impl, font); }
+		~FontScope() { if (dc->SetFont) dc->SetFont(dc->impl, 0); }
+		FontScope(const FontScope&) = delete;
+		FontScope& operator=(const FontScope&) = delete;
+	};
+
 	struct Rc {
 		int l, t, r, b;
 		bool In(int x, int y) const { return x >= l && x < r && y >= t && y < b; }
@@ -38,6 +49,7 @@ namespace Look {
 	struct Pen {
 		const DrawContext* dc;
 		int mx = -1, my = -1;       // カーソル（サーフェスの中。外なら -1）
+		int bodyFont = 0, headFont = 0;   // 本文・見出しの文字（HostApi.LoadFont の番号。0 = 基盤の文字）
 		int clipT = 0, clipB = 1 << 30;
 
 		void Fill(Rc r, const float* c, float a = 1.0f) const {
@@ -47,9 +59,12 @@ namespace Look {
 			RECT rc = { r.l, r.t, r.r, r.b };
 			dc->FillRect(dc->impl, rc, c[0], c[1], c[2], a);
 		}
+		// 文字のフォント（古い基盤では基盤の文字のまま）
+		void UseBody() const { if (dc->SetFont) dc->SetFont(dc->impl, bodyFont); }
+		void UseHead() const { if (dc->SetFont) dc->SetFont(dc->impl, headFont); }
 		int TextH() const { return dc->TextHeight ? dc->TextHeight(dc->impl) : 20; }
 		int TextW(const char* s) const { return dc->TextWidth ? dc->TextWidth(dc->impl, s) : 0; }
-		int LineH() const { return TextH() + 6; }
+		int LineH() const { return TextH() + 5; }
 		void Text(const char* s, int x, int y, const float* c, float a = 1.0f) const {
 			if (y < clipT || y + TextH() > clipB) return;
 			if (dc->DrawTextColor) dc->DrawTextColor(dc->impl, s, x, y, c[0], c[1], c[2], a);
@@ -95,10 +110,14 @@ namespace Look {
 			}
 		}
 
-		// 画面の縁：本体に彫った溝と、その中の落ち込んだ縁。face が画面の地
-		void ScreenWell(const Rc& r, const float* face) const {
+		// 画面の縁：本体に彫った溝と、その中の落ち込んだ縁。face が画面の地。
+		// osFrame=true は古いOSの白い縁（端末の画面）、false は暗い縁だけ（ウィジェットの小さな液晶）
+		void ScreenWell(const Rc& r, const float* face, bool osFrame = true) const {
 			Fill(Rc{ r.l - 6, r.t - 6, r.r + 6, r.b + 6 }, kBodyLo);
-			Bevel(Rc{ r.l - 2, r.t - 2, r.r + 2, r.b + 2 }, false, face);
+			if (osFrame) { Bevel(Rc{ r.l - 2, r.t - 2, r.r + 2, r.b + 2 }, false, face); return; }
+			Fill(Rc{ r.l - 2, r.t - 2, r.r + 2, r.b + 2 }, kBlack);
+			Fill(r, face);
+			Fill(Rc{ r.l, r.t, r.r, r.t + 1 }, kShade, 0.35f);   // 液晶の上の縁にわずかな光
 		}
 
 		// 本体の物理ボタン。pressed=押し込まれている（今のタブなど）
@@ -116,6 +135,7 @@ namespace Look {
 				Fill(Rc{ r.l, r.b - 2, r.r, r.b }, kBodyLo);
 			}
 			const int o = pressed ? 1 : 0;
+			UseBody();
 			TextCenter(label, Rc{ r.l, r.t + o, r.r, r.b + o }, textColor, enabled ? 0.95f : 0.3f);
 		}
 
