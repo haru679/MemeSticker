@@ -2,7 +2,7 @@
 // StallSim — 露店のロジック（棚・値札・客の反応・売上）
 //
 //   設計メモ 10章。ムーンライターと同じ仕組みの最小版：
-//     ・棚に素材を並べ、値札を付ける（品出しは倉庫から。値札は最初「ちょうど良い」値段）。
+//     ・棚に素材を並べ、値札を付ける（品出しはストレージから。値札は最初「ちょうど良い」値段）。
 //     ・客が時々来て、棚の物を1つ手に取り、値札への反応を見せる。
 //       反応は、本当の値段（基準の値段 × レア度の倍率。流行は後で掛ける）に対する値札の比で3段階：
 //         安い（買って喜ぶ）／ちょうど良い（買う）／高い（戻す）
@@ -15,6 +15,7 @@
 #pragma once
 #include "../common/StallSlot.h"
 #include "../common/Items.h"
+#include "../common/StashGrid.h"
 #include "CrackSystem.h"   // Mix
 #include <cstdint>
 #include <vector>
@@ -55,26 +56,26 @@ inline void EnsureSlots(std::vector<StallSlot>& slots, const StallRules& r) {
 	if ((int)slots.size() < r.slotCount) slots.resize((size_t)r.slotCount);
 }
 
-// 品出し：空いている棚に、倉庫から1つずつ並べる。値段の高い物から。値札は本当の値段（ちょうど良い）。
-// 並べた数を返す
-inline int Stock(std::vector<StallSlot>& slots, std::vector<ItemStack>& stash, const ItemCatalog& cat,
-                 const StallRules& r) {
+// 品出し：空いている棚に、ストレージから1つずつ並べる。値段の高い物から（鍵の付いた物は出さない）。
+// 値札は本当の値段（ちょうど良い）。並べた数を返す
+inline int Stock(std::vector<StallSlot>& slots, StashGrid& storage, const ItemCatalog& cat, const StallRules& r) {
 	EnsureSlots(slots, r);
 	int placed = 0;
 	for (StallSlot& s : slots) {
 		if (!s.Empty()) continue;
-		const ItemStack* best = nullptr;
+		int best = -1;
 		long long bestValue = -1;
-		for (const ItemStack& st : stash) {
-			const long long v = TrueValue(cat, st.id, st.rarity);
-			if (st.count > 0 && v > bestValue) { best = &st; bestValue = v; }
+		for (int i = 0; i < (int)storage.items.size(); ++i) {
+			const GridItem& it = storage.items[(size_t)i];
+			if (it.locked) continue;
+			const long long v = TrueValue(cat, it.id, it.rarity);
+			if (v > bestValue) { best = i; bestValue = v; }
 		}
-		if (!best) break;
-		const std::string id = best->id;
-		const int rarity = best->rarity;
-		if (!Inventory::Take(stash, id, rarity, 1)) break;
-		s.id = id;
-		s.rarity = rarity;
+		if (best < 0) break;
+		GridItem it;
+		Grid::Remove(storage, best, &it);
+		s.id = it.id;
+		s.rarity = it.rarity;
 		s.price = (int)(bestValue < 1 ? 1 : (bestValue > 1000000000LL ? 1000000000LL : bestValue));
 		s.reaction = 0;
 		++placed;
@@ -82,11 +83,13 @@ inline int Stock(std::vector<StallSlot>& slots, std::vector<ItemStack>& stash, c
 	return placed;
 }
 
-// 棚から倉庫へ戻す
-inline bool Withdraw(std::vector<StallSlot>& slots, int index, std::vector<ItemStack>& stash) {
+// 棚からストレージへ戻す（左上から最初に空いている所へ）。空きが無ければ戻さずに false
+inline bool Withdraw(std::vector<StallSlot>& slots, int index, StashGrid& storage, const ItemCatalog& cat) {
 	if (index < 0 || index >= (int)slots.size() || slots[(size_t)index].Empty()) return false;
 	StallSlot& s = slots[(size_t)index];
-	Inventory::Add(stash, s.id, s.rarity, 1);
+	GridItem it{ s.id, s.rarity };
+	if (!Grid::FindSpot(storage, cat, it.id, it.x, it.y, it.rot)) return false;
+	if (Grid::Place(storage, cat, it) < 0) return false;
 	s = StallSlot{};
 	return true;
 }

@@ -1,5 +1,6 @@
 #include "gtest/gtest.h"
 #include "logic/common/StashGrid.h"   // plugins\DataDiver（追加のインクルードディレクトリ）
+#include "logic/common/SaveCodec.h"
 
 namespace {
 	// 形の分かりやすい種類だけの目録
@@ -187,4 +188,94 @@ TEST(DDGrid, StashSizeConfig) {
 	EXPECT_EQ(b.w, 10);
 	EXPECT_EQ(b.h, 6);
 	EXPECT_EQ(StashConfig::DecodeSize("{ broken").w, 10);
+}
+
+//------------------------------------------------------------
+// 回収物：入りきらなければ下へ伸ばす。まとめてストレージへ移す
+//------------------------------------------------------------
+TEST(DDGrid, AddGrowingExtendsDown) {
+	const ItemCatalog cat = Shapes();
+	StashGrid haul;
+	haul.items.clear();
+	std::vector<ItemStack> in;
+	Inventory::Add(in, "box", 1, 5);   // 4マス × 5 = 20マス。2×2 で始めて、下へ伸ばす
+	const std::vector<ItemStack> left = Grid::AddGrowing(haul, cat, in, 2, 16);
+	EXPECT_TRUE(left.empty());
+	EXPECT_EQ(haul.w, 2);
+	EXPECT_EQ(haul.h, 10);
+	EXPECT_EQ(Grid::Total(haul), 5);
+	// 上限まで伸ばしても入らない分は返す
+	StashGrid small;
+	small.items.clear();
+	EXPECT_EQ(Inventory::Total(Grid::AddGrowing(small, cat, in, 2, 4)), 3);
+}
+
+TEST(DDGrid, TransferAllMovesWhatFits) {
+	const ItemCatalog cat = Shapes();
+	StashGrid storage = MakeGrid(3, 2);
+	StashGrid haul = MakeGrid(4, 4);
+	Grid::Place(haul, cat, GridItem{ "one", 1, 0, 0 });
+	Grid::Place(haul, cat, GridItem{ "box", 2, 1, 0 });
+	Grid::Place(haul, cat, GridItem{ "bar", 3, 0, 2 });
+	// 3×2 には 箱（左上）と 1マス×2 まで。棒（3マス）は残りの 1×2 に入らない
+	EXPECT_EQ(Grid::TransferAll(haul, storage, cat), 2);
+	ASSERT_EQ(Grid::Total(haul), 1);
+	EXPECT_EQ(haul.items[0].id, std::string("bar"));
+	EXPECT_EQ(haul.items[0].y, 2);   // 残った物は元の場所のまま
+	EXPECT_EQ(storage.items[0].id, std::string("box"));
+	EXPECT_EQ(storage.items[0].x, 0);
+}
+
+//------------------------------------------------------------
+// 大きさを合わせる・セーブ
+//------------------------------------------------------------
+TEST(DDGrid, NormalizeEvictsWhatNoLongerFits) {
+	const ItemCatalog cat = Shapes();
+	StashGrid g = MakeGrid(6, 4);
+	Grid::Place(g, cat, GridItem{ "box", 1, 0, 0 });
+	Grid::Place(g, cat, GridItem{ "box", 2, 4, 2 });   // 小さくすると外に出る
+	g.items.push_back(GridItem{ "one", 1, 0, 0 });      // 壊れたセーブ：箱と重なっている
+	const std::vector<ItemStack> out = Grid::Normalize(g, cat, 4, 3);
+	EXPECT_EQ(g.w, 4);
+	EXPECT_EQ(g.h, 3);
+	EXPECT_EQ(Grid::Total(g), 1);
+	EXPECT_EQ(Inventory::Count(out, "box", 2), 1);
+	EXPECT_EQ(Inventory::Count(out, "one", 1), 1);
+}
+
+TEST(DDGrid, SaveRoundTripKeepsPlacement) {
+	GameState g;
+	g.storage.w = 8; g.storage.h = 5;
+	g.storage.items.push_back(GridItem{ "png", 3, 2, 1, 1, true });
+	g.storage.items.push_back(GridItem{ "txt", 1, 0, 0, 0, false });
+	g.haul.w = 6; g.haul.h = 7;
+	g.haul.items.push_back(GridItem{ "exe", 5, 1, 4, 3, false });
+	GameState r;
+	ASSERT_TRUE(SaveCodec::DecodeSave(SaveCodec::EncodeSave(g), r));
+	EXPECT_EQ(r.storage.w, 8);
+	EXPECT_EQ(r.storage.h, 5);
+	ASSERT_EQ((int)r.storage.items.size(), 2);
+	const GridItem& a = r.storage.items[0];
+	EXPECT_EQ(a.id, std::string("png"));
+	EXPECT_EQ(a.rarity, 3);
+	EXPECT_EQ(a.x, 2);
+	EXPECT_EQ(a.y, 1);
+	EXPECT_EQ(a.rot, 1);
+	EXPECT_TRUE(a.locked);
+	EXPECT_FALSE(r.storage.items[1].locked);
+	ASSERT_EQ((int)r.haul.items.size(), 1);
+	EXPECT_EQ(r.haul.h, 7);
+	EXPECT_EQ(r.haul.items[0].rot, 3);
+}
+
+TEST(DDGrid, SaveReadsBrokenRowsSafely) {
+	GameState r;
+	ASSERT_TRUE(SaveCodec::DecodeSave(R"({ "version": 4, "storage": { "w": 99, "h": 0, "items": [
+		{ "id": "png", "r": 9, "x": 1, "y": 1, "o": 6 }, { "id": "", "x": 0 }, { "id": "txt", "x": -3 } ] } })", r));
+	EXPECT_EQ(r.storage.w, StashGrid{}.w);   // 範囲外の大きさは既定のまま（起動時に stash.json の大きさへ合わせる）
+	ASSERT_EQ((int)r.storage.items.size(), 2);
+	EXPECT_EQ(r.storage.items[0].rarity, 5);
+	EXPECT_EQ(r.storage.items[0].rot, 2);
+	EXPECT_EQ(r.storage.items[1].x, 0);      // マイナスは 0
+	EXPECT_TRUE(r.haul.items.empty());
 }

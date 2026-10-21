@@ -4,6 +4,7 @@
 #include "../platform/SaveFile.h"
 #include "../logic/dive/Loot.h"
 #include "../overlay/Terminal.h"
+#include "../overlay/StorageView.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -197,9 +198,12 @@ namespace {
 		if (d.hasCrack && !d.preview) {
 			DDAdvanceTime(st);
 			CrackSystem::Remove(st->game.cracks, d.crack.id);
-			Loot::PutInto(st->game.stash, d.room.bag, st->items);   // 拾った物は倉庫へ
+			// 拾った物は回収物にして、ストレージの窓を開く（自分でストレージへ詰める。入らない分は確定で捨てる）
+			std::vector<ItemStack> got;
+			Loot::PutInto(got, d.room.bag, st->items);
 			DDSaveGame(st);
-			DDLog(L"dive", L"戻った。亀裂が塞がり、拾った物を倉庫へ入れた");
+			StorageView::ReceiveHaul(st, got);
+			DDLog(L"dive", L"戻った。亀裂が塞がり、拾った物を回収物にした");
 		}
 		else {
 			DDLog(L"dive", L"戻った（演出の確認）");
@@ -847,6 +851,7 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 	}
 	CrackView::LookColors(st, d.crack, d.colA, d.colB);
 	Terminal::Close(st);   // 潜っている間に見せる物は別（設計メモ 1章）。閉じておく
+	StorageView::Close(st);
 	st->prepCrackId = 0;
 
 	// 入る亀裂はデスクトップから外し、演出の側で同じ場所に描く（二重に見えないように）

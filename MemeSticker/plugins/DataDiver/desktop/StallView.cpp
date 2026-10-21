@@ -138,7 +138,8 @@ void StallView::Draw(DDState* st, const DrawContext* dc) {
 		TextIn(dc, "露店", plaque, 1.0f, 0.95f, 0.8f, 1.0f);
 	}
 	const bool anyEmpty = std::any_of(st->game.stall.begin(), st->game.stall.end(), [](const StallSlot& s) { return s.Empty(); });
-	const bool canStock = anyEmpty && !st->game.stash.empty();
+	const bool canStock = anyEmpty && std::any_of(st->game.storage.items.begin(), st->game.storage.items.end(),
+		[](const GridItem& it) { return !it.locked; });   // 鍵の付いた物は出さない
 	Button(dc, kStockBtn, "品出し", canStock && kStockBtn.In(mx, my), canStock);
 	Button(dc, kCloseBtn, "×", kCloseBtn.In(mx, my));
 
@@ -243,7 +244,7 @@ bool StallView::OnMouseDown(DDState* st) {
 	}
 	if (kStockBtn.In(x, y)) {
 		DDAdvanceTime(st);
-		const int n = StallSim::Stock(st->game.stall, st->game.stash, st->items, st->stallRules);
+		const int n = StallSim::Stock(st->game.stall, st->game.storage, st->items, st->stallRules);
 		changed = n > 0;
 		if (changed) DDLog(L"stall", L"品出しした");
 	}
@@ -257,7 +258,7 @@ bool StallView::OnMouseDown(DDState* st) {
 			if (st->game.stall[(size_t)i].Empty()) continue;
 			if (SlotBtn(i, 0).In(x, y)) changed = StallSim::AdjustPrice(st->game.stall, i, -1, st->stallRules);
 			else if (SlotBtn(i, 2).In(x, y)) changed = StallSim::AdjustPrice(st->game.stall, i, +1, st->stallRules);
-			else if (SlotBtn(i, 1).In(x, y)) changed = StallSim::Withdraw(st->game.stall, i, st->game.stash);
+			else if (SlotBtn(i, 1).In(x, y)) changed = StallSim::Withdraw(st->game.stall, i, st->game.storage, st->items);
 			else continue;
 			break;
 		}

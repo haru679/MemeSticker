@@ -6,26 +6,15 @@
 //     整える      … 鍵の付いていない物を、大きい物から左上へ詰め直すだけ（Tidy）。鍵の付いた物は動かさない。
 //   回転は右回り（90°ずつ）だけ。形は種類ごとに items.json の shape（Items.h）。
 //   マス目の大きさは呼び出し側が決める（stash.json と、後の強化）。Windows にも基盤にも触らない。
+//   同じ仕組みを、ストレージ（持ち帰った物の置き場）と、帰還した時の回収物（まだストレージに入れていない物）に使う。
 //============================================================
 #pragma once
 #include "Items.h"
 #include "ItemStack.h"
+#include "GridItem.h"
 #include <algorithm>
 #include <string>
 #include <vector>
-
-struct GridItem {
-	std::string id;           // 素材の種類（拡張子）
-	int  rarity = 1;          // 1〜5
-	int  x = 0, y = 0;        // 形の左上のマス
-	int  rot = 0;             // 右回りに 90° × rot（0〜3）
-	bool locked = false;      // 鍵：整える時に動かさない
-};
-
-struct StashGrid {
-	int w = 10, h = 6;
-	std::vector<GridItem> items;
-};
 
 namespace Grid {
 
@@ -184,6 +173,61 @@ inline bool Tidy(StashGrid& g, const ItemCatalog& cat) {
 		if (!FindSpot(g, cat, it.id, it.x, it.y, it.rot) || Place(g, cat, it) < 0) { g = before; return false; }
 	}
 	return true;
+}
+
+// 回収物からストレージへ、まとめて移す（大きい物から、左上から最初に空いている所へ）。移した数を返す。
+// 入らなかった物は回収物の同じ場所に残る
+inline int TransferAll(StashGrid& from, StashGrid& to, const ItemCatalog& cat) {
+	std::vector<GridItem> order = from.items;
+	SortForPacking(order, cat);
+	std::vector<GridItem> stay;
+	int moved = 0;
+	for (const GridItem& src : order) {
+		GridItem it = src;
+		it.locked = false;
+		if (FindSpot(to, cat, it.id, it.x, it.y, it.rot) && Place(to, cat, it) >= 0) { ++moved; continue; }
+		stay.push_back(src);
+	}
+	// 残った物は、元の並び順・元の場所のまま
+	std::vector<GridItem> kept;
+	for (const GridItem& a : from.items) {
+		for (size_t k = 0; k < stay.size(); ++k) {
+			const GridItem& b = stay[k];
+			if (a.id == b.id && a.rarity == b.rarity && a.x == b.x && a.y == b.y && a.rot == b.rot) {
+				kept.push_back(a);
+				stay.erase(stay.begin() + (long)k);
+				break;
+			}
+		}
+	}
+	from.items = kept;
+	return moved;
+}
+
+// 回収物のマス目に入れる：入りきらなければ、下へ1行ずつ伸ばして入れ直す（回収物は捨てずに全部見せる）。
+// 空なら width×width から始める（前の回収物が残っていれば、その大きさから）。maxH まで伸ばしても入らなかった分を返す
+inline std::vector<ItemStack> AddGrowing(StashGrid& g, const ItemCatalog& cat, const std::vector<ItemStack>& incoming,
+                                         int width, int maxH) {
+	if (g.items.empty() || g.w <= 0 || g.h <= 0) { g.w = width; g.h = width; }
+	std::vector<ItemStack> left = AddAll(g, cat, incoming);
+	while (!left.empty() && g.h < maxH) {
+		++g.h;
+		left = AddAll(g, cat, left);
+	}
+	return left;
+}
+
+// 大きさを合わせ、置き方を確かめる（セーブを読んだ後・stash.json で大きさを変えた後）。
+// 前から順に、はみ出す・重なる物を外して、外した分を返す。鍵や向きはそのまま（知らない種類は1マスとして扱う）
+inline std::vector<ItemStack> Normalize(StashGrid& g, const ItemCatalog& cat, int w, int h) {
+	std::vector<GridItem> all = g.items;
+	g.w = w; g.h = h;
+	g.items.clear();
+	std::vector<ItemStack> out;
+	for (const GridItem& it : all) {
+		if (Place(g, cat, it) < 0) Inventory::Add(out, it.id, it.rarity, 1);
+	}
+	return out;
 }
 
 // 数える（端末の一覧・露店の品出し用）

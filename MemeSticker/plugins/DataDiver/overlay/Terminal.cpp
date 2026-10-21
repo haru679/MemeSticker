@@ -3,6 +3,7 @@
 #include "../desktop/CrackView.h"
 #include "../desktop/DesktopPanel.h"
 #include "../dive/DiveView.h"
+#include "StorageView.h"
 #include <cstdio>
 #include <algorithm>
 
@@ -35,7 +36,7 @@ namespace {
 	constexpr int kScrollStep = 40;
 	constexpr int kMoreH = 22;                     // 「▼ 続きがあります」の帯の高さ
 
-	enum class Act { None, Close, Tab, Enter, Cancel, Prep, Reserve, Delete, ToggleWidget, ToggleCracks,
+	enum class Act { None, Close, Tab, Enter, Cancel, Prep, Reserve, Delete, ToggleWidget, ToggleCracks, OpenStorage,
 	                 ScrollUp, ScrollDown, PageUp, PageDown, Thumb };
 	struct Hot { Rc rc; Act act; int arg; };
 	std::vector<Hot>& Hots() { static std::vector<Hot> h; return h; }
@@ -56,7 +57,7 @@ namespace {
 		switch (t) {
 		case Tab::Prep: return "準備";
 		case Tab::Cracks: return "亀裂";
-		case Tab::Stash: return "倉庫";
+		case Tab::Stash: return "ストレージ";
 		default: return "設定";
 		}
 	}
@@ -184,9 +185,14 @@ namespace {
 		// 物理ボタン（タブ）。今のタブは押し込まれていて、上に小さなランプ
 		{
 			const Tab tabs[] = { Tab::Prep, Tab::Cracks, Tab::Stash, Tab::Settings };
-			const int n = 4, gap = 6, w = (kW - 28 - gap * (n - 1)) / n;
+			// 「ストレージ」だけ文字が長いので、そのボタンを広く取り、残りで3つを分ける
+			const int n = 4, gap = 6, wide = 96;
+			const int w = (kW - 28 - gap * (n - 1) - wide) / (n - 1);
+			int kx = 14;
 			for (int i = 0; i < n; ++i) {
-				const Rc r{ 14 + i * (w + gap), kKeysT, 14 + i * (w + gap) + w, kKeysB };
+				const int kw = tabs[i] == Tab::Stash ? wide : w;
+				const Rc r{ kx, kKeysT, kx + kw, kKeysB };
+				kx += kw + gap;
 				const bool enabled = !(tabs[i] == Tab::Prep && st->prepCrackId == 0);
 				const bool sel = st->termTab == tabs[i];
 				p.Key(r, TabName(tabs[i]), sel, enabled, enabled && p.Hover(r), sel ? kAccent : kInk);
@@ -255,7 +261,8 @@ namespace {
 		p.Heading(y, "注意");
 		p.Text("・潜る間は端末を閉じます", kVpL + 8, y, kDim); y += lh;
 		p.Text("・他の窓へ移っても続きます", kVpL + 8, y, kDim); y += lh;
-		p.Text("・拾った物は戻ると倉庫へ", kVpL + 8, y, kDim); y += lh;
+		p.Text("・拾った物は戻るとストレージへ詰める", kVpL + 8, y, kDim); y += lh;
+		p.Text("　入りきらない分は捨てる", kVpL + 8, y, kDim); y += lh;
 		p.Text("・止める時は Esc", kVpL + 8, y, kDim); y += lh + 6;
 
 		const float go[3] = { 0.0f, 0.42f, 0.5f };
@@ -356,8 +363,25 @@ namespace {
 		const int lh = p.LineH();
 		int y = y0 + 4;
 		char line[160];
-		snprintf(line, sizeof(line), "%d 個", Inventory::Total(st->game.stash));
-		p.Heading(y, "倉庫", line);
+		const StashGrid& g = st->game.storage;
+		const int cells = g.w * g.h, used = cells - Grid::FreeCells(g, st->items);
+		snprintf(line, sizeof(line), "%d / %d マス", used, cells);
+		p.Heading(y, "ストレージ", line);
+		// 使っているマスの棒
+		{
+			const Rc bar{ kVpL + 4, y, kVpR - 4, y + 6 };
+			p.Fill(bar, kBlack, 0.5f);
+			const int fw = cells > 0 ? (bar.r - bar.l) * used / cells : 0;
+			p.Fill(Rc{ bar.l, bar.t, bar.l + fw, bar.b }, used * 10 >= cells * 9 ? kRed : kAccent, 0.8f);
+			y += 14;
+		}
+		// 回収物（帰還して、まだストレージに詰めていない物）
+		if (!st->game.haul.items.empty()) {
+			snprintf(line, sizeof(line), "未整理の回収物が %d 個あります", Grid::Total(st->game.haul));
+			p.Text(line, kVpL + 4, y, kAccent); y += lh;
+		}
+		p.Button(Rc{ kVpL, y, kVpR, y + 28 }, StorageView::IsOpen(st) ? "ストレージの窓を手前へ" : "ストレージの窓を開く", Act::OpenStorage);
+		y += 28 + 8;
 		{
 			int onStall = 0;
 			for (const StallSlot& sl : st->game.stall) if (!sl.Empty()) ++onStall;
@@ -366,13 +390,14 @@ namespace {
 				p.Text(line, kVpL, y, kDim, 0.85f); y += lh;
 			}
 		}
-		if (st->game.stash.empty()) {
-			p.Text("（拾った素材が入ります）", kVpL, y, kDim); y += lh;
+		if (g.items.empty()) {
+			p.Text("（持ち帰った素材が入ります）", kVpL, y, kDim); y += lh;
 			return y - y0;
 		}
 		// 種類ごとに2行：名前と分類、レア度（★）ごとの個数
+		const std::vector<ItemStack> stacks = Grid::Stacks(g);
 		for (const ItemDef& d : st->items.defs) {
-			if (Inventory::CountKind(st->game.stash, d.id) == 0) continue;
+			if (Inventory::CountKind(stacks, d.id) == 0) continue;
 			snprintf(line, sizeof(line), "%s", d.name.c_str());
 			p.Text(line, kVpL + 4, y, kInk);
 			snprintf(line, sizeof(line), ".%s", d.id.c_str());
@@ -381,7 +406,7 @@ namespace {
 			y += lh;
 			std::string per;
 			for (int r = 1; r <= 5; ++r) {
-				const int n = Inventory::Count(st->game.stash, d.id, r);
+				const int n = Inventory::Count(stacks, d.id, r);
 				if (n == 0) continue;
 				char one[32];
 				snprintf(one, sizeof(one), "★%d×%d　", r, n);
@@ -425,7 +450,7 @@ namespace {
 
 		// 開発用のキー（開発者モードの時だけ割り当てが返る）
 		const K dev[] = { { "debug_crack", "亀裂を出す" }, { "debug_soon", "次の亀裂を早める" },
-		                  { "debug_dive", "入る演出" }, { "debug_customer", "客をすぐ来させる" }, { "debug_money", "お金 +100" }, { "debug_reset", "セーブを消す" } };
+		                  { "debug_dive", "入る演出" }, { "debug_customer", "客をすぐ来させる" }, { "debug_haul", "回収物を入れる" }, { "debug_money", "お金 +100" }, { "debug_reset", "セーブを消す" } };
 		bool any = false;
 		for (const K& k : dev) {
 			const std::string t = DDKeyText(st, k.id);
@@ -543,6 +568,9 @@ namespace {
 			st->settings.desktopVisible = !st->settings.desktopVisible;
 			DesktopPanel::Show(st, st->settings.desktopVisible);
 			DDSaveSettings(st);
+			break;
+		case Act::OpenStorage:
+			StorageView::Open(st);
 			break;
 		case Act::ToggleCracks:
 			st->settings.cracksVisible = !st->settings.cracksVisible;

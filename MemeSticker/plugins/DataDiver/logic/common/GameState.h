@@ -2,13 +2,14 @@
 // GameState — DataDiver のセーブする全状態と、表示の設定
 //
 //   ロジック（logic\）は Windows にも基盤にも依存しない。GoogleTestで単体検証できる。
-//   今はお金・稼働時間・亀裂・倉庫・露店の棚。この後、図鑑・強化…を足していく。
+//   今はお金・稼働時間・亀裂・ストレージ・回収物・露店の棚。この後、図鑑・強化…を足していく。
 //   形を変えたら SaveCodec の版番号を上げ、古いセーブの読み替えを書く。
 //============================================================
 #pragma once
 #include <cstdint>
 #include "../desktop/CrackSystem.h"
 #include "ItemStack.h"
+#include "GridItem.h"
 #include "StallSlot.h"
 #include <vector>
 
@@ -22,8 +23,11 @@ struct GameState {
 	int64_t playMs = 0;
 
 	CrackState cracks;    // 亀裂（通常の枠・取り置き・次に生まれる時刻・乱数の種）
-	std::vector<ItemStack> stash;   // 倉庫（持ち帰った素材。種類ごとの個数）
-	std::vector<StallSlot> stall;   // 露店の棚（並べている物と値札。棚に出した物は倉庫から抜けている）
+	StashGrid storage;    // ストレージ：持ち帰った素材を、形のままマス目に置く（大きさは stash.json）
+	StashGrid haul;       // 回収物：帰還して、まだストレージに入れていない物。確定すると残りは捨てる（空なら無し）
+	std::vector<StallSlot> stall;   // 露店の棚（並べている物と値札。棚に出した物はストレージから抜けている）
+	// 版3以前のセーブの倉庫（種類ごとの個数）。読んだ後、DataDiver がストレージ（入らなければ回収物）へ移して空にする。書かない
+	std::vector<ItemStack> legacyStash;
 };
 
 // 窓の置き場所。基盤の状態表示・通知と同じく「9方向の基準＋ずらし量」で持つ。

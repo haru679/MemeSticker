@@ -10,6 +10,7 @@
     { "id": "debug_crack", "name": "（開発）DataDiver 亀裂を出す", "key": "Ctrl+Alt+F11", "debug": true },
     { "id": "debug_soon", "name": "（開発）DataDiver 次の亀裂を3秒後にする", "key": "Ctrl+Alt+F12", "debug": true },
     { "id": "debug_dive", "name": "（開発）DataDiver 入る演出を確認する", "key": "Ctrl+Alt+F8", "debug": true },
-    { "id": "debug_customer", "name": "（開発）DataDiver 露店に次の客をすぐ来させる", "key": "Ctrl+Alt+F6", "debug": true }
+    { "id": "debug_customer", "name": "（開発）DataDiver 露店に次の客をすぐ来させる", "key": "Ctrl+Alt+F6", "debug": true },
+    { "id": "debug_haul", "name": "（開発）DataDiver 回収物を入れてストレージを開く", "key": "Ctrl+Alt+F7", "debug": true }
   ]
 }

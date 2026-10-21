@@ -24,34 +24,44 @@ TEST(DDStall, ReactionByRatio) {
 TEST(DDStall, StockTakesMostValuableFirst) {
 	const ItemCatalog cat = Catalog();
 	const StallRules r;
-	std::vector<ItemStack> stash;
-	Inventory::Add(stash, "txt", 1, 3);
-	Inventory::Add(stash, "exe", 3, 1);
+	StashGrid storage;
+	std::vector<ItemStack> in;
+	Inventory::Add(in, "txt", 1, 3);
+	Inventory::Add(in, "exe", 3, 1);
+	Inventory::Add(in, "sav", 5, 1);
+	ASSERT_TRUE(Grid::AddAll(storage, cat, in).empty());
+	// 一番高い .sav に鍵を付ける → 出さない
+	for (int i = 0; i < (int)storage.items.size(); ++i) if (storage.items[i].id == "sav") Grid::ToggleLock(storage, i);
 	std::vector<StallSlot> slots;
-	EXPECT_EQ(StallSim::Stock(slots, stash, cat, r), 4);
+	EXPECT_EQ(StallSim::Stock(slots, storage, cat, r), 4);
 	ASSERT_EQ((int)slots.size(), 4);
 	EXPECT_EQ(slots[0].id, std::string("exe"));
 	EXPECT_EQ(slots[0].price, (int)cat.ValueOf("exe", 3));
 	EXPECT_EQ(slots[1].id, std::string("txt"));
-	EXPECT_EQ(Inventory::Total(stash), 0);
+	ASSERT_EQ(Grid::Total(storage), 1);
+	EXPECT_EQ(storage.items[0].id, std::string("sav"));
 	// 棚が埋まっていれば何もしない
-	Inventory::Add(stash, "png", 1, 2);
-	EXPECT_EQ(StallSim::Stock(slots, stash, cat, r), 0);
-	EXPECT_EQ(Inventory::Total(stash), 2);
+	EXPECT_EQ(StallSim::Stock(slots, storage, cat, r), 0);
 }
 
-TEST(DDStall, WithdrawReturnsToStash) {
+TEST(DDStall, WithdrawReturnsToStorage) {
 	const ItemCatalog cat = Catalog();
 	const StallRules r;
-	std::vector<ItemStack> stash;
-	Inventory::Add(stash, "png", 2, 1);
+	StashGrid storage;
+	Grid::AddAll(storage, cat, { ItemStack{ "png", 2, 1 } });
 	std::vector<StallSlot> slots;
-	StallSim::Stock(slots, stash, cat, r);
-	EXPECT_TRUE(StallSim::Withdraw(slots, 0, stash));
+	StallSim::Stock(slots, storage, cat, r);
+	EXPECT_TRUE(StallSim::Withdraw(slots, 0, storage, cat));
 	EXPECT_TRUE(slots[0].Empty());
-	EXPECT_EQ(Inventory::Count(stash, "png", 2), 1);
-	EXPECT_FALSE(StallSim::Withdraw(slots, 0, stash));   // 空の棚
-	EXPECT_FALSE(StallSim::Withdraw(slots, 9, stash));   // 範囲外
+	EXPECT_EQ(Grid::Count(storage, "png", 2), 1);
+	EXPECT_FALSE(StallSim::Withdraw(slots, 0, storage, cat));   // 空の棚
+	EXPECT_FALSE(StallSim::Withdraw(slots, 9, storage, cat));   // 範囲外
+	// ストレージに空きが無ければ戻さない（棚に残る）
+	StashGrid full; full.w = 1; full.h = 1;
+	Grid::Place(full, cat, GridItem{ "txt", 1, 0, 0 });
+	slots[1] = StallSlot{ "txt", 1, 8, 0 };
+	EXPECT_FALSE(StallSim::Withdraw(slots, 1, full, cat));
+	EXPECT_FALSE(slots[1].Empty());
 }
 
 TEST(DDStall, AdjustPriceStepsAndFloor) {

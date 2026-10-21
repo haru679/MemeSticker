@@ -10,7 +10,7 @@
 //       common\       セーブする状態とその変換
 //       desktop\      亀裂のルール・出現場所
 //     desktop\      … デスクトップ層の表示と操作（窓・亀裂）
-//     overlay\      … オーバーレイ層の端末UI
+//     overlay\      … オーバーレイ層の端末UI・ストレージの窓
 //     dive\         … 疑似フルスクリーンの潜行
 //
 //   各部は「自分の表示と操作」だけを持ち、状態はここ（DDState）を読み書きする。
@@ -25,6 +25,7 @@
 #include "logic/dive/BonusRoom.h"
 #include "logic/common/Items.h"
 #include "logic/desktop/StallSim.h"
+#include "logic/common/StashGrid.h"
 #include "platform/GameClock.h"
 #include "InputState.h"
 #include <string>
@@ -38,6 +39,7 @@ enum : int {
 	kSurfDiveFull     = 3,      // 疑似フルスクリーン層の全画面：潜行の画面（dive\DiveView）
 	kSurfCrackCard    = 4,      // オーバーレイ層：選んだ亀裂の小窓（desktop\CrackCard）
 	kSurfStall        = 5,      // デスクトップ層：露店（desktop\StallView）
+	kSurfStorage      = 6,      // オーバーレイ層：ストレージの窓（overlay\StorageView）
 	kSurfCrackBase    = 1000,   // 亀裂：1000 + 亀裂の id（desktop\CrackView）
 	kSurfCrackFadeBase = 0x40000000,   // 消えていく亀裂の演出：これ + 通し番号（desktop\CrackView）
 };
@@ -70,6 +72,7 @@ struct DDState {
 	GameClock       clock;
 	CrackRules      crackRules;              // 数値（data\crack.json から読む）
 	ItemCatalog     items;                   // 素材の種類（data\items.json から読む）
+	int storageW = 10, storageH = 6;         // ストレージの大きさ（data\stash.json から読む）
 	std::vector<SpawnPoint> spawnPoints;     // 出現場所（おまかせで作る）
 
 	std::wstring dir;                        // このプラグインのフォルダ（空ならセーブしない）
@@ -135,6 +138,24 @@ struct DDState {
 	int      termThumbGrabY = 0, termThumbGrabScroll = 0;
 	uint32_t termDeleteArmId = 0;            // 端末で「削除」を1回押した亀裂
 	int64_t  termDeleteArmUntilMs = -1;
+
+	// overlay\StorageView（ストレージの窓。回収物があれば左に回収物のマス目も出す）
+	int  storageId = -1;                     // ホストのサーフェスID（-1 = 出していない）
+	int  storX = -1, storY = -1;             // 窓の左上（画面の座標。-1 = 既定の場所）
+	int  storW = 0, storH = 0;               // 今の窓の大きさ（回収物の有無で変わる）
+	int  storGridL = 0;                      // ストレージのマス目の左（窓の中）。回収物が出入りしても、ストレージが画面の同じ所に残るように窓をずらす
+	bool storDragging = false;               // 題名の帯を掴んで動かしている
+	int  storGrabX = 0, storGrabY = 0;
+	struct Held {                            // 掴んでいる素材（離すまで、どのマス目からも抜いておく）
+		bool     active = false;
+		GridItem item;                       // 今の向きを含む
+		GridItem from;                       // 元の場所（置けなかった時に戻す）
+		bool     fromHaul = false;           // 元が回収物のマス目か
+		int      grabX = 0, grabY = 0;       // 素材の左上から見た、掴んだ所（px）
+	} held;
+	int64_t storDiscardArmUntilMs = -1;      // 「確定」を1回押した。この起動時間までにもう一度押すと、回収物の残りを捨てる
+	std::string storMessage;                 // 窓の下に少しの間だけ出す知らせ（整えられなかった等）
+	int64_t storMessageUntilMs = -1;
 
 	// dive\DiveView（全画面）
 	struct Dive {

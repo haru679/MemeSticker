@@ -21,7 +21,10 @@
 namespace SaveCodec {
 
 // セーブの版。GameState の形を変えたら上げ、DecodeSave に古い版の読み替えを書く。
-constexpr int kSaveVersion = 3;   // 3：露店の棚（stall）を足した。2 以前は棚が空。2：倉庫（stash）を足した。1 は倉庫が空として読む
+constexpr int kSaveVersion = 4;
+// 4：倉庫（種類ごとの個数）を、ストレージ（storage。形のままマス目に置く）と回収物（haul）に替えた。
+//    3 以前の倉庫は legacyStash に読み、起動した時にストレージへ詰め直す（入らない分は回収物へ）。
+// 3：露店の棚（stall）を足した。2 以前は棚が空。2：倉庫（stash）を足した。1 は倉庫が空として読む
 constexpr int kSettingsVersion = 1;
 
 // 0以上の整数を読む。無い・数字でない・マイナスなら def。INT_MAX を超えたら INT_MAX に丸める。
@@ -147,7 +150,7 @@ inline CrackState ReadCracks(const Json& j) {
 	return c;
 }
 
-//--- 倉庫 --------------------------------------------------------
+//--- 倉庫（版3以前）・ストレージと回収物 ----------------------------------
 
 inline void WriteStacks(JsonWriter& w, const char* key, const std::vector<ItemStack>& list) {
 	w.BeginArray(key);
@@ -184,6 +187,53 @@ inline std::vector<ItemStack> ReadStacks(const Json& j, const std::string& key) 
 		if (!merged) out.push_back(ItemStack{ id, rarity, count });
 	}
 	return out;
+}
+
+// マス目：{ "w", "h", "items": [ { id, r, x, y, o（向き）, l（鍵） } ] }。向き0・鍵無しは書かない
+inline void WriteGrid(JsonWriter& w, const char* key, const StashGrid& g) {
+	w.BeginObject(key);
+	w.Int("w", g.w);
+	w.Int("h", g.h);
+	w.BeginArray("items");
+	for (const GridItem& it : g.items) {
+		if (it.id.empty()) continue;
+		w.BeginObject();
+		w.Str("id", it.id);
+		w.Int("r", it.rarity);
+		w.Int("x", it.x);
+		w.Int("y", it.y);
+		if (it.rot != 0) w.Int("o", it.rot);
+		if (it.locked) w.Bool("l", true);
+		w.EndObject();
+	}
+	w.EndArray();
+	w.EndObject();
+}
+
+// 名前の無い行は捨てる。レア度は1〜5、向きは0〜3に丸める。大きさは 1〜32（無ければ def のまま）。
+// 置き方（はみ出し・重なり）はここでは確かめない（形を知らないので、読んだ後に Grid::Normalize で直す）
+inline StashGrid ReadGrid(const Json& j, const std::string& key, StashGrid def) {
+	StashGrid g = def;
+	g.items.clear();
+	const int w = ReadNonNegInt(j, key + ".w", 0), h = ReadNonNegInt(j, key + ".h", 0);
+	if (w >= 1 && w <= 32) g.w = w;
+	if (h >= 1 && h <= 32) g.h = h;
+	const int n = j.ArrayCount(key + ".items");
+	for (int i = 0; i < n && i < 4096; ++i) {
+		const std::string p = key + ".items." + std::to_string(i) + ".";
+		GridItem it;
+		it.id = j.GetString(p + "id");
+		if (it.id.empty()) continue;
+		it.rarity = ReadNonNegInt(j, p + "r", 1);
+		if (it.rarity < 1) it.rarity = 1;
+		if (it.rarity > 5) it.rarity = 5;
+		it.x = ReadNonNegInt(j, p + "x", 0);
+		it.y = ReadNonNegInt(j, p + "y", 0);
+		it.rot = ReadNonNegInt(j, p + "o", 0) % 4;
+		it.locked = j.GetBool(p + "l", false);
+		g.items.push_back(it);
+	}
+	return g;
 }
 
 // 露店の棚：並び順のまま、空の枠も書く（棚の位置を保つ）。行は id・r（レア度）・p（値札）・e（最後の反応）
@@ -233,7 +283,8 @@ inline std::string EncodeSave(const GameState& s) {
 	w.Int("money", (s.money < 0) ? 0 : s.money);
 	WriteTime(w, "playTime", s.playMs);
 	WriteCracks(w, s.cracks);
-	WriteStacks(w, "stash", s.stash);
+	WriteGrid(w, "storage", s.storage);
+	if (!s.haul.items.empty()) WriteGrid(w, "haul", s.haul);
 	WriteStall(w, s.stall);
 	w.EndObject();
 	return w.Result();
@@ -253,7 +304,9 @@ inline bool DecodeSave(const std::string& text, GameState& out) {
 	s.money = ReadNonNegInt(j, "money", 0);
 	s.playMs = ReadTime(j, "playTime", 0);
 	s.cracks = ReadCracks(j);   // 亀裂を持たない古いセーブなら、新しいゲームと同じ状態
-	s.stash = ReadStacks(j, "stash");   // 版1には無い（空の倉庫）
+	if (ver <= 3) s.legacyStash = ReadStacks(j, "stash");   // 版1には無い（空の倉庫）
+	s.storage = ReadGrid(j, "storage", s.storage);         // 版3以前には無い（空のストレージ）
+	s.haul = ReadGrid(j, "haul", s.haul);
 	s.stall = ReadStall(j);             // 版2以前には無い（空の棚）
 
 	out = s;

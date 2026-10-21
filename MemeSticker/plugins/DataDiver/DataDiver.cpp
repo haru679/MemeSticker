@@ -23,6 +23,7 @@
 #include "desktop/CrackCard.h"
 #include "desktop/StallView.h"
 #include "overlay/Terminal.h"
+#include "overlay/StorageView.h"
 #include "dive/DiveView.h"
 #include <string>
 #include <climits>
@@ -64,6 +65,7 @@ namespace {
 	std::wstring ItemsPath(const DDState* st)       { return st->dir + L"\\items.json"; }
 	std::wstring StallConfigPath(const DDState* st) { return st->dir + L"\\stall.json"; }
 	std::wstring FontsPath(const DDState* st)       { return st->dir + L"\\fonts.json"; }
+	std::wstring StashConfigPath(const DDState* st) { return st->dir + L"\\stash.json"; }
 
 	constexpr int64_t kAutoSaveMs = 30 * 1000;   // 自動セーブの間隔
 
@@ -117,6 +119,33 @@ namespace {
 			st->stallRules = StallConfig::Decode(text);
 	}
 
+	// ストレージの大きさを data\stash.json から読む（無い・壊れている時は既定）
+	void LoadStashSize(DDState* st) {
+		StashGrid g;
+		std::string text;
+		if (!st->dir.empty() && SaveFile::ReadAll(StashConfigPath(st), text)) g = StashConfig::DecodeSize(text);
+		st->storageW = g.w;
+		st->storageH = g.h;
+	}
+
+	// セーブを読んだ後：ストレージを今の大きさに合わせ、置き方を確かめる。
+	// 版3以前の倉庫はストレージへ左上から詰め、入らない分と、はみ出した物は回収物へ回す（捨てない）
+	void FixStorage(DDState* st) {
+		GameState& g = st->game;
+		std::vector<ItemStack> spill = Grid::Normalize(g.storage, st->items, st->storageW, st->storageH);
+		if (!g.legacyStash.empty()) {
+			const std::vector<ItemStack> left = Grid::AddAll(g.storage, st->items, g.legacyStash);
+			for (const ItemStack& s : left) Inventory::Add(spill, s.id, s.rarity, s.count);
+			g.legacyStash.clear();
+			DDLog(L"save", L"前の版の倉庫を、ストレージへ詰め直した");
+		}
+		if (!g.haul.items.empty()) {
+			const std::vector<ItemStack> bad = Grid::Normalize(g.haul, st->items, g.haul.w, g.haul.h);
+			for (const ItemStack& s : bad) Inventory::Add(spill, s.id, s.rarity, s.count);
+		}
+		if (!spill.empty()) Grid::AddGrowing(g.haul, st->items, spill, 6, 16);
+	}
+
 	// 新しいゲームの乱数の種（起動するたびに違う。0 は使わない）
 	uint32_t NewSeed() {
 		LARGE_INTEGER t{};
@@ -128,6 +157,8 @@ namespace {
 	void NewGame(DDState* st) {
 		st->game = GameState{};
 		st->game.cracks.seed = NewSeed();
+		st->game.storage.w = st->storageW;
+		st->game.storage.h = st->storageH;
 		st->clock.Start();
 	}
 
@@ -216,6 +247,7 @@ namespace {
 		take(CrackView::FlickerIntervalMs(st));
 		take(CrackCard::NextWakeMs(st));
 		take(StallView::NextWakeMs(st));   // 露店（次の客・来店の見せ方・動かしている間）
+		take(StorageView::NextWakeMs(st)); // ストレージの窓（掴んでいる間・知らせ・確定の確認）
 		if (st->hasSelected) {
 			const TransitionTimings& m = st->dive.timings;
 			const long long since = st->game.playMs - st->selectStartMs;
@@ -241,6 +273,9 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	st->panelId = -1;
 	st->terminalId = -1;
 	st->stallId = -1;
+	st->storageId = -1;
+	st->storDragging = false;
+	st->held.active = false;
 	st->stallDragging = false;
 	st->checkStallPos = false;
 	st->stallAnim.active = false;
@@ -266,8 +301,10 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	LoadItems(st);
 	LoadStallRules(st);
 	LoadFonts(st);
+	LoadStashSize(st);
 	DiveView::LoadTimings(st);
 	LoadAll(st);   // ここで時計も数え始める
+	FixStorage(st);
 	st->lastSaveMs = st->game.playMs;
 	CrackSystem::EnsureSlots(st->game.cracks, st->crackRules);
 	CrackSystem::ClampSchedule(st->game.cracks, st->crackRules, st->game.playMs);   // crack.json で間隔を縮めた時
@@ -283,10 +320,12 @@ static void DD_OnInit(void* self, const HostApi* host) {
 
 static void DD_OnShutdown(void* self) {
 	DDState* st = (DDState*)self;
+	if (st->held.active) StorageView::Close(st);   // 掴んだまま終わる時は、元の場所へ戻してからセーブする
 	DDSaveGame(st);
 	// サーフェスは基盤が片付ける。IDだけ忘れる
 	st->panelId = -1;
 	st->stallId = -1;
+	st->storageId = -1;
 	st->terminalId = -1;
 	st->crackSurfs.clear();
 	st->crackFades.clear();
@@ -314,6 +353,7 @@ static void DD_OnUpdate(void* self, double deltaMs) {
 	Terminal::Update(st);
 	DesktopPanel::Update(st);
 	StallView::Update(st);
+	StorageView::Update(st);
 	st->flickerTick = (uint32_t)(st->game.playMs / 125);   // 見た目のコマは時間で進める（起こされ方に左右されない）
 
 	// 自動セーブ（終了の処理が走らずに落ちた時も、失うのは最大30秒分）
@@ -328,6 +368,7 @@ static void DD_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 	if (surfaceId == kSurfDesktopPanel)   DesktopPanel::Draw(st, dc);
 	else if (surfaceId == kSurfStall)     StallView::Draw(st, dc);
 	else if (surfaceId == kSurfTerminal)  Terminal::Draw(st, dc);
+	else if (surfaceId == kSurfStorage)   StorageView::Draw(st, dc);
 	else if (surfaceId == kSurfDive || surfaceId == kSurfDiveFull) DiveView::Draw(st, dc);
 	else if (surfaceId == kSurfCrackCard) CrackCard::Draw(st, dc);   // 2枚とも同じ絵（切り替えの継ぎ目を見せない）
 	else if (CrackView::Owns(surfaceId))  CrackView::Draw(st, surfaceId, dc);
@@ -346,8 +387,12 @@ static void DD_OnKey(void* self, int vk, int down) {
 		DesktopPanel::OnMouseUp(st);
 		StallView::OnMouseUp(st);
 		Terminal::OnMouseUp(st);
+		StorageView::OnMouseUp(st);
 	}
-	// 端末は一番手前なので先に見る（潜っている間にキーで開いた時も触れるように）
+	// 端末とストレージの窓は一番手前なので先に見る（潜っている間にキーで開いた時も触れるように）。
+	// どちらもカーソルの下で一番手前の時だけ受けるので、重なっていても片方だけが処理する
+	if (vk == VK_LBUTTON && down && StorageView::OnMouseDown(st)) return;
+	if (vk == VK_RBUTTON && down && StorageView::OnRightDown(st)) return;
 	if (vk == VK_LBUTTON && down && Terminal::OnMouseDown(st)) return;
 	if (DiveView::IsActive(st)) {
 		DiveView::OnKey(st, vk, down != 0);
@@ -392,6 +437,7 @@ static void DD_OnHotkey(void* self, const char* id) {
 		// セーブを消して最初から。表示の設定と、壊れたセーブの記録は残す
 		if (!st->dir.empty()) SaveFile::Remove(SavePath(st));
 		CrackView::Deselect(st);
+		StorageView::Close(st);
 		NewGame(st);
 		st->lastSaveMs = 0;
 		CrackSystem::EnsureSlots(st->game.cracks, st->crackRules);
@@ -419,6 +465,9 @@ static void DD_OnHotkey(void* self, const char* id) {
 		st->game.cracks.nextSpawnMs = st->game.playMs + 3000;
 		DDSaveGame(st);
 		DDLog(L"debug", L"次の亀裂を3秒後にした");
+	}
+	else if (s == "debug_haul") {
+		StorageView::DebugHaul(st);   // 回収物を少し入れて、ストレージの窓を開く（潜らずに詰める確認）
 	}
 	else if (s == "debug_customer") {
 		StallView::CustomerNow(st);   // 露店を出している時、次の客をすぐ来させる

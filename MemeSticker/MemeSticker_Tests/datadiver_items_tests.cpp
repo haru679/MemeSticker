@@ -82,22 +82,13 @@ TEST(DDInventory, WorthUsesRarity) {
 }
 
 //------------------------------------------------------------
-// 倉庫のセーブ
+// 前の版（3以前）の倉庫：legacyStash に読む（起動時にストレージへ詰め直す。書かない）
 //------------------------------------------------------------
-TEST(DDSave, StashRoundTrip) {
-	GameState g;
-	Inventory::Add(g.stash, "png", 1, 4);
-	Inventory::Add(g.stash, "png", 4, 1);
-	GameState r;
-	ASSERT_TRUE(SaveCodec::DecodeSave(SaveCodec::EncodeSave(g), r));
-	EXPECT_EQ(Inventory::Count(r.stash, "png", 1), 4);
-	EXPECT_EQ(Inventory::Count(r.stash, "png", 4), 1);
-}
-
 TEST(DDSave, Version1HasEmptyStash) {
 	GameState r;
 	ASSERT_TRUE(SaveCodec::DecodeSave(R"({ "version": 1, "money": 5 })", r));
-	EXPECT_TRUE(r.stash.empty());
+	EXPECT_TRUE(r.legacyStash.empty());
+	EXPECT_TRUE(r.storage.items.empty());
 	EXPECT_EQ(r.money, 5);
 }
 
@@ -106,9 +97,17 @@ TEST(DDSave, StashDropsBadRowsAndMergesDuplicates) {
 	ASSERT_TRUE(SaveCodec::DecodeSave(R"({ "version": 2, "stash": [
 		{ "id": "png", "n": 2 }, { "id": "", "n": 3 }, { "id": "txt", "n": 0 },
 		{ "id": "png", "r": 1, "n": 1 }, { "id": "png", "r": 9, "n": 1 } ] })", r));
-	EXPECT_EQ((int)r.stash.size(), 2);
-	EXPECT_EQ(Inventory::Count(r.stash, "png", 1), 3);   // r が無ければ ★1
-	EXPECT_EQ(Inventory::Count(r.stash, "png", 5), 1);   // 範囲外は丸める
+	EXPECT_EQ((int)r.legacyStash.size(), 2);
+	EXPECT_EQ(Inventory::Count(r.legacyStash, "png", 1), 3);   // r が無ければ ★1
+	EXPECT_EQ(Inventory::Count(r.legacyStash, "png", 5), 1);   // 範囲外は丸める
+}
+
+TEST(DDSave, LegacyStashIsNotWritten) {
+	GameState g;
+	Inventory::Add(g.legacyStash, "png", 1, 2);
+	GameState r;
+	ASSERT_TRUE(SaveCodec::DecodeSave(SaveCodec::EncodeSave(g), r));
+	EXPECT_TRUE(r.legacyStash.empty());   // 版4では読まない（起動時に移し終えている）
 }
 
 //------------------------------------------------------------
