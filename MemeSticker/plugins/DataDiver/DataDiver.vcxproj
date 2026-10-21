@@ -26,6 +26,7 @@
     <ClCompile Include="desktop\StallView.cpp" />
     <ClCompile Include="overlay\Terminal.cpp" />
     <ClCompile Include="overlay\StorageView.cpp" />
+    <ClCompile Include="overlay\GridPainter.cpp" />
     <ClCompile Include="dive\DiveView.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -40,9 +41,12 @@
     <ClInclude Include="logic\common\StallSlot.h" />
     <ClInclude Include="logic\common\StashGrid.h" />
     <ClInclude Include="logic\common\GridItem.h" />
+    <ClInclude Include="logic\common\GridFit.h" />
+    <ClInclude Include="logic\common\ShopRecords.h" />
     <ClInclude Include="logic\common\Items.h" />
     <ClInclude Include="logic\desktop\CrackSystem.h" />
     <ClInclude Include="logic\desktop\StallSim.h" />
+    <ClInclude Include="logic\desktop\ShopSim.h" />
     <ClInclude Include="logic\desktop\SpawnLayout.h" />
     <ClInclude Include="logic\desktop\CrackConfig.h" />
     <ClInclude Include="logic\dive\Transition.h" />
@@ -55,6 +59,7 @@
     <ClInclude Include="desktop\SurfaceDrag.h" />
     <ClInclude Include="overlay\Terminal.h" />
     <ClInclude Include="overlay\StorageView.h" />
+    <ClInclude Include="overlay\GridPainter.h" />
     <ClInclude Include="dive\DiveView.h" />
   </ItemGroup>
   <ItemGroup>

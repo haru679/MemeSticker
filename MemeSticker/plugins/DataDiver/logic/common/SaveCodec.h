@@ -21,11 +21,16 @@
 namespace SaveCodec {
 
 // セーブの版。GameState の形を変えたら上げ、DecodeSave に古い版の読み替えを書く。
-constexpr int kSaveVersion = 4;
+constexpr int kSaveVersion = 5;
+// 5：回収物（haul）を携帯メモリ（memory。大きさの決まった、持ち越せる入れ物）に替えた。版4の haul は memory として読む
+//    （大きさは起動した時に stash.json に合わせ、はみ出した物はストレージへ）。
+//    お店の在庫（shop。値札付きのマス目）・値札の引き継ぎ（priceMemo）・値段の当たり（priceRecords）・売れた物（sales）を足した。
 // 4：倉庫（種類ごとの個数）を、ストレージ（storage。形のままマス目に置く）と回収物（haul）に替えた。
 //    3 以前の倉庫は legacyStash に読み、起動した時にストレージへ詰め直す（入らない分は回収物へ）。
 // 3：露店の棚（stall）を足した。2 以前は棚が空。2：倉庫（stash）を足した。1 は倉庫が空として読む
 constexpr int kSettingsVersion = 1;
+
+constexpr int kMaxPrice = 999999;   // 値札は6桁まで
 
 // 0以上の整数を読む。無い・数字でない・マイナスなら def。INT_MAX を超えたら INT_MAX に丸める。
 inline int ReadNonNegInt(const Json& j, const std::string& key, int def) {
@@ -150,7 +155,7 @@ inline CrackState ReadCracks(const Json& j) {
 	return c;
 }
 
-//--- 倉庫（版3以前）・ストレージと回収物 ----------------------------------
+//--- 倉庫（版3以前）・マス目（ストレージ・携帯メモリ・お店の在庫） --------
 
 inline void WriteStacks(JsonWriter& w, const char* key, const std::vector<ItemStack>& list) {
 	w.BeginArray(key);
@@ -204,6 +209,8 @@ inline void WriteGrid(JsonWriter& w, const char* key, const StashGrid& g) {
 		w.Int("y", it.y);
 		if (it.rot != 0) w.Int("o", it.rot);
 		if (it.locked) w.Bool("l", true);
+		if (it.price > 0) w.Int("p", it.price);
+		if (it.reaction != 0) w.Int("e", it.reaction);
 		w.EndObject();
 	}
 	w.EndArray();
@@ -231,9 +238,67 @@ inline StashGrid ReadGrid(const Json& j, const std::string& key, StashGrid def) 
 		it.y = ReadNonNegInt(j, p + "y", 0);
 		it.rot = ReadNonNegInt(j, p + "o", 0) % 4;
 		it.locked = j.GetBool(p + "l", false);
+		it.price = ReadNonNegInt(j, p + "p", 0);
+		if (it.price > kMaxPrice) it.price = kMaxPrice;
+		it.reaction = ReadNonNegInt(j, p + "e", 0);
+		if (it.reaction > 3) it.reaction = 0;
 		g.items.push_back(it);
 	}
 	return g;
+}
+
+//--- お店の記録 --------------------------------------------------
+
+inline void WriteShopRecords(JsonWriter& w, const GameState& s) {
+	w.BeginArray("priceMemo");
+	for (const PriceMemo& m : s.priceMemo) {
+		if (m.id.empty() || m.price <= 0) continue;
+		w.BeginObject(); w.Str("id", m.id); w.Int("r", m.rarity); w.Int("p", m.price); w.EndObject();
+	}
+	w.EndArray();
+	w.BeginArray("priceRecords");
+	for (const PriceRecord& r : s.priceRecords) {
+		if (r.id.empty()) continue;
+		w.BeginObject(); w.Str("id", r.id); w.Int("r", r.rarity);
+		if (r.okMax > 0) w.Int("ok", r.okMax);
+		if (r.highMin > 0) w.Int("hi", r.highMin);
+		w.EndObject();
+	}
+	w.EndArray();
+	w.BeginArray("sales");
+	for (const SaleRecord& r : s.sales) {
+		if (r.id.empty()) continue;
+		w.BeginObject(); w.Str("id", r.id); w.Int("r", r.rarity); w.Int("p", r.price); w.Int("e", r.reaction); w.EndObject();
+	}
+	w.EndArray();
+}
+
+// 名前の無い行は捨てる。レア度は1〜5、値段は 0〜kMaxPrice に丸める
+inline void ReadShopRecords(const Json& j, GameState& s) {
+	auto rarityAt = [&](const std::string& p) {
+		const int r = ReadNonNegInt(j, p + "r", 1);
+		return r < 1 ? 1 : (r > 5 ? 5 : r);
+	};
+	auto priceAt = [&](const std::string& p, const char* key) {
+		const int v = ReadNonNegInt(j, p + key, 0);
+		return v > kMaxPrice ? kMaxPrice : v;
+	};
+	for (int i = 0, n = j.ArrayCount("priceMemo"); i < n && i < 1024; ++i) {
+		const std::string p = "priceMemo." + std::to_string(i) + ".";
+		PriceMemo m{ j.GetString(p + "id"), rarityAt(p), priceAt(p, "p") };
+		if (!m.id.empty() && m.price > 0) s.priceMemo.push_back(m);
+	}
+	for (int i = 0, n = j.ArrayCount("priceRecords"); i < n && i < 1024; ++i) {
+		const std::string p = "priceRecords." + std::to_string(i) + ".";
+		PriceRecord r{ j.GetString(p + "id"), rarityAt(p), priceAt(p, "ok"), priceAt(p, "hi") };
+		if (!r.id.empty()) s.priceRecords.push_back(r);
+	}
+	for (int i = 0, n = j.ArrayCount("sales"); i < n && i < 256; ++i) {
+		const std::string p = "sales." + std::to_string(i) + ".";
+		SaleRecord r{ j.GetString(p + "id"), rarityAt(p), priceAt(p, "p"), ReadNonNegInt(j, p + "e", 0) };
+		if (r.reaction > 3) r.reaction = 0;
+		if (!r.id.empty()) s.sales.push_back(r);
+	}
 }
 
 // 露店の棚：並び順のまま、空の枠も書く（棚の位置を保つ）。行は id・r（レア度）・p（値札）・e（最後の反応）
@@ -284,7 +349,9 @@ inline std::string EncodeSave(const GameState& s) {
 	WriteTime(w, "playTime", s.playMs);
 	WriteCracks(w, s.cracks);
 	WriteGrid(w, "storage", s.storage);
-	if (!s.haul.items.empty()) WriteGrid(w, "haul", s.haul);
+	WriteGrid(w, "memory", s.memory);
+	WriteGrid(w, "shop", s.shopStock);
+	WriteShopRecords(w, s);
 	WriteStall(w, s.stall);
 	w.EndObject();
 	return w.Result();
@@ -306,7 +373,9 @@ inline bool DecodeSave(const std::string& text, GameState& out) {
 	s.cracks = ReadCracks(j);   // 亀裂を持たない古いセーブなら、新しいゲームと同じ状態
 	if (ver <= 3) s.legacyStash = ReadStacks(j, "stash");   // 版1には無い（空の倉庫）
 	s.storage = ReadGrid(j, "storage", s.storage);         // 版3以前には無い（空のストレージ）
-	s.haul = ReadGrid(j, "haul", s.haul);
+	s.memory = ReadGrid(j, ver == 4 ? "haul" : "memory", s.memory);   // 版4の回収物は携帯メモリとして読む
+	s.shopStock = ReadGrid(j, "shop", s.shopStock);
+	ReadShopRecords(j, s);
 	s.stall = ReadStall(j);             // 版2以前には無い（空の棚）
 
 	out = s;

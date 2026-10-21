@@ -132,6 +132,7 @@
     <ClCompile Include="datadiver_items_tests.cpp" />
     <ClCompile Include="datadiver_stall_tests.cpp" />
     <ClCompile Include="datadiver_grid_tests.cpp" />
+    <ClCompile Include="datadiver_shop_tests.cpp" />
     <ClCompile Include="datadiver_save_tests.cpp" />
     <ClCompile Include="FrameSchedulerTest.cpp" />
     <ClCompile Include="hotkey_tests.cpp" />

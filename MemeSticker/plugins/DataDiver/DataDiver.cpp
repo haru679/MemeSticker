@@ -16,6 +16,7 @@
 #include "DDState.h"
 #include "logic/common/SaveCodec.h"
 #include "logic/desktop/CrackConfig.h"
+#include "logic/common/GridFit.h"
 #include "platform/SaveFile.h"
 #include "platform/WorkArea.h"
 #include "desktop/DesktopPanel.h"
@@ -119,31 +120,19 @@ namespace {
 			st->stallRules = StallConfig::Decode(text);
 	}
 
-	// ストレージの大きさを data\stash.json から読む（無い・壊れている時は既定）
-	void LoadStashSize(DDState* st) {
-		StashGrid g;
+	// マス目の大きさ（ストレージ・携帯メモリ・お店の在庫）を data\stash.json から読む（無い・壊れている時は既定）
+	void LoadGridSizes(DDState* st) {
+		st->gridSizes = StashSizes{};
 		std::string text;
-		if (!st->dir.empty() && SaveFile::ReadAll(StashConfigPath(st), text)) g = StashConfig::DecodeSize(text);
-		st->storageW = g.w;
-		st->storageH = g.h;
+		if (!st->dir.empty() && SaveFile::ReadAll(StashConfigPath(st), text)) st->gridSizes = StashConfig::Decode(text);
 	}
 
-	// セーブを読んだ後：ストレージを今の大きさに合わせ、置き方を確かめる。
-	// 版3以前の倉庫はストレージへ左上から詰め、入らない分と、はみ出した物は回収物へ回す（捨てない）
-	void FixStorage(DDState* st) {
-		GameState& g = st->game;
-		std::vector<ItemStack> spill = Grid::Normalize(g.storage, st->items, st->storageW, st->storageH);
-		if (!g.legacyStash.empty()) {
-			const std::vector<ItemStack> left = Grid::AddAll(g.storage, st->items, g.legacyStash);
-			for (const ItemStack& s : left) Inventory::Add(spill, s.id, s.rarity, s.count);
-			g.legacyStash.clear();
-			DDLog(L"save", L"前の版の倉庫を、ストレージへ詰め直した");
-		}
-		if (!g.haul.items.empty()) {
-			const std::vector<ItemStack> bad = Grid::Normalize(g.haul, st->items, g.haul.w, g.haul.h);
-			for (const ItemStack& s : bad) Inventory::Add(spill, s.id, s.rarity, s.count);
-		}
-		if (!spill.empty()) Grid::AddGrowing(g.haul, st->items, spill, 6, 16);
+	// セーブを読んだ後：マス目を今の大きさに合わせる（版3以前の倉庫の詰め直しも。GridFit.h）
+	void FixGrids(DDState* st) {
+		const bool legacy = !st->game.legacyStash.empty();
+		const int lost = GridFit::Apply(st->game, st->items, st->gridSizes);
+		if (legacy) DDLog(L"save", L"前の版の倉庫を、ストレージへ詰め直した");
+		if (lost > 0) DDLog(L"save", L"マス目を小さくしたため、入りきらない素材を捨てた");
 	}
 
 	// 新しいゲームの乱数の種（起動するたびに違う。0 は使わない）
@@ -157,8 +146,10 @@ namespace {
 	void NewGame(DDState* st) {
 		st->game = GameState{};
 		st->game.cracks.seed = NewSeed();
-		st->game.storage.w = st->storageW;
-		st->game.storage.h = st->storageH;
+		const StashSizes& z = st->gridSizes;
+		st->game.storage.w = z.storageW; st->game.storage.h = z.storageH;
+		st->game.memory.w = z.memoryW;   st->game.memory.h = z.memoryH;
+		st->game.shopStock.w = z.shopW;  st->game.shopStock.h = z.shopH;
 		st->clock.Start();
 	}
 
@@ -301,10 +292,10 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	LoadItems(st);
 	LoadStallRules(st);
 	LoadFonts(st);
-	LoadStashSize(st);
+	LoadGridSizes(st);
 	DiveView::LoadTimings(st);
 	LoadAll(st);   // ここで時計も数え始める
-	FixStorage(st);
+	FixGrids(st);
 	st->lastSaveMs = st->game.playMs;
 	CrackSystem::EnsureSlots(st->game.cracks, st->crackRules);
 	CrackSystem::ClampSchedule(st->game.cracks, st->crackRules, st->game.playMs);   // crack.json で間隔を縮めた時
@@ -466,8 +457,8 @@ static void DD_OnHotkey(void* self, const char* id) {
 		DDSaveGame(st);
 		DDLog(L"debug", L"次の亀裂を3秒後にした");
 	}
-	else if (s == "debug_haul") {
-		StorageView::DebugHaul(st);   // 回収物を少し入れて、ストレージの窓を開く（潜らずに詰める確認）
+	else if (s == "debug_memory") {
+		StorageView::DebugMemory(st);   // 携帯メモリに素材を少し入れて、ストレージの窓を開く（潜らずに詰める確認）
 	}
 	else if (s == "debug_customer") {
 		StallView::CustomerNow(st);   // 露店を出している時、次の客をすぐ来させる

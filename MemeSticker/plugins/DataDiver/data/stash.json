@@ -1,4 +1,8 @@
 {
   "w": 10,
-  "h": 6
+  "h": 6,
+  "memoryW": 6,
+  "memoryH": 4,
+  "shopW": 4,
+  "shopH": 3
 }

@@ -49,6 +49,9 @@
     <ClCompile Include="overlay\StorageView.cpp">
       <Filter>overlay</Filter>
     </ClCompile>
+    <ClCompile Include="overlay\GridPainter.cpp">
+      <Filter>overlay</Filter>
+    </ClCompile>
     <ClCompile Include="dive\DiveView.cpp">
       <Filter>dive</Filter>
     </ClCompile>
@@ -75,6 +78,9 @@
       <Filter>logic\desktop</Filter>
     </ClInclude>
     <ClInclude Include="logic\desktop\StallSim.h">
+      <Filter>logic\desktop</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\desktop\ShopSim.h">
       <Filter>logic\desktop</Filter>
     </ClInclude>
     <ClInclude Include="logic\desktop\SpawnLayout.h">
@@ -110,6 +116,12 @@
     <ClInclude Include="logic\common\GridItem.h">
       <Filter>logic\common</Filter>
     </ClInclude>
+    <ClInclude Include="logic\common\GridFit.h">
+      <Filter>logic\common</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\common\ShopRecords.h">
+      <Filter>logic\common</Filter>
+    </ClInclude>
     <ClInclude Include="logic\common\Items.h">
       <Filter>logic\common</Filter>
     </ClInclude>
@@ -120,6 +132,9 @@
       <Filter>overlay</Filter>
     </ClInclude>
     <ClInclude Include="overlay\StorageView.h">
+      <Filter>overlay</Filter>
+    </ClInclude>
+    <ClInclude Include="overlay\GridPainter.h">
       <Filter>overlay</Filter>
     </ClInclude>
     <ClInclude Include="dive\DiveView.h">

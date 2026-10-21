@@ -6,7 +6,7 @@
 //     整える      … 鍵の付いていない物を、大きい物から左上へ詰め直すだけ（Tidy）。鍵の付いた物は動かさない。
 //   回転は右回り（90°ずつ）だけ。形は種類ごとに items.json の shape（Items.h）。
 //   マス目の大きさは呼び出し側が決める（stash.json と、後の強化）。Windows にも基盤にも触らない。
-//   同じ仕組みを、ストレージ（持ち帰った物の置き場）と、帰還した時の回収物（まだストレージに入れていない物）に使う。
+//   同じ仕組みを、ストレージ（SSD のような置き場）・携帯メモリ（潜行に持ち出す入れ物）・お店の在庫に使う。
 //============================================================
 #pragma once
 #include "Items.h"
@@ -175,8 +175,8 @@ inline bool Tidy(StashGrid& g, const ItemCatalog& cat) {
 	return true;
 }
 
-// 回収物からストレージへ、まとめて移す（大きい物から、左上から最初に空いている所へ）。移した数を返す。
-// 入らなかった物は回収物の同じ場所に残る
+// まとめて移す（携帯メモリ → ストレージなど。大きい物から、左上から最初に空いている所へ）。移した数を返す。
+// 入らなかった物は元の同じ場所に残る。値札は外す
 inline int TransferAll(StashGrid& from, StashGrid& to, const ItemCatalog& cat) {
 	std::vector<GridItem> order = from.items;
 	SortForPacking(order, cat);
@@ -185,6 +185,8 @@ inline int TransferAll(StashGrid& from, StashGrid& to, const ItemCatalog& cat) {
 	for (const GridItem& src : order) {
 		GridItem it = src;
 		it.locked = false;
+		it.price = 0;
+		it.reaction = 0;
 		if (FindSpot(to, cat, it.id, it.x, it.y, it.rot) && Place(to, cat, it) >= 0) { ++moved; continue; }
 		stay.push_back(src);
 	}
@@ -202,19 +204,6 @@ inline int TransferAll(StashGrid& from, StashGrid& to, const ItemCatalog& cat) {
 	}
 	from.items = kept;
 	return moved;
-}
-
-// 回収物のマス目に入れる：入りきらなければ、下へ1行ずつ伸ばして入れ直す（回収物は捨てずに全部見せる）。
-// 空なら width×width から始める（前の回収物が残っていれば、その大きさから）。maxH まで伸ばしても入らなかった分を返す
-inline std::vector<ItemStack> AddGrowing(StashGrid& g, const ItemCatalog& cat, const std::vector<ItemStack>& incoming,
-                                         int width, int maxH) {
-	if (g.items.empty() || g.w <= 0 || g.h <= 0) { g.w = width; g.h = width; }
-	std::vector<ItemStack> left = AddAll(g, cat, incoming);
-	while (!left.empty() && g.h < maxH) {
-		++g.h;
-		left = AddAll(g, cat, left);
-	}
-	return left;
 }
 
 // 大きさを合わせ、置き方を確かめる（セーブを読んだ後・stash.json で大きさを変えた後）。
@@ -251,15 +240,29 @@ inline int FreeCells(const StashGrid& g, const ItemCatalog& cat) {
 
 } // namespace Grid
 
-// stash.json：{ "w": 10, "h": 6 }。保管庫の大きさ（強化で広げる時の基準）。範囲外・壊れていれば既定
+// stash.json：マス目の大きさ。範囲外・壊れていれば既定
+// { "w": 10, "h": 6, "memoryW": 6, "memoryH": 4, "shopW": 4, "shopH": 3 }
+//   w・h はストレージ（4〜20 × 3〜16）、memory は携帯メモリ、shop はお店の在庫（どちらも 2〜12 × 2〜12）
+struct StashSizes {
+	int storageW = 10, storageH = 6;
+	int memoryW = 6, memoryH = 4;
+	int shopW = 4, shopH = 3;
+};
 namespace StashConfig {
-inline StashGrid DecodeSize(const std::string& text) {
-	StashGrid g;
+inline StashSizes Decode(const std::string& text) {
+	StashSizes z;
 	Json j;
-	if (!j.Parse(text)) return g;
-	const int w = SaveCodec::ReadNonNegInt(j, "w", g.w), h = SaveCodec::ReadNonNegInt(j, "h", g.h);
-	if (w >= 4 && w <= 20) g.w = w;
-	if (h >= 3 && h <= 16) g.h = h;
-	return g;
+	if (!j.Parse(text)) return z;
+	auto take = [&](const char* key, int& v, int lo, int hi) {
+		const int n = SaveCodec::ReadNonNegInt(j, key, v);
+		if (n >= lo && n <= hi) v = n;
+	};
+	take("w", z.storageW, 4, 20);
+	take("h", z.storageH, 3, 16);
+	take("memoryW", z.memoryW, 2, 12);
+	take("memoryH", z.memoryH, 2, 12);
+	take("shopW", z.shopW, 2, 12);
+	take("shopH", z.shopH, 2, 12);
+	return z;
 }
 } // namespace StashConfig

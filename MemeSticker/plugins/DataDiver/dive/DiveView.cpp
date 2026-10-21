@@ -5,6 +5,7 @@
 #include "../logic/dive/Loot.h"
 #include "../overlay/Terminal.h"
 #include "../overlay/StorageView.h"
+#include "../overlay/GridPainter.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -72,7 +73,7 @@ namespace {
 	void UpdateCursor(DDState* st) {
 		const DDState::Dive& d = st->dive;
 		const int id = PlayId(st);
-		const bool play = d.mode == Mode::Room && !d.paused && id >= 0;
+		const bool play = d.mode == Mode::Room && !d.paused && !d.memOpen && id >= 0;
 		const bool over = play && st->host->IsTopmostAt && st->host->IsTopmostAt(st->host->host, id);
 		SetCursor(st, !over);
 	}
@@ -172,8 +173,143 @@ namespace {
 		DDLog(L"dive", L"再開");
 	}
 
+	//--------------------------------------------------------
+	// 潜行中の携帯メモリ（Tab で開く）
+	//   その場で並べ替え・回す・捨てるだけ（ストレージは無い）。開いている間は部屋の時間を止め、カーソルを出す。
+	//   描き方と掴む時の計算はストレージの窓と同じ（GridPainter）。文字は端末のフォント
+	//--------------------------------------------------------
+	constexpr int kMemTitleH = 30;
+	constexpr double kMemMessageMs = 2500;
+
+	struct MemLayout {
+		Look::Rc frame{}, grid{}, trash{}, close{};
+		int labelY = 0, infoY = 0;
+	};
+
+	MemLayout MemLayoutOf(const DDState* st, int W, int H) {
+		using GridPainter::kCell;
+		const StashGrid& m = st->dive.room.memory;
+		const int gw = m.w * kCell, gh = m.h * kCell;
+		const int pw = (std::max)(gw + 32, 380), ph = kMemTitleH + 32 + gh + 12 + 26 + 10 + 22 + 12;
+		MemLayout L;
+		L.frame = Look::Rc{ (W - pw) / 2, (H - ph) / 2, (W - pw) / 2 + pw, (H - ph) / 2 + ph };
+		L.labelY = L.frame.t + kMemTitleH + 8;
+		L.grid = Look::Rc{ L.frame.l + 16, L.frame.t + kMemTitleH + 32, L.frame.l + 16 + gw, L.frame.t + kMemTitleH + 32 + gh };
+		const int by = L.grid.b + 12;
+		L.trash = Look::Rc{ L.frame.r - 16 - 96, by, L.frame.r - 16, by + 26 };
+		L.infoY = by + 26 + 10;
+		L.close = Look::Rc{ L.frame.r - 30, L.frame.t + 4, L.frame.r - 6, L.frame.t + kMemTitleH - 4 };
+		return L;
+	}
+
+	MemLayout MemLayoutNow(const DDState* st) {
+		int sw = 1920, sh = 1080;
+		if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+		return MemLayoutOf(st, sw, sh);
+	}
+
+	void MemSay(DDState* st, const char* text) {
+		DDState::Dive& d = st->dive;
+		d.memMessage = text;
+		d.memMessageUntilMs = d.memClockMs + kMemMessageMs;
+	}
+
+	void MemCursor(const DDState* st, int& x, int& y) {
+		x = y = -1;
+		const int id = PlayId(st);
+		if (id >= 0 && st->host->GetCursorLocal) st->host->GetCursorLocal(st->host->host, id, &x, &y);
+	}
+
+	void OpenMemory(DDState* st) {
+		DDState::Dive& d = st->dive;
+		d.memOpen = true;
+		d.memClockMs = 0;
+		d.memMessageUntilMs = -1;
+		d.input.Clear();   // 押しっぱなしの移動を残さない
+		UpdateCursor(st);
+	}
+
+	void CloseMemory(DDState* st) {
+		DDState::Dive& d = st->dive;
+		if (d.memHeld.active) GridPainter::Return(st, d.room.memory, d.memHeld);
+		d.memOpen = false;
+		d.input.Clear();
+		UpdateCursor(st);
+	}
+
+	void MemMouseDown(DDState* st) {
+		DDState::Dive& d = st->dive;
+		const MemLayout L = MemLayoutNow(st);
+		int x = 0, y = 0;
+		MemCursor(st, x, y);
+		if (L.close.In(x, y)) { CloseMemory(st); return; }
+		if (!d.memHeld.active) GridPainter::Pick(st, d.room.memory, L.grid, 0, x, y, d.memHeld);
+	}
+
+	void MemMouseUp(DDState* st) {
+		DDState::Dive& d = st->dive;
+		if (!d.memHeld.active) return;
+		const MemLayout L = MemLayoutNow(st);
+		int x = 0, y = 0;
+		MemCursor(st, x, y);
+		if (L.trash.In(x, y)) {
+			char m[96];
+			snprintf(m, sizeof(m), "捨てました：.%s %s", d.memHeld.item.id.c_str(), GridPainter::StarsOf(d.memHeld.item.rarity).c_str());
+			MemSay(st, m);
+			d.memHeld.active = false;
+			return;
+		}
+		if (L.grid.In(x, y)) {
+			GridItem it = d.memHeld.item;
+			GridPainter::DropCell(L.grid, x, y, d.memHeld, it.x, it.y);
+			if (Grid::Place(d.room.memory, st->items, it) >= 0) { d.memHeld.active = false; return; }
+		}
+		GridPainter::Return(st, d.room.memory, d.memHeld);
+	}
+
+	void DrawMemory(DDState* st, const DrawContext* dc) {
+		DDState::Dive& d = st->dive;
+		const MemLayout L = MemLayoutOf(st, dc->width, dc->height);
+		Black(dc, 0.55f);
+		Look::Pen p{ dc };
+		MemCursor(st, p.mx, p.my);
+		p.bodyFont = st->fontBody;
+		p.headFont = st->fontHead;
+		p.UseBody();
+		GridPainter::Window(p, L.frame, kMemTitleH, "携帯メモリ", L.close);
+		const StashGrid& m = d.room.memory;
+		char line[128];
+		snprintf(line, sizeof(line), "空き %d / %d マス", Grid::FreeCells(m, st->items), m.w * m.h);
+		p.Text(line, L.grid.l, L.labelY, Look::kDim);
+		int hot = -1, cx = 0, cy = 0;
+		if (!d.memHeld.active && GridPainter::CellIn(L.grid, p.mx, p.my, cx, cy)) hot = Grid::ItemAt(m, st->items, cx, cy);
+		GridPainter::GridBase(p, L.grid, m.w, m.h);
+		GridPainter::Items(st, p, m, L.grid, hot);
+		GridPainter::Trash(p, L.trash, d.memHeld);
+		// 下の行：知らせ・掴んでいる物・カーソルの下の物・操作の案内
+		const GridItem* info = d.memHeld.active ? &d.memHeld.item : (hot >= 0 ? &m.items[(size_t)hot] : nullptr);
+		if (d.memMessageUntilMs >= 0 && d.memClockMs < d.memMessageUntilMs) p.Text(d.memMessage.c_str(), L.grid.l, L.infoY, Look::kAccent);
+		else if (info) {
+			const ItemDef* def = st->items.Find(info->id);
+			snprintf(line, sizeof(line), "%s .%s　%s", def ? def->name.c_str() : info->id.c_str(), info->id.c_str(),
+				GridPainter::StarsOf(info->rarity).c_str());
+			p.Text(line, L.grid.l, L.infoY, Look::kInk);
+		}
+		else p.Text("Tab：閉じる　掴んで右クリック：回す", L.grid.l, L.infoY, Look::kDim);
+		if (d.memHeld.active) {
+			if (L.grid.In(p.mx, p.my)) {
+				int tx = 0, ty = 0;
+				GridPainter::DropCell(L.grid, p.mx, p.my, d.memHeld, tx, ty);
+				GridPainter::DropPreview(st, p, m, L.grid, d.memHeld.item, tx, ty);
+			}
+			GridPainter::Item(st, p, d.memHeld.item, p.mx - d.memHeld.grabX, p.my - d.memHeld.grabY, 0.85f, true);
+		}
+		GridPainter::Scanlines(p, Look::Rc{ L.frame.l + 2, L.frame.t + kMemTitleH + 2, L.frame.r - 2, L.frame.b - 2 });
+	}
+
 	void StartExit(DDState* st) {
 		DDState::Dive& d = st->dive;
+		if (d.memOpen) CloseMemory(st);
 		d.mode = Mode::Exiting;
 		d.elapsedMs = 0;
 		d.paused = false;
@@ -198,12 +334,11 @@ namespace {
 		if (d.hasCrack && !d.preview) {
 			DDAdvanceTime(st);
 			CrackSystem::Remove(st->game.cracks, d.crack.id);
-			// 拾った物は回収物にして、ストレージの窓を開く（自分でストレージへ詰める。入らない分は確定で捨てる）
-			std::vector<ItemStack> got;
-			Loot::PutInto(got, d.room.bag, st->items);
+			// 拾った物は携帯メモリに入っている（潜っている間の写しを書き戻す）。拾った物があればストレージの窓を開く
+			st->game.memory = d.room.memory;
 			DDSaveGame(st);
-			StorageView::ReceiveHaul(st, got);
-			DDLog(L"dive", L"戻った。亀裂が塞がり、拾った物を回収物にした");
+			if (!d.room.bag.empty()) StorageView::Open(st);
+			DDLog(L"dive", L"戻った。亀裂が塞がり、拾った物は携帯メモリに入った");
 		}
 		else {
 			DDLog(L"dive", L"戻った（演出の確認）");
@@ -325,16 +460,24 @@ namespace {
 		const int lh = (dc->TextHeight ? dc->TextHeight(dc->impl) : 20) + 6;
 		if (dc->DrawTextColor) {
 			dc->DrawTextColor(dc->impl, "ボーナス部屋（仮）", 24, 20, 1.0f, 1.0f, 1.0f, 0.9f);
-			dc->DrawTextColor(dc->impl, "WASD・矢印：動く　光る出口に入ると戻る　Esc：ポーズ", 24, 20 + lh, 1.0f, 1.0f, 1.0f, 0.6f);
+			dc->DrawTextColor(dc->impl, "WASD・矢印：動く　光る出口に入ると戻る　Tab：携帯メモリ　Esc：ポーズ", 24, 20 + lh, 1.0f, 1.0f, 1.0f, 0.6f);
 			if (d.preview)
 				dc->DrawTextColor(dc->impl, "（演出の確認：少しすると自動で戻る）", 24, 20 + 2 * lh, 1.0f, 0.9f, 0.5f, 0.8f);
 			// 拾った数（右上）と、拾った時の知らせ
-			char bag[64];
+			char bag[96];
 			int left = 0;
 			for (const Pickup& p : r.pickups) if (!p.taken) ++left;
-			snprintf(bag, sizeof(bag), "回収 %d　残り %d", (int)r.bag.size(), left);
+			const int freeCells = r.catalog ? Grid::FreeCells(r.memory, *r.catalog) : 0;
+			if (r.catalog) snprintf(bag, sizeof(bag), "回収 %d　残り %d　メモリ空き %d", (int)r.bag.size(), left, freeCells);
+			else snprintf(bag, sizeof(bag), "回収 %d　残り %d", (int)r.bag.size(), left);
 			const int bw = dc->TextWidth ? dc->TextWidth(dc->impl, bag) : 0;
 			dc->DrawTextColor(dc->impl, bag, W - 24 - bw, 20, 1.0f, 1.0f, 1.0f, 0.9f);
+			// 携帯メモリがいっぱいで拾えない（拾った知らせより前に出す）
+			if (r.lastFullStep >= 0 && r.steps - r.lastFullStep < 60) {
+				const char* full = "携帯メモリがいっぱい：拾えない";
+				const int fw = dc->TextWidth ? dc->TextWidth(dc->impl, full) : 0;
+				dc->DrawTextColor(dc->impl, full, W - 24 - fw, 20 + lh * 2, 1.0f, 0.4f, 0.45f, 1.0f);
+			}
 			const long since = r.steps - r.lastPickStep;
 			if (r.lastPickStep >= 0 && since < 90 && !r.bag.empty()) {
 				const BagItem last = r.bag.back();
@@ -352,6 +495,8 @@ namespace {
 				}
 			}
 		}
+
+		if (d.memOpen) DrawMemory(st, dc);
 
 		if (d.paused) {
 			Black(dc, 0.6f);
@@ -870,6 +1015,10 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 	if (h->TakeKeyboardFocus) h->TakeKeyboardFocus(h->host, d.surfId);
 
 	d.room = BonusRoom{};
+	d.room.memory = st->game.memory;   // 携帯メモリの写しを持って潜る（戻るまでセーブには書かない）
+	d.room.catalog = &st->items;
+	d.memOpen = false;
+	d.memHeld.active = false;
 	{
 		const uint32_t seed = CrackSystem::Mix(st->game.cracks.seed ^ (d.crack.id * 2654435761u) ^ 0xA5u);
 		const int tier = Loot::TierOf(d.crack.depth, st->crackRules.depthMin, st->crackRules.depthMax);
@@ -914,6 +1063,12 @@ void DiveView::Update(DDState* st, double deltaMs) {
 		}
 		if (d.paused) return;
 		UpdateCursor(st);
+		if (d.memOpen) {
+			// 携帯メモリを開いている間は部屋の時間を止める。窓の外で離した時に備えて、ボタンの状態も見る
+			d.memClockMs += dt;
+			if (d.memHeld.active && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) MemMouseUp(st);
+			return;
+		}
 
 		d.elapsedMs += dt;
 		d.stepAccMs += dt;
@@ -957,6 +1112,14 @@ void DiveView::OnKey(DDState* st, int vk, bool down) {
 	}
 	// 前面でない間（他のアプリで打っている間）のキーは受けない。離した時は通す（押しっぱなしにしない）
 	if (down && !d.focused) return;
+	// 携帯メモリ（Tab で開く・閉じる。開いている間は Esc でも閉じる。マウスで並べ替える）
+	if (down && vk == VK_TAB) { if (d.memOpen) CloseMemory(st); else OpenMemory(st); return; }
+	if (d.memOpen) {
+		if (down && vk == VK_ESCAPE) CloseMemory(st);
+		else if (vk == VK_LBUTTON) { if (down) MemMouseDown(st); else MemMouseUp(st); }
+		else if (vk == VK_RBUTTON && down) GridPainter::Rotate(st, d.memHeld);
+		return;
+	}
 	if (down && vk == VK_ESCAPE) { Pause(st, false); return; }
 	d.input.OnKey(vk, down);
 }
@@ -974,6 +1137,8 @@ void DiveView::Forget(DDState* st) {
 	d.fullId = -1;
 	d.paused = false;
 	d.behind = false;
+	d.memOpen = false;        // 掴んでいた物は潜行ごと捨てる（セーブには潜る前の携帯メモリが残っている）
+	d.memHeld.active = false;
 	d.cursorHidden = false;   // 止まったら基盤がカーソルを戻す
 	d.input.Clear();
 	st->hideCrack = false;

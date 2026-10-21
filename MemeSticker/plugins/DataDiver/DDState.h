@@ -72,7 +72,7 @@ struct DDState {
 	GameClock       clock;
 	CrackRules      crackRules;              // 数値（data\crack.json から読む）
 	ItemCatalog     items;                   // 素材の種類（data\items.json から読む）
-	int storageW = 10, storageH = 6;         // ストレージの大きさ（data\stash.json から読む）
+	StashSizes      gridSizes;               // ストレージ・携帯メモリ・お店の在庫の大きさ（data\stash.json から読む）
 	std::vector<SpawnPoint> spawnPoints;     // 出現場所（おまかせで作る）
 
 	std::wstring dir;                        // このプラグインのフォルダ（空ならセーブしない）
@@ -139,21 +139,13 @@ struct DDState {
 	uint32_t termDeleteArmId = 0;            // 端末で「削除」を1回押した亀裂
 	int64_t  termDeleteArmUntilMs = -1;
 
-	// overlay\StorageView（ストレージの窓。回収物があれば左に回収物のマス目も出す）
+	// overlay\StorageView（ストレージの窓。左に携帯メモリ、右にストレージ）
 	int  storageId = -1;                     // ホストのサーフェスID（-1 = 出していない）
 	int  storX = -1, storY = -1;             // 窓の左上（画面の座標。-1 = 既定の場所）
-	int  storW = 0, storH = 0;               // 今の窓の大きさ（回収物の有無で変わる）
-	int  storGridL = 0;                      // ストレージのマス目の左（窓の中）。回収物が出入りしても、ストレージが画面の同じ所に残るように窓をずらす
+	int  storW = 0, storH = 0;               // 今の窓の大きさ（マス目の大きさで決まる）
 	bool storDragging = false;               // 題名の帯を掴んで動かしている
 	int  storGrabX = 0, storGrabY = 0;
-	struct Held {                            // 掴んでいる素材（離すまで、どのマス目からも抜いておく）
-		bool     active = false;
-		GridItem item;                       // 今の向きを含む
-		GridItem from;                       // 元の場所（置けなかった時に戻す）
-		bool     fromHaul = false;           // 元が回収物のマス目か
-		int      grabX = 0, grabY = 0;       // 素材の左上から見た、掴んだ所（px）
-	} held;
-	int64_t storDiscardArmUntilMs = -1;      // 「確定」を1回押した。この起動時間までにもう一度押すと、回収物の残りを捨てる
+	GridHold held;                           // 掴んでいる素材（source：0 = ストレージ / 1 = 携帯メモリ）
 	std::string storMessage;                 // 窓の下に少しの間だけ出す知らせ（整えられなかった等）
 	int64_t storMessageUntilMs = -1;
 
@@ -178,6 +170,12 @@ struct DDState {
 		BonusRoom room;
 		double stepAccMs = 0;          // 固定の刻みに足りない端数
 		InputState input;
+		// 潜行中に Tab で開く携帯メモリ（開いている間は部屋の時間を止め、カーソルを出す）
+		bool     memOpen = false;
+		GridHold memHeld;
+		std::string memMessage;
+		double   memClockMs = 0;             // 開いている間の経過（部屋は止まるので、知らせの時間はこれで数える）
+		double   memMessageUntilMs = -1;
 		TransitionTimings timings;     // data\transition.json
 	} dive;
 };

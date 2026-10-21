@@ -255,14 +255,22 @@ namespace {
 		}
 
 		p.Heading(y, "持ち物");
-		p.Text("鞄", kVpL + 8, y, kInk); p.TextRight("空", kVpR, y, kDim); y += lh;
+		{
+			// 携帯メモリ：持ち越している物があれば、その分だけ拾える量が減る
+			const StashGrid& m = st->game.memory;
+			const int cells = m.w * m.h, freeCells = Grid::FreeCells(m, st->items);
+			char mem[64];
+			snprintf(mem, sizeof(mem), "空き %d / %d マス", freeCells, cells);
+			p.Text("携帯メモリ", kVpL + 8, y, kInk);
+			p.TextRight(mem, kVpR, y, freeCells * 4 < cells ? kRed : kDim); y += lh;
+		}
 		p.Text("装備", kVpL + 8, y, kInk); p.TextRight("まだありません", kVpR, y, kDim); y += lh + 4;
 
 		p.Heading(y, "注意");
 		p.Text("・潜る間は端末を閉じます", kVpL + 8, y, kDim); y += lh;
 		p.Text("・他の窓へ移っても続きます", kVpL + 8, y, kDim); y += lh;
-		p.Text("・拾った物は戻るとストレージへ詰める", kVpL + 8, y, kDim); y += lh;
-		p.Text("　入りきらない分は捨てる", kVpL + 8, y, kDim); y += lh;
+		p.Text("・拾った物は携帯メモリへ", kVpL + 8, y, kDim); y += lh;
+		p.Text("　空きが無ければ拾えない", kVpL + 8, y, kDim); y += lh;
 		p.Text("・止める時は Esc", kVpL + 8, y, kDim); y += lh + 6;
 
 		const float go[3] = { 0.0f, 0.42f, 0.5f };
@@ -375,9 +383,9 @@ namespace {
 			p.Fill(Rc{ bar.l, bar.t, bar.l + fw, bar.b }, used * 10 >= cells * 9 ? kRed : kAccent, 0.8f);
 			y += 14;
 		}
-		// 回収物（帰還して、まだストレージに詰めていない物）
-		if (!st->game.haul.items.empty()) {
-			snprintf(line, sizeof(line), "未整理の回収物が %d 個あります", Grid::Total(st->game.haul));
+		// 携帯メモリ（次の潜行に持ち出す物。残すほど拾える量が減る）
+		if (!st->game.memory.items.empty()) {
+			snprintf(line, sizeof(line), "携帯メモリに %d 個入っています", Grid::Total(st->game.memory));
 			p.Text(line, kVpL + 4, y, kAccent); y += lh;
 		}
 		p.Button(Rc{ kVpL, y, kVpR, y + 28 }, StorageView::IsOpen(st) ? "ストレージの窓を手前へ" : "ストレージの窓を開く", Act::OpenStorage);
@@ -450,7 +458,7 @@ namespace {
 
 		// 開発用のキー（開発者モードの時だけ割り当てが返る）
 		const K dev[] = { { "debug_crack", "亀裂を出す" }, { "debug_soon", "次の亀裂を早める" },
-		                  { "debug_dive", "入る演出" }, { "debug_customer", "客をすぐ来させる" }, { "debug_haul", "回収物を入れる" }, { "debug_money", "お金 +100" }, { "debug_reset", "セーブを消す" } };
+		                  { "debug_dive", "入る演出" }, { "debug_customer", "客をすぐ来させる" }, { "debug_memory", "携帯メモリに入れる" }, { "debug_money", "お金 +100" }, { "debug_reset", "セーブを消す" } };
 		bool any = false;
 		for (const K& k : dev) {
 			const std::string t = DDKeyText(st, k.id);

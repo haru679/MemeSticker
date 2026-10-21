@@ -7,9 +7,12 @@
 //   入力は「命令」として受け取る（設計メモ 11章）。キーの状態は読まない。
 //   同じ命令を同じ順に渡せば同じ結果になる（テスト・リプレイに使え、将来いっしょに潜る形の土台になる）。
 //   1刻みは固定（kStepSec）。呼ぶ側が経過時間を貯めて、刻みの数だけ Step を呼ぶ。
+//   拾った物は携帯メモリ（memory）の空きへ、左上から入れる。入らなければ拾えない（その場に残る）。
+//   catalog が無い時（テストで部屋だけ動かす時）は、入れ物を見ずに何でも拾う。
 //   Windows にも基盤にも触らない。
 //============================================================
 #pragma once
+#include "../common/StashGrid.h"
 #include <cmath>
 #include <vector>
 
@@ -53,6 +56,11 @@ struct BonusRoom {
 	float pickRadius = 26.0f;   // プレイヤーの真ん中からこの距離に入ったら拾う
 	std::vector<BagItem> bag;
 	long  lastPickStep = -1;    // 最後に拾った刻み（拾った知らせを少しの間出す）
+	long  lastFullStep = -1;    // 最後に「携帯メモリがいっぱいで拾えない」となった刻み
+
+	// 携帯メモリ（潜る時に持ち出した物の写し。戻った時にセーブへ書き戻す）
+	StashGrid memory;
+	const ItemCatalog* catalog = nullptr;   // 素材の形を知るため（無ければ入れ物を見ない）
 
 	bool  reachedExit = false;
 	long  steps = 0;   // 何刻み進んだか（演出の時間に使う）
@@ -77,6 +85,12 @@ inline void Step(BonusRoom& r, const DiveCommand& cmd) {
 		if (p.taken) continue;
 		const float dx = p.x - r.px, dy = p.y - r.py;
 		if (dx * dx + dy * dy > r.pickRadius * r.pickRadius) continue;
+		if (r.catalog) {
+			if (p.item < 0 || p.item >= (int)r.catalog->defs.size()) continue;
+			GridItem it{ r.catalog->defs[(size_t)p.item].id, p.rarity };
+			if (!Grid::FindSpot(r.memory, *r.catalog, it.id, it.x, it.y, it.rot)) { r.lastFullStep = r.steps; continue; }
+			Grid::Place(r.memory, *r.catalog, it);
+		}
 		p.taken = true;
 		r.bag.push_back(BagItem{ p.item, p.rarity });
 		r.lastPickStep = r.steps;
