@@ -30,6 +30,7 @@ constexpr int kSaveVersion = 5;
 //    3 以前の倉庫は legacyStash に読み、起動した時にストレージへ詰め直す（入らない分は回収物へ）。
 // 3：露店の棚（stall）を足した。2 以前は棚が空。2：倉庫（stash）を足した。1 は倉庫が空として読む
 constexpr int kSettingsVersion = 1;
+constexpr int kPriceRecordsVersion = 2;   // 値段の記録の形（2 = 安い・いいね・高いの境目。これより前の記録は読まない）
 
 constexpr int kMaxPrice = 999999;   // 値札は6桁まで
 
@@ -257,12 +258,16 @@ inline void WriteShopRecords(JsonWriter& w, const GameState& s) {
 		w.BeginObject(); w.Str("id", m.id); w.Int("r", m.rarity); w.Int("p", m.price); w.EndObject();
 	}
 	w.EndArray();
+	w.Int("priceRecordsV", kPriceRecordsVersion);
 	w.BeginArray("priceRecords");
 	for (const PriceRecord& r : s.priceRecords) {
 		if (r.id.empty()) continue;
 		w.BeginObject(); w.Str("id", r.id); w.Int("r", r.rarity);
 		if (r.okMax > 0) w.Int("ok", r.okMax);
 		if (r.highMin > 0) w.Int("hi", r.highMin);
+		if (r.cheapMax > 0) w.Int("ch", r.cheapMax);
+		if (r.fairMin > 0) w.Int("fl", r.fairMin);
+		if (r.fairMax > 0) w.Int("fh", r.fairMax);
 		w.EndObject();
 	}
 	w.EndArray();
@@ -289,9 +294,14 @@ inline void ReadShopRecords(const Json& j, GameState& s) {
 		PriceMemo m{ j.GetString(p + "id"), rarityAt(p), priceAt(p, "p") };
 		if (!m.id.empty() && m.price > 0) s.priceMemo.push_back(m);
 	}
-	for (int i = 0, n = j.ArrayCount("priceRecords"); i < n && i < 1024; ++i) {
+	// 値段の記録は、今の形（反応ごとの境目・1マス100の値段）で書いた物だけ読む。
+	// 前の記録は安いといいねの区別が無く、値段の基準も違うので、読み替えずに捨てる（読み替えると境目が食い違う）
+	const int recV = ReadNonNegInt(j, "priceRecordsV", 0);
+	for (int i = 0, n = recV >= kPriceRecordsVersion ? j.ArrayCount("priceRecords") : 0; i < n && i < 1024; ++i) {
 		const std::string p = "priceRecords." + std::to_string(i) + ".";
-		PriceRecord r{ j.GetString(p + "id"), rarityAt(p), priceAt(p, "ok"), priceAt(p, "hi") };
+		PriceRecord r{ j.GetString(p + "id"), rarityAt(p), priceAt(p, "ok"), priceAt(p, "hi"),
+		               priceAt(p, "ch"), priceAt(p, "fl"), priceAt(p, "fh") };
+		if (r.fairMin > r.fairMax) r.fairMin = r.fairMax;
 		if (!r.id.empty()) s.priceRecords.push_back(r);
 	}
 	// 客の反応（コミット15までは売れた物だけを "sales" に書いていた。あればそちらも読む）

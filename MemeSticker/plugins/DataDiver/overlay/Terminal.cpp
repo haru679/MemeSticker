@@ -495,6 +495,22 @@ namespace {
 			}
 			y += lh;
 		}
+		y += 8;
+
+		// 最近の客（売れなかった時も。新しい順）
+		const auto& v = st->game.visits;
+		p.Heading(y, "最近の客");
+		if (v.empty()) { p.Text("（客が来ると残ります）", kVpL + 8, y, kDim); y += lh; }
+		for (int i = (int)v.size() - 1, n = 0; i >= 0 && n < 8; --i, ++n) {
+			const VisitRecord& r = v[(size_t)i];
+			snprintf(line, sizeof(line), ".%s ★%d", r.id.c_str(), r.rarity);
+			p.Text(line, kVpL + 8, y, kInk);
+			const int wordW = p.TextW("いいね");
+			p.TextRight(ReactionWord(r.reaction), kVpR, y, ReactionColor(r.reaction));
+			snprintf(line, sizeof(line), "%d", r.price);
+			p.TextRight(line, kVpR - wordW - 10, y, r.Sold() ? kInk : kDim);
+			y += lh;
+		}
 		return y - y0;
 	}
 
@@ -505,58 +521,85 @@ namespace {
 				if (d.shape[r][k] != '.') p.Fill(Rc{ x + (int)k * c, y + (int)r * c, x + (int)k * c + c - 1, y + (int)r * c + c - 1 }, color, 0.8f);
 	}
 
-	// アーカイブ：客の反応（売れなかった時も）と、素材ごとの値段の当たり（図鑑の元）
+	// アーカイブ：素材ごとの値段の記録（★ごとに、安い・いいね・高いと言われた値段の境目）。
+	// 列：安い＝「安い」と言われた一番高い値段（ここまでは上げられる）／いいね＝言われた値段の幅／高い＝言われた一番安い値段。
+	// 下の棒は左から右へ値段：青が安い、緑がいいね、赤が高い。間の灰色が、まだ分からない所。
+	// 大事なのは境目なので、棒は行の一番小さい値段の少し手前から、一番大きい値段の少し先までを広げて見せる（0 からではない）
 	int DrawArchive(Painter& p, int y0) {
 		DDState* st = p.st;
 		p.UseBody();
 		const int lh = p.LineH();
 		int y = y0 + 4;
-		char line[128];
+		char line[64];
+		static const float cheap[3] = { 0.45f, 0.7f, 1.0f }, fair[3] = { 0.4f, 0.9f, 0.5f };
+		const int colStar = kVpL + 4, colCheapR = kVpL + 100, colFairR = kVpL + 200, colHighR = kVpR;
 
-		const auto& v = st->game.visits;
-		snprintf(line, sizeof(line), "新しい順 %d 件", (int)v.size());
-		p.Heading(y, "客の反応", line);
-		if (v.empty()) { p.Text("（客が来ると残ります）", kVpL + 8, y, kDim); y += lh; }
-		for (int i = (int)v.size() - 1; i >= 0; --i) {
-			const VisitRecord& r = v[(size_t)i];
-			snprintf(line, sizeof(line), ".%s ★%d", r.id.c_str(), r.rarity);
-			p.Text(line, kVpL + 8, y, kInk);
-			const int wordR = kVpR, wordW = p.TextW("いいね");
-			p.TextRight(ReactionWord(r.reaction), wordR, y, ReactionColor(r.reaction));
-			snprintf(line, sizeof(line), "%d", r.price);
-			p.TextRight(line, wordR - wordW - 10, y, r.Sold() ? kInk : kDim);
-			y += lh;
-		}
-		y += 8;
+		p.Heading(y, "値段の記録");
+		p.Text("★ごとに、言われた値段の境目", kVpL + 4, y, kDim, 0.85f);
+		y += lh;
+		p.Text("安い", colCheapR - p.TextW("安い"), y, cheap);
+		p.Text("いいね", colFairR - p.TextW("いいね"), y, fair);
+		p.Text("高い", colHighR - p.TextW("高い"), y, kRed);
+		y += lh + 2;
+		p.Divider(y); y += 8;
 
-		// 素材ごと：形と、★ごとの「売れた一番高い値段」「高いと言われた一番安い値段」
-		p.Heading(y, "素材");
 		const int c = 5;
 		for (const ItemDef& d : st->items.defs) {
-			const int rowT = y;
-			MiniShape(p, d, kVpL + 4, y + 2, c, kAccent);
+			// 素材の行：形・名前・分類
 			int sw = 0;
 			for (const std::string& r : d.shape) sw = (std::max)(sw, (int)r.size());
-			const int tx = kVpL + 4 + (std::max)(3, sw) * c + 8;
+			const int shapeH = (int)d.shape.size() * c;
+			MiniShape(p, d, kVpL + 4, y + (std::max)(0, (p.TextH() - shapeH) / 2), c, kAccent);
 			snprintf(line, sizeof(line), "%s .%s", d.name.c_str(), d.id.c_str());
-			p.Text(line, tx, y, kInk);
+			p.Text(line, kVpL + 4 + (std::max)(3, sw) * c + 8, y, kInk);
 			p.TextRight(d.category.c_str(), kVpR, y, kDim);
-			y += lh;
+			y += (std::max)(lh, shapeH + 4);
+
 			bool any = false;
-			for (const PriceRecord& pr : st->game.priceRecords) {
-				if (pr.id != d.id) continue;
+			for (int rar = 1; rar <= 5; ++rar) {
+				const PriceRecord* pr = nullptr;
+				for (const PriceRecord& x : st->game.priceRecords) if (x.id == d.id && x.rarity == rar) { pr = &x; break; }
+				if (!pr) continue;
 				any = true;
-				snprintf(line, sizeof(line), "★%d", pr.rarity);
-				p.Text(line, tx, y, kAccent);
-				std::string s;
-				if (pr.okMax > 0) { snprintf(line, sizeof(line), "売れた %d", pr.okMax); s += line; }
-				if (pr.highMin > 0) { snprintf(line, sizeof(line), "%s高い %d", s.empty() ? "" : "／", pr.highMin); s += line; }
-				p.TextRight(s.c_str(), kVpR, y, kDim);
+				snprintf(line, sizeof(line), "★%d", rar);
+				p.Text(line, colStar, y, kAccent);
+				auto cell = [&](const char* s, int right, const float* col) { p.TextRight(s, right, y, col); };
+				if (pr->cheapMax > 0) { snprintf(line, sizeof(line), "～%d", pr->cheapMax); cell(line, colCheapR, cheap); }
+				else cell("―", colCheapR, kDim);
+				if (pr->fairMax > 0) {
+					if (pr->fairMin > 0 && pr->fairMin < pr->fairMax) snprintf(line, sizeof(line), "%d～%d", pr->fairMin, pr->fairMax);
+					else snprintf(line, sizeof(line), "%d", pr->fairMax);
+					cell(line, colFairR, fair);
+				}
+				else cell("―", colFairR, kDim);
+				if (pr->highMin > 0) { snprintf(line, sizeof(line), "%d～", pr->highMin); cell(line, colHighR, kRed); }
+				else cell("―", colHighR, kDim);
 				y += lh;
+
+				// 値段の棒：左の端は一番小さい値段の 85%、右の端は一番大きい値段の 115%（境目の付近を広げて見せる）
+				const Rc bar{ colStar + 24, y - 2, kVpR, y + 2 };
+				int lowV = 0, topV = 1;
+				for (int v : { pr->cheapMax, pr->fairMin, pr->fairMax, pr->highMin }) {
+					if (v <= 0) continue;
+					if (lowV == 0 || v < lowV) lowV = v;
+					if (v > topV) topV = v;
+				}
+				const long long left = (long long)lowV * 85 / 100;
+				const long long span = (std::max)(1LL, (long long)topV * 115 / 100 + 1 - left);
+				auto xAt = [&](int v) {
+					const long long x = bar.l + (long long)(bar.r - bar.l) * ((long long)v - left) / span;
+					return (int)(x < bar.l ? bar.l : (x > bar.r ? bar.r : x));
+				};
+				p.Fill(bar, kDim, 0.18f);   // まだ分からない所
+				if (pr->cheapMax > 0) p.Fill(Rc{ bar.l, bar.t, xAt(pr->cheapMax), bar.b }, cheap, 0.9f);
+				if (pr->fairMax > 0) {
+					const int l = xAt(pr->fairMin > 0 ? pr->fairMin : pr->fairMax);
+					p.Fill(Rc{ l, bar.t - 1, (std::max)(l + 3, xAt(pr->fairMax)), bar.b + 1 }, fair, 0.95f);   // 1つだけでも見える太さ
+				}
+				if (pr->highMin > 0) p.Fill(Rc{ xAt(pr->highMin), bar.t, bar.r, bar.b }, kRed, 0.8f);
+				y += 8;
 			}
-			if (!any) { p.Text("まだ売っていません", tx, y, kDim, 0.8f); y += lh; }
-			const int shapeB = rowT + 2 + (int)d.shape.size() * c;
-			y = (std::max)(y, shapeB + 4);
+			if (!any) { p.Text("まだ売っていません", colStar, y, kDim, 0.8f); y += lh; }
 			p.Divider(y + 2); y += 10;
 		}
 		return y - y0;

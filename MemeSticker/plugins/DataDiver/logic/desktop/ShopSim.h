@@ -57,14 +57,19 @@ inline bool SetPrice(StashGrid& stock, int index, long long price, std::vector<P
 	return true;
 }
 
-// 値段の当たりを記録する（安い・いいね → 買われた一番高い値段、高い → 言われた一番安い値段）
+// 値段の記録を更新する（反応ごとの境目：安い → 一番高い値段、いいね → 値段の幅、高い → 一番安い値段）
 inline void Record(std::vector<PriceRecord>& recs, const std::string& id, int rarity, int price, StallSim::Reaction r) {
 	if (id.empty() || price <= 0 || r == StallSim::Reaction::None) return;
 	PriceRecord* p = nullptr;
 	for (PriceRecord& x : recs) if (x.id == id && x.rarity == rarity) { p = &x; break; }
 	if (!p) { recs.push_back(PriceRecord{ id, rarity }); p = &recs.back(); }
-	if (r == StallSim::Reaction::High) { if (p->highMin == 0 || price < p->highMin) p->highMin = price; }
-	else if (price > p->okMax) p->okMax = price;
+	if (r == StallSim::Reaction::High) { if (p->highMin == 0 || price < p->highMin) p->highMin = price; return; }
+	if (price > p->okMax) p->okMax = price;
+	if (r == StallSim::Reaction::Cheap) { if (price > p->cheapMax) p->cheapMax = price; }
+	else {
+		if (p->fairMin == 0 || price < p->fairMin) p->fairMin = price;
+		if (price > p->fairMax) p->fairMax = price;
+	}
 }
 
 struct Visit {

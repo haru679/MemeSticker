@@ -116,6 +116,44 @@ TEST(DDShop, HighPriceStaysWithReaction) {
 	EXPECT_EQ(recs[0].highMin, 300);
 }
 
+TEST(DDShop, RecordKeepsBoundsPerReaction) {
+	std::vector<PriceRecord> recs;
+	ShopSim::Record(recs, "png", 2, 300, StallSim::Reaction::Cheap);
+	ShopSim::Record(recs, "png", 2, 250, StallSim::Reaction::Cheap);   // 安いの境目は一番高い値段のまま
+	ShopSim::Record(recs, "png", 2, 500, StallSim::Reaction::Fair);
+	ShopSim::Record(recs, "png", 2, 420, StallSim::Reaction::Fair);
+	ShopSim::Record(recs, "png", 2, 700, StallSim::Reaction::High);
+	ShopSim::Record(recs, "png", 2, 900, StallSim::Reaction::High);    // 高いの境目は一番安い値段のまま
+	ASSERT_EQ((int)recs.size(), 1);
+	EXPECT_EQ(recs[0].cheapMax, 300);
+	EXPECT_EQ(recs[0].fairMin, 420);
+	EXPECT_EQ(recs[0].fairMax, 500);
+	EXPECT_EQ(recs[0].highMin, 700);
+	EXPECT_EQ(recs[0].okMax, 500);
+	ShopSim::Record(recs, "png", 3, 100, StallSim::Reaction::Fair);    // ★が違えば別の記録
+	EXPECT_EQ((int)recs.size(), 2);
+}
+
+TEST(DDShop, PriceRecordsSaveAndOldRecords) {
+	GameState g;
+	g.priceRecords.push_back(PriceRecord{ "png", 2, 500, 700, 300, 420, 500 });
+	GameState r;
+	ASSERT_TRUE(SaveCodec::DecodeSave(SaveCodec::EncodeSave(g), r));
+	ASSERT_EQ((int)r.priceRecords.size(), 1);
+	EXPECT_EQ(r.priceRecords[0].cheapMax, 300);
+	EXPECT_EQ(r.priceRecords[0].fairMin, 420);
+	EXPECT_EQ(r.priceRecords[0].fairMax, 500);
+	EXPECT_EQ(r.priceRecords[0].highMin, 700);
+	// 記録の形の番号が無い前のセーブの記録は読まない（安い・いいねの区別が無く、値段の基準も違う）
+	std::string json = SaveCodec::EncodeSave(g);
+	const size_t at = json.find("\"priceRecordsV\"");
+	ASSERT_NE(at, std::string::npos);
+	json.replace(at, 15, "\"oldRecordsV\"");
+	GameState r2;
+	ASSERT_TRUE(SaveCodec::DecodeSave(json, r2));
+	EXPECT_TRUE(r2.priceRecords.empty());
+}
+
 TEST(DDShop, VisitsKeepOnlyRecent) {
 	const ItemCatalog cat = Catalog();
 	const StallRules r = EveryHalfSecond();

@@ -28,7 +28,7 @@ struct GameState {
 	StashGrid memory{ 6, 4, {} };     // 携帯メモリ：潜行に持ち出す入れ物（拾った物もここに入る）。持ち越せる。大きさは stash.json
 	StashGrid shopStock{ 4, 3, {} };  // お店の在庫（値札付き）。客はここから手に取る。大きさは stash.json
 	std::vector<PriceMemo>   priceMemo;     // 種類 × レア度ごとの最後の値札（補充の時に引き継ぐ）
-	std::vector<PriceRecord> priceRecords;  // 値段の当たり（図鑑に出す）
+	std::vector<PriceRecord> priceRecords;  // 素材ごとの値段の記録（端末のアーカイブに出す）
 	std::vector<VisitRecord> visits;        // 客の反応（売れなかった時も。新しい物が後ろ。古い物から捨てる）
 	// 版4以前のセーブの露店の棚。読んだ後、GridFit がお店の在庫（入らなければストレージ）へ移して空にする。書かない
 	std::vector<StallSlot> legacyStall;
