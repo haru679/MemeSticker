@@ -5,6 +5,7 @@
 #include "../dive/DiveView.h"
 #include "StorageView.h"
 #include "../desktop/ShopView.h"
+#include "RestockView.h"
 #include <cstdio>
 #include <algorithm>
 
@@ -37,7 +38,7 @@ namespace {
 	constexpr int kScrollStep = 40;
 	constexpr int kMoreH = 22;                     // 「▼ 続きがあります」の帯の高さ
 
-	enum class Act { None, Close, Tab, Enter, Cancel, Prep, Reserve, Delete, ToggleWidget, ToggleCracks, ToggleShop, OpenStorage,
+	enum class Act { None, Close, Tab, Enter, Cancel, Prep, Reserve, Delete, ToggleWidget, ToggleCracks, ToggleShop, OpenStorage, OpenRestock,
 	                 ScrollUp, ScrollDown, PageUp, PageDown, Thumb };
 	struct Hot { Rc rc; Act act; int arg; };
 	std::vector<Hot>& Hots() { static std::vector<Hot> h; return h; }
@@ -59,6 +60,8 @@ namespace {
 		case Tab::Prep: return "準備";
 		case Tab::Cracks: return "亀裂";
 		case Tab::Stash: return "ストレージ";
+		case Tab::Shop: return "お店";
+		case Tab::Archive: return "アーカイブ";
 		default: return "設定";
 		}
 	}
@@ -183,27 +186,34 @@ namespace {
 			p.Text(line, b.l + 6, (b.t + b.b - p.TextH()) / 2, kBlack);
 		}
 
-		// 物理ボタン（タブ）。今のタブは押し込まれていて、上に小さなランプ
+		// 物理ボタン（タブ）。今のタブは押し込まれていて、上に小さなランプ。
+		// 準備は亀裂のボタンの中の画面（準備を見ている間は亀裂のボタンが押し込まれている）
 		{
-			const Tab tabs[] = { Tab::Prep, Tab::Cracks, Tab::Stash, Tab::Settings };
-			// 「ストレージ」だけ文字が長いので、そのボタンを広く取り、残りで3つを分ける
+			const Tab tabs[] = { Tab::Cracks, Tab::Stash, Tab::Shop, Tab::Archive };
+			// 「ストレージ」「アーカイブ」は文字が長いので広く取り、残りで2つを分ける
 			const int n = 4, gap = 6, wide = 96;
-			const int w = (kW - 28 - gap * (n - 1) - wide) / (n - 1);
+			const int w = (kW - 28 - gap * (n - 1) - wide * 2) / 2;
 			int kx = 14;
 			for (int i = 0; i < n; ++i) {
-				const int kw = tabs[i] == Tab::Stash ? wide : w;
+				const bool isWide = tabs[i] == Tab::Stash || tabs[i] == Tab::Archive;
+				const int kw = isWide ? wide : w;
 				const Rc r{ kx, kKeysT, kx + kw, kKeysB };
 				kx += kw + gap;
-				const bool enabled = !(tabs[i] == Tab::Prep && st->prepCrackId == 0);
-				const bool sel = st->termTab == tabs[i];
-				p.Key(r, TabName(tabs[i]), sel, enabled, enabled && p.Hover(r), sel ? kAccent : kInk);
+				const bool sel = st->termTab == tabs[i] || (tabs[i] == Tab::Cracks && st->termTab == Tab::Prep);
+				p.Key(r, TabName(tabs[i]), sel, true, p.Hover(r), sel ? kAccent : kInk);
 				p.Fill(Rc{ (r.l + r.r) / 2 - 8, r.t - 6, (r.l + r.r) / 2 + 8, r.t - 3 }, sel ? kAccent : kBodyLo, sel ? 0.9f : 1.0f);
-				if (firstPass && enabled && !sel) p.AddHot(r, Act::Tab, (int)tabs[i]);
+				if (firstPass && st->termTab != tabs[i]) p.AddHot(r, Act::Tab, (int)tabs[i]);
 			}
 		}
 
-		// 一番下の縁：型番・スピーカーの穴
+		// 一番下の縁：型番・設定の小さなボタン（あまり使わないので、タブの列には並べない）・スピーカーの穴
 		p.Text("DD-01", 22, kH - 29, kBodyHi, 0.9f);
+		{
+			const Rc r{ 92, kH - 34, 150, kH - 12 };
+			const bool sel = st->termTab == Tab::Settings;
+			p.Key(r, TabName(Tab::Settings), sel, true, p.Hover(r), sel ? kAccent : kInk);
+			if (firstPass && !sel) p.AddHot(r, Act::Tab, (int)Tab::Settings);
+		}
 		for (int i = 0; i < 4; ++i) p.Fill(Rc{ kW - 86, kH - 31 + i * 6, kW - 24, kH - 28 + i * 6 }, kBodyLo);
 	}
 
@@ -426,12 +436,138 @@ namespace {
 		return y - y0;
 	}
 
+	// 客の反応の文字と色（安い・いいねは売れた、高いは戻した）
+	const char* ReactionWord(int r) {
+		if (r == (int)StallSim::Reaction::Cheap) return "安い";
+		if (r == (int)StallSim::Reaction::High) return "高い";
+		return "いいね";
+	}
+	const float* ReactionColor(int r) {
+		static const float cheap[3] = { 0.45f, 0.7f, 1.0f }, fair[3] = { 0.4f, 0.9f, 0.5f };
+		if (r == (int)StallSim::Reaction::Cheap) return cheap;
+		if (r == (int)StallSim::Reaction::High) return kRed;
+		return fair;
+	}
+
+	// お店：出し入れ・補充の窓・在庫と値札（お店を出していなくても、ここで様子が分かる）
+	int DrawShop(Painter& p, int y0) {
+		DDState* st = p.st;
+		p.UseBody();
+		const int lh = p.LineH();
+		int y = y0 + 4;
+		char line[128];
+		const StashGrid& stock = st->game.shopStock;
+		int priced = 0;
+		for (const GridItem& it : stock.items) if (it.price > 0) ++priced;
+		p.Heading(y, "お店", priced > 0 ? "営業中" : "準備中", priced > 0 ? kAccent : kInk);
+
+		const bool shown = ShopView::IsShown(st);
+		const float onFace[3] = { 0.0f, 0.42f, 0.5f };
+		const int half = (kVpR - kVpL - 8) / 2;
+		p.Button(Rc{ kVpL, y, kVpL + half, y + 28 }, shown ? "お店をしまう" : "お店を出す", Act::ToggleShop, 0, shown ? nullptr : onFace);
+		p.Button(Rc{ kVpR - half, y, kVpR, y + 28 }, RestockView::IsOpen(st) ? "補充の窓を手前へ" : "補充する", Act::OpenRestock);
+		y += 28 + 8;
+
+		const int cells = stock.w * stock.h, freeCells = Grid::FreeCells(stock, st->items);
+		snprintf(line, sizeof(line), "%d 個（値札あり %d）", Grid::Total(stock), priced);
+		p.Text("在庫", kVpL + 8, y, kInk); p.TextRight(line, kVpR, y, kDim); y += lh;
+		snprintf(line, sizeof(line), "%d / %d マス", freeCells, cells);
+		p.Text("空き", kVpL + 8, y, kInk); p.TextRight(line, kVpR, y, kDim); y += lh;
+		if (priced > 0 && st->shopRt.nextCustomerMs >= 0) {
+			p.Text("次の客", kVpL + 8, y, kInk);
+			p.TextRight(FormatHms(st->shopRt.nextCustomerMs - st->game.playMs).c_str(), kVpR, y, kDim); y += lh;
+		}
+		if (!shown && priced > 0) { p.Text("しまっていても、裏で売れます", kVpL + 8, y, kDim, 0.85f); y += lh; }
+		y += 6;
+
+		// 在庫の値札（値札なし・最後に「高い」と言われた物も分かるように）
+		p.Heading(y, "値札");
+		if (stock.items.empty()) { p.Text("（補充すると並びます）", kVpL + 8, y, kDim); y += lh; }
+		for (const GridItem& it : stock.items) {
+			snprintf(line, sizeof(line), ".%s ★%d", it.id.c_str(), it.rarity);
+			p.Text(line, kVpL + 8, y, kInk);
+			if (it.price <= 0) p.TextRight("値札なし", kVpR, y, kDim);
+			else {
+				snprintf(line, sizeof(line), "%d", it.price);
+				const bool high = it.reaction == (int)StallSim::Reaction::High;
+				p.TextRight(line, kVpR, y, high ? kRed : kAccent);
+				if (high) p.TextRight("高い", kVpR - p.TextW("999999") - 10, y, kRed, 0.85f);
+			}
+			y += lh;
+		}
+		return y - y0;
+	}
+
+	// 素材の形を小さく描く（1マス = c px）
+	void MiniShape(const Painter& p, const ItemDef& d, int x, int y, int c, const float* color) {
+		for (size_t r = 0; r < d.shape.size(); ++r)
+			for (size_t k = 0; k < d.shape[r].size(); ++k)
+				if (d.shape[r][k] != '.') p.Fill(Rc{ x + (int)k * c, y + (int)r * c, x + (int)k * c + c - 1, y + (int)r * c + c - 1 }, color, 0.8f);
+	}
+
+	// アーカイブ：客の反応（売れなかった時も）と、素材ごとの値段の当たり（図鑑の元）
+	int DrawArchive(Painter& p, int y0) {
+		DDState* st = p.st;
+		p.UseBody();
+		const int lh = p.LineH();
+		int y = y0 + 4;
+		char line[128];
+
+		const auto& v = st->game.visits;
+		snprintf(line, sizeof(line), "新しい順 %d 件", (int)v.size());
+		p.Heading(y, "客の反応", line);
+		if (v.empty()) { p.Text("（客が来ると残ります）", kVpL + 8, y, kDim); y += lh; }
+		for (int i = (int)v.size() - 1; i >= 0; --i) {
+			const VisitRecord& r = v[(size_t)i];
+			snprintf(line, sizeof(line), ".%s ★%d", r.id.c_str(), r.rarity);
+			p.Text(line, kVpL + 8, y, kInk);
+			const int wordR = kVpR, wordW = p.TextW("いいね");
+			p.TextRight(ReactionWord(r.reaction), wordR, y, ReactionColor(r.reaction));
+			snprintf(line, sizeof(line), "%d", r.price);
+			p.TextRight(line, wordR - wordW - 10, y, r.Sold() ? kInk : kDim);
+			y += lh;
+		}
+		y += 8;
+
+		// 素材ごと：形と、★ごとの「売れた一番高い値段」「高いと言われた一番安い値段」
+		p.Heading(y, "素材");
+		const int c = 5;
+		for (const ItemDef& d : st->items.defs) {
+			const int rowT = y;
+			MiniShape(p, d, kVpL + 4, y + 2, c, kAccent);
+			int sw = 0;
+			for (const std::string& r : d.shape) sw = (std::max)(sw, (int)r.size());
+			const int tx = kVpL + 4 + (std::max)(3, sw) * c + 8;
+			snprintf(line, sizeof(line), "%s .%s", d.name.c_str(), d.id.c_str());
+			p.Text(line, tx, y, kInk);
+			p.TextRight(d.category.c_str(), kVpR, y, kDim);
+			y += lh;
+			bool any = false;
+			for (const PriceRecord& pr : st->game.priceRecords) {
+				if (pr.id != d.id) continue;
+				any = true;
+				snprintf(line, sizeof(line), "★%d", pr.rarity);
+				p.Text(line, tx, y, kAccent);
+				std::string s;
+				if (pr.okMax > 0) { snprintf(line, sizeof(line), "売れた %d", pr.okMax); s += line; }
+				if (pr.highMin > 0) { snprintf(line, sizeof(line), "%s高い %d", s.empty() ? "" : "／", pr.highMin); s += line; }
+				p.TextRight(s.c_str(), kVpR, y, kDim);
+				y += lh;
+			}
+			if (!any) { p.Text("まだ売っていません", tx, y, kDim, 0.8f); y += lh; }
+			const int shapeB = rowT + 2 + (int)d.shape.size() * c;
+			y = (std::max)(y, shapeB + 4);
+			p.Divider(y + 2); y += 10;
+		}
+		return y - y0;
+	}
+
 	int DrawSettings(Painter& p, int y0) {
 		DDState* st = p.st;
 		p.UseBody();
 		const int lh = p.LineH();
 		int y = y0 + 4;
-		// 出し入れする物：ウィジェット・亀裂（デスクトップ）とお店（オーバーレイ。作業中でもここから出せる）
+		// デスクトップに出す物の出し入れ（お店の出し入れは「お店」のタブ）
 		p.Heading(y, "表示");
 		auto toggle = [&](const char* label, bool on, Act act) {
 			p.Text(label, kVpL + 8, y + 3, kInk);
@@ -441,7 +577,6 @@ namespace {
 		};
 		toggle("ウィジェット", st->settings.desktopVisible, Act::ToggleWidget);
 		toggle("亀裂", st->settings.cracksVisible, Act::ToggleCracks);
-		toggle("お店", ShopView::IsShown(st), Act::ToggleShop);
 		y += 6;
 
 		// ショートカットキー（キー設定で変えられる。割り当て無しも出す）
@@ -584,6 +719,9 @@ namespace {
 		case Act::ToggleShop:
 			ShopView::Toggle(st);
 			break;
+		case Act::OpenRestock:
+			RestockView::Open(st);
+			break;
 		case Act::ToggleCracks:
 			st->settings.cracksVisible = !st->settings.cracksVisible;
 			CrackView::Sync(st);
@@ -679,6 +817,8 @@ void Terminal::Draw(DDState* st, const DrawContext* dc) {
 	case Tab::Cracks:   h = DrawCracks(p, y0); break;
 	case Tab::Stash:    h = DrawStash(p, y0); break;
 	case Tab::Settings: h = DrawSettings(p, y0); break;
+	case Tab::Shop:     h = DrawShop(p, y0); break;
+	case Tab::Archive:  h = DrawArchive(p, y0); break;
 	}
 	st->termContentH = h;
 	DrawScanlines(p);

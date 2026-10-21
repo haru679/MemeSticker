@@ -138,13 +138,13 @@ struct DDState {
 
 	// overlay\Terminal
 	int  terminalId = -1;
-	enum class TermTab { Prep, Cracks, Stash, Settings };
+	enum class TermTab { Prep, Cracks, Stash, Settings, Shop, Archive };   // 準備は亀裂のボタンの中の画面
 	TermTab  termTab = TermTab::Cracks;
 	uint32_t prepCrackId = 0;                // 準備の画面で見ている亀裂（0 = 無し）
 	int      termX = -1, termY = -1;         // 端末の左上（画面の座標。-1 = 真ん中に出す）
 	bool     termDragging = false;           // 上の縁を掴んで動かしている
 	int      termGrabX = 0, termGrabY = 0;   // 掴んだ所（端末の中の座標）
-	int      termScroll[4] = {};             // タブごとのスクロールの量（px）
+	int      termScroll[6] = {};             // タブごとのスクロールの量（px）
 	int      termContentH = 0;               // 今のタブの中身の高さ（最後に描いた時）
 	bool     termThumbDragging = false;      // スクロールのつまみを掴んでいる
 	int      termThumbGrabY = 0, termThumbGrabScroll = 0;

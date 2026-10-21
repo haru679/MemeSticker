@@ -10,7 +10,7 @@ namespace {
 	using namespace Look;
 
 	constexpr int kW = 320;
-	constexpr int kSmallH = 112, kMediumH = 240;   // 小：客とレジだけ／中：陳列と客の反応（レシートに4件）も
+	constexpr int kSmallH = 112, kMediumH = 240;   // 小：客とレジだけ／中：陳列と売れた物（レシートに4件）も
 	int HeightOf(const DDState* st) { return st->settings.shopMedium ? kMediumH : kSmallH; }
 	// 既定の置き場所（左下、タスクバーの少し上）
 	Placement DefaultOf(const DDState* st) { return Placement{ Anchor::BottomLeft, 24, 64, kW, HeightOf(st) }; }
@@ -215,36 +215,37 @@ namespace {
 
 	// 中：壁に留めたレシート。客の反応を新しい順に（売れなかった時も。物・★・値段・反応）。
 	// 入るだけの行を出す（文字の高さはフォントで変わるので、範囲から行数を決める）
+	// 売れた物のレシート（新しい順）。幅が狭いので反応の列は無く、安く売れた物は値段を青で出す
 	void DrawReceipt(const DDState* st, const Pen& p, const Rc& r) {
 		const float paper[3] = { 0.92f, 0.90f, 0.84f }, ink[3] = { 0.15f, 0.15f, 0.15f }, rule[3] = { 0.6f, 0.58f, 0.52f };
-		const float green[3] = { 0.1f, 0.5f, 0.2f }, blue[3] = { 0.1f, 0.4f, 0.6f };
+		const float blue[3] = { 0.1f, 0.4f, 0.6f };
 		p.Fill(r, paper);
 		for (int x = r.l; x < r.r; x += 4) p.Fill(Rc{ x, r.b, x + 2, r.b + 2 }, paper);   // 破った端
 		p.UseBody();
 		const int lh = p.TextH();
-		p.Text("客の反応", r.l + 6, r.t + 2, ink);
+		p.Text("売れた物", r.l + 6, r.t + 2, ink);
 		p.Fill(Rc{ r.l + 6, r.t + 3 + lh, r.r - 6, r.t + 4 + lh }, rule);
 		int y = r.t + 6 + lh;
 		const int rows = (std::max)(1, (r.b - 2 - y) / lh);
-		// 列：名前 ／ ★ ／ 値段（右そろえ） ／ 反応（1文字）
-		const int starX = r.l + 6 + p.TextW(".mp3") + 6;
-		const int markX = r.r - 6 - p.TextW("高");
-		const int priceR = markX - 6;
+		// 列：名前 ／ ★ ／ 値段（右そろえ）
+		const int starX = r.l + 6 + p.TextW(".mp3") + 4;
+		const int priceR = r.r - 6;
 		const auto& v = st->game.visits;
-		for (int i = (int)v.size() - 1, n = 0; i >= 0 && n < rows; --i, ++n) {
+		int n = 0;
+		for (int i = (int)v.size() - 1; i >= 0 && n < rows; --i) {
 			const VisitRecord& s = v[(size_t)i];
+			if (!s.Sold()) continue;   // 戻された物は端末のアーカイブで見る
 			char a[16], st2[8], b[16];
 			snprintf(a, sizeof(a), ".%s", s.id.c_str());
 			snprintf(st2, sizeof(st2), "★%d", s.rarity);
 			snprintf(b, sizeof(b), "%d", s.price);
 			p.Text(a, r.l + 6, y, ink);
 			p.Text(st2, starX, y, rule);
-			p.Text(b, priceR - p.TextW(b), y, s.Sold() ? ink : rule);
-			const bool cheap = s.reaction == (int)StallSim::Reaction::Cheap, high = s.reaction == (int)StallSim::Reaction::High;
-			p.Text(high ? "高" : (cheap ? "安" : "良"), markX, y, high ? kRed : (cheap ? blue : green));
+			p.Text(b, priceR - p.TextW(b), y, s.reaction == (int)StallSim::Reaction::Cheap ? blue : ink);
 			y += lh;
+			++n;
 		}
-		if (v.empty()) p.Text("まだありません", r.l + 6, y, rule);
+		if (n == 0) p.Text("まだありません", r.l + 6, y, rule);
 	}
 
 	// 客が来たら：出していれば見せ方を始め、出していなければ記録だけ（裏で売れる）
@@ -338,8 +339,8 @@ void ShopView::Draw(DDState* st, const DrawContext* dc) {
 
 	if (st->settings.shopMedium) {
 		DrawShowcase(st, p, Rc{ 40, kCounterT + 8, 40 + 4 * 12 + 8, kCounterT + 8 + 3 * 12 + 8 });
-		// 小窓の下から、天板の少し上まで（レジの画面と重ならない）
-		DrawReceipt(st, p, Rc{ 176, kWinT + kWinH + 8, kW - 8, kCounterT - 8 });
+		// 扉の右、小窓の下から天板の少し上まで（扉ともレジの画面とも重ならない）
+		DrawReceipt(st, p, Rc{ kDoorR + 8, kWinT + kWinH + 8, kW - 8, kCounterT - 8 });
 	}
 
 	// 反応の吹き出しと、売れた時に浮かぶ金額
