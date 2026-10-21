@@ -21,6 +21,7 @@
 #include "desktop/DesktopPanel.h"
 #include "desktop/CrackView.h"
 #include "desktop/CrackCard.h"
+#include "desktop/StallView.h"
 #include "overlay/Terminal.h"
 #include "dive/DiveView.h"
 #include <string>
@@ -61,6 +62,7 @@ namespace {
 	std::wstring SettingsPath(const DDState* st)   { return st->dir + L"\\settings.json"; }
 	std::wstring CrackConfigPath(const DDState* st) { return st->dir + L"\\crack.json"; }
 	std::wstring ItemsPath(const DDState* st)       { return st->dir + L"\\items.json"; }
+	std::wstring StallConfigPath(const DDState* st) { return st->dir + L"\\stall.json"; }
 	std::wstring FontsPath(const DDState* st)       { return st->dir + L"\\fonts.json"; }
 
 	constexpr int64_t kAutoSaveMs = 30 * 1000;   // 自動セーブの間隔
@@ -105,6 +107,14 @@ namespace {
 		};
 		st->fontBody = load("body", 14);
 		st->fontHead = load("head", 18);
+	}
+
+	// 露店の数値を data\stall.json から読む（無い・壊れている所は既定）
+	void LoadStallRules(DDState* st) {
+		st->stallRules = StallRules{};
+		std::string text;
+		if (!st->dir.empty() && SaveFile::ReadAll(StallConfigPath(st), text))
+			st->stallRules = StallConfig::Decode(text);
 	}
 
 	// 新しいゲームの乱数の種（起動するたびに違う。0 は使わない）
@@ -205,6 +215,7 @@ namespace {
 		// 亀裂のちらつき・選んだ亀裂の広がりと時間切れ
 		take(CrackView::FlickerIntervalMs(st));
 		take(CrackCard::NextWakeMs(st));
+		take(StallView::NextWakeMs(st));   // 露店（次の客・来店の見せ方・動かしている間）
 		if (st->hasSelected) {
 			const TransitionTimings& m = st->dive.timings;
 			const long long since = st->game.playMs - st->selectStartMs;
@@ -229,6 +240,11 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	st->host = host;
 	st->panelId = -1;
 	st->terminalId = -1;
+	st->stallId = -1;
+	st->stallDragging = false;
+	st->checkStallPos = false;
+	st->stallAnim.active = false;
+	st->stallRt.nextCustomerMs = -1;
 	st->crackSurfs.clear();
 	st->crackFades.clear();
 	st->checkPanelPos = false;
@@ -248,6 +264,7 @@ static void DD_OnInit(void* self, const HostApi* host) {
 
 	LoadCrackRules(st);
 	LoadItems(st);
+	LoadStallRules(st);
 	LoadFonts(st);
 	DiveView::LoadTimings(st);
 	LoadAll(st);   // ここで時計も数え始める
@@ -269,6 +286,7 @@ static void DD_OnShutdown(void* self) {
 	DDSaveGame(st);
 	// サーフェスは基盤が片付ける。IDだけ忘れる
 	st->panelId = -1;
+	st->stallId = -1;
 	st->terminalId = -1;
 	st->crackSurfs.clear();
 	st->crackFades.clear();
@@ -295,6 +313,7 @@ static void DD_OnUpdate(void* self, double deltaMs) {
 	CrackView::UpdateFades(st);
 	Terminal::Update(st);
 	DesktopPanel::Update(st);
+	StallView::Update(st);
 	st->flickerTick = (uint32_t)(st->game.playMs / 125);   // 見た目のコマは時間で進める（起こされ方に左右されない）
 
 	// 自動セーブ（終了の処理が走らずに落ちた時も、失うのは最大30秒分）
@@ -307,6 +326,7 @@ static void DD_OnUpdate(void* self, double deltaMs) {
 static void DD_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 	DDState* st = (DDState*)self;
 	if (surfaceId == kSurfDesktopPanel)   DesktopPanel::Draw(st, dc);
+	else if (surfaceId == kSurfStall)     StallView::Draw(st, dc);
 	else if (surfaceId == kSurfTerminal)  Terminal::Draw(st, dc);
 	else if (surfaceId == kSurfDive || surfaceId == kSurfDiveFull) DiveView::Draw(st, dc);
 	else if (surfaceId == kSurfCrackCard) CrackCard::Draw(st, dc);   // 2枚とも同じ絵（切り替えの継ぎ目を見せない）
@@ -316,6 +336,7 @@ static void DD_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 static int DD_OnHitTest(void* self, int surfaceId, const HitTestContext* hc) {
 	DDState* st = (DDState*)self;
 	if (CrackView::Owns(surfaceId)) return CrackView::HitTest(st, surfaceId, hc);
+	if (surfaceId == kSurfStall) return StallView::HitTest(hc);
 	return 1;   // 窓・端末・全画面・小窓は全体が不透明
 }
 
@@ -323,6 +344,7 @@ static void DD_OnKey(void* self, int vk, int down) {
 	DDState* st = (DDState*)self;
 	if (vk == VK_LBUTTON && !down) {
 		DesktopPanel::OnMouseUp(st);
+		StallView::OnMouseUp(st);
 		Terminal::OnMouseUp(st);
 	}
 	// 端末は一番手前なので先に見る（潜っている間にキーで開いた時も触れるように）
@@ -333,6 +355,7 @@ static void DD_OnKey(void* self, int vk, int down) {
 	}
 	if (vk == VK_LBUTTON && down) {
 		if (CrackCard::OnMouseDown(st)) return;      // 亀裂の小窓
+		if (StallView::OnMouseDown(st)) return;      // 露店
 		if (DesktopPanel::OnMouseDown(st)) return;   // ウィジェット（「端末」・掴んで動かす）
 	}
 	// 亀裂をダブルクリック → 選ぶ（広がって小窓が出る）→ もう一度ダブルクリックで、準備を飛ばして入る（慣れた人向けの近道）
@@ -396,6 +419,9 @@ static void DD_OnHotkey(void* self, const char* id) {
 		st->game.cracks.nextSpawnMs = st->game.playMs + 3000;
 		DDSaveGame(st);
 		DDLog(L"debug", L"次の亀裂を3秒後にした");
+	}
+	else if (s == "debug_customer") {
+		StallView::CustomerNow(st);   // 露店を出している時、次の客をすぐ来させる
 	}
 	else if (s == "debug_dive") {
 		// 入る演出を確認する。出ている亀裂があればその場所から、無ければ画面の真ん中の仮の亀裂で。

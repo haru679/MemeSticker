@@ -2,13 +2,14 @@
 // GameState — DataDiver のセーブする全状態と、表示の設定
 //
 //   ロジック（logic\）は Windows にも基盤にも依存しない。GoogleTestで単体検証できる。
-//   今はお金・稼働時間・亀裂・倉庫。この後、図鑑・強化・露店の棚…を足していく。
+//   今はお金・稼働時間・亀裂・倉庫・露店の棚。この後、図鑑・強化…を足していく。
 //   形を変えたら SaveCodec の版番号を上げ、古いセーブの読み替えを書く。
 //============================================================
 #pragma once
 #include <cstdint>
 #include "../desktop/CrackSystem.h"
 #include "ItemStack.h"
+#include "StallSlot.h"
 #include <vector>
 
 struct GameState {
@@ -22,6 +23,7 @@ struct GameState {
 
 	CrackState cracks;    // 亀裂（通常の枠・取り置き・次に生まれる時刻・乱数の種）
 	std::vector<ItemStack> stash;   // 倉庫（持ち帰った素材。種類ごとの個数）
+	std::vector<StallSlot> stall;   // 露店の棚（並べている物と値札。棚に出した物は倉庫から抜けている）
 };
 
 // 窓の置き場所。基盤の状態表示・通知と同じく「9方向の基準＋ずらし量」で持つ。
@@ -41,4 +43,6 @@ struct DisplaySettings {
 	bool desktopVisible = true;   // ウィジェットを出すか（露店などデスクトップに出す物は、ウィジェットから出し入れする）
 	bool cracksVisible  = true;   // 亀裂を出すか
 	PanelPosition desktopPanel;   // ウィジェットの置き場所
+	bool stallVisible = false;    // 露店を出すか（ウィジェットの「露店」で出し入れする）
+	PanelPosition stall;          // 露店の置き場所
 };

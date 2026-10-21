@@ -636,13 +636,13 @@ bool CrackView::IsSelected(const DDState* st, uint32_t id) { return IsSelectedId
 int CrackView::TierOf(const DDState* st, const Crack& c) { return ::TierOf(st->crackRules, c.depth); }
 
 std::string CrackView::Code(const DDState* st, const Crack& c) {
-	// 頭は「≡」（美咲フォントの半角の # は H に見え、◇ はレア度の印に使うため）。英字は小文字。
+	// 頭は「◇」（美咲フォントの # は読みにくく、★☆ はレア度の印に使うため）。英字は小文字。
 	// 見間違えやすい字（0 と o、1 と l、9 と g、2 と z）と、美咲フォントで読みにくい記号（% & @ #）は使わない。
 	// 記号はたまに1文字だけ混ぜる
 	static const char kAlnum[] = "abcdefhijkmnpqrstuvwxy2345678";
 	static const char kSymbols[] = "!$*+=?/";
 	uint32_t h = CrackSystem::Mix(c.id * 2654435761u ^ st->game.cracks.seed);
-	std::string s = "≡";
+	std::string s = "◇";
 	const int symbolAt = (h & 3u) == 0 ? (int)((h >> 2) % 4u) : -1;   // 4つに1つの亀裂だけ、記号が1文字入る
 	for (int i = 0; i < 4; ++i) {
 		h = CrackSystem::Mix(h + 0x9E3779B9u);
@@ -681,6 +681,15 @@ bool CrackView::ScreenRect(DDState* st, const Crack& c, RECT& out) {
 }
 
 float CrackView::EdgeBlend(const DDState* st, const Crack& c) { return LookOf(st, c).blend; }
+
+void CrackView::RarityColors(DDState* st, int rarity, float a[3], float b[3]) {
+	Crack c;
+	c.active = true;
+	const int span = (std::max)(1, st->crackRules.depthMax - st->crackRules.depthMin + 1);
+	const int r = (std::max)(1, (std::min)(5, rarity));
+	c.depth = st->crackRules.depthMin + ((r - 1) * span + span / 2) / 5;
+	LookColors(st, c, a, b);
+}
 
 void CrackView::LookColors(DDState* st, const Crack& c, float a[3], float b[3]) {
 	const Look& lk = LookOf(st, c);

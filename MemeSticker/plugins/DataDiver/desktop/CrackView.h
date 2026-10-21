@@ -46,11 +46,13 @@ namespace CrackView {
 	int  TierOf(const DDState* st, const Crack& c);
 	// 深さの呼び名（段ごと）。裏の世界は測り切れないので、層の数は見せずに呼び名で濁す
 	const char* DepthName(const DDState* st, const Crack& c);
-	// 亀裂の識別記号（"≡k7*q" のような、頭の記号＋4文字。英字は小文字）。英数字と一部の記号で、バグった感じを出しつつ見分けられるように。
+	// 亀裂の識別記号（"◇k7*q" のような、頭の記号＋4文字。英字は小文字）。英数字と一部の記号で、バグった感じを出しつつ見分けられるように。
 	// 生まれた順の番号は見せない。同じ亀裂はいつも同じ記号（id とセーブの乱数の種から決まる）
 	std::string Code(const DDState* st, const Crack& c);
 	// 縁の色（演出の帯などに同じ色を使う）
 	void LookColors(DDState* st, const Crack& c, float a[3], float b[3]);
+	// 素材のレア度（1〜5）の色。亀裂の5段と同じ色（潜行の素材・露店の棚で使う）
+	void RarityColors(DDState* st, int rarity, float a[3], float b[3]);
 	// 縁の内側を2色の間の淡い色へ寄せる強さ（0〜1。シアン＋マゼンタの段だけ小さい）
 	float EdgeBlend(const DDState* st, const Crack& c);
 

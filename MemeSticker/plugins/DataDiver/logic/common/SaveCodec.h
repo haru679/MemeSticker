@@ -21,7 +21,7 @@
 namespace SaveCodec {
 
 // セーブの版。GameState の形を変えたら上げ、DecodeSave に古い版の読み替えを書く。
-constexpr int kSaveVersion = 2;   // 2：倉庫（stash）を足した。1 は倉庫が空として読む
+constexpr int kSaveVersion = 3;   // 3：露店の棚（stall）を足した。2 以前は棚が空。2：倉庫（stash）を足した。1 は倉庫が空として読む
 constexpr int kSettingsVersion = 1;
 
 // 0以上の整数を読む。無い・数字でない・マイナスなら def。INT_MAX を超えたら INT_MAX に丸める。
@@ -186,6 +186,44 @@ inline std::vector<ItemStack> ReadStacks(const Json& j, const std::string& key) 
 	return out;
 }
 
+// 露店の棚：並び順のまま、空の枠も書く（棚の位置を保つ）。行は id・r（レア度）・p（値札）・e（最後の反応）
+inline void WriteStall(JsonWriter& w, const std::vector<StallSlot>& slots) {
+	w.BeginArray("stall");
+	for (const StallSlot& s : slots) {
+		w.BeginObject();
+		if (!s.Empty()) {
+			w.Str("id", s.id);
+			w.Int("r", s.rarity);
+			w.Int("p", s.price);
+			if (s.reaction != 0) w.Int("e", s.reaction);
+		}
+		w.EndObject();
+	}
+	w.EndArray();
+}
+
+// 壊れた行（値札が1未満・レア度が範囲外）は丸める。名前の無い行は空の枠
+inline std::vector<StallSlot> ReadStall(const Json& j) {
+	std::vector<StallSlot> out;
+	const int n = j.ArrayCount("stall");
+	for (int i = 0; i < n && i < 64; ++i) {
+		const std::string p = "stall." + std::to_string(i) + ".";
+		StallSlot s;
+		s.id = j.GetString(p + "id");
+		if (!s.id.empty()) {
+			s.rarity = ReadNonNegInt(j, p + "r", 1);
+			if (s.rarity < 1) s.rarity = 1;
+			if (s.rarity > 5) s.rarity = 5;
+			s.price = ReadNonNegInt(j, p + "p", 1);
+			if (s.price < 1) s.price = 1;
+			s.reaction = ReadNonNegInt(j, p + "e", 0);
+			if (s.reaction > 3) s.reaction = 0;
+		}
+		out.push_back(s);
+	}
+	return out;
+}
+
 //--- セーブ ------------------------------------------------------
 
 inline std::string EncodeSave(const GameState& s) {
@@ -196,6 +234,7 @@ inline std::string EncodeSave(const GameState& s) {
 	WriteTime(w, "playTime", s.playMs);
 	WriteCracks(w, s.cracks);
 	WriteStacks(w, "stash", s.stash);
+	WriteStall(w, s.stall);
 	w.EndObject();
 	return w.Result();
 }
@@ -215,6 +254,7 @@ inline bool DecodeSave(const std::string& text, GameState& out) {
 	s.playMs = ReadTime(j, "playTime", 0);
 	s.cracks = ReadCracks(j);   // 亀裂を持たない古いセーブなら、新しいゲームと同じ状態
 	s.stash = ReadStacks(j, "stash");   // 版1には無い（空の倉庫）
+	s.stall = ReadStall(j);             // 版2以前には無い（空の棚）
 
 	out = s;
 	return true;
@@ -228,13 +268,17 @@ inline std::string EncodeSettings(const DisplaySettings& d) {
 	w.Int("version", kSettingsVersion);
 	w.Bool("desktopVisible", d.desktopVisible);
 	w.Bool("cracksVisible", d.cracksVisible);
-	if (d.desktopPanel.custom) {   // 既定の位置のままなら書かない（基盤の layout.json と同じ）
-		w.BeginObject("desktopPanel");
-		w.Int("anchor", d.desktopPanel.anchor);
-		w.Int("x", d.desktopPanel.offX);
-		w.Int("y", d.desktopPanel.offY);
+	w.Bool("stallVisible", d.stallVisible);
+	auto pos = [&](const char* key, const PanelPosition& p) {
+		if (!p.custom) return;   // 既定の位置のままなら書かない（基盤の layout.json と同じ）
+		w.BeginObject(key);
+		w.Int("anchor", p.anchor);
+		w.Int("x", p.offX);
+		w.Int("y", p.offY);
 		w.EndObject();
-	}
+	};
+	pos("desktopPanel", d.desktopPanel);
+	pos("stall", d.stall);
 	w.EndObject();
 	return w.Result();
 }
@@ -246,13 +290,17 @@ inline DisplaySettings DecodeSettings(const std::string& text) {
 	DisplaySettings d;
 	d.desktopVisible = j.GetBool("desktopVisible", d.desktopVisible);
 	d.cracksVisible  = j.GetBool("cracksVisible", d.cracksVisible);
-	const int a = ReadInt(j, "desktopPanel.anchor", -1);
-	if (a >= 0 && a <= 8) {   // 壊れた値なら既定の位置のまま
-		d.desktopPanel.custom = true;
-		d.desktopPanel.anchor = a;
-		d.desktopPanel.offX = ReadInt(j, "desktopPanel.x", 0);
-		d.desktopPanel.offY = ReadInt(j, "desktopPanel.y", 0);
-	}
+	d.stallVisible = j.GetBool("stallVisible", d.stallVisible);
+	auto pos = [&](const std::string& key, PanelPosition& p) {
+		const int a = ReadInt(j, key + ".anchor", -1);
+		if (a < 0 || a > 8) return;   // 壊れた値なら既定の位置のまま
+		p.custom = true;
+		p.anchor = a;
+		p.offX = ReadInt(j, key + ".x", 0);
+		p.offY = ReadInt(j, key + ".y", 0);
+	};
+	pos("desktopPanel", d.desktopPanel);
+	pos("stall", d.stall);
 	return d;
 }
 

@@ -2,6 +2,8 @@
 #include "../overlay/Terminal.h"
 #include "../DeviceLook.h"
 #include "CrackView.h"
+#include "SurfaceDrag.h"
+#include "StallView.h"
 #include <cstdio>
 #include <algorithm>
 
@@ -15,7 +17,7 @@ namespace {
 	// 小さな画面と、右の物理ボタン（ウィジェットの中の座標）
 	constexpr Rc kLcd{ 18, 14, 206, 82 };
 	constexpr Rc kTermKey{ 216, 12, 288, 50 };     // 端末
-	constexpr Rc kShopKey{ 216, 56, 288, 84 };     // 露店（まだ無い。出し入れの場所だけ取っておく）
+	constexpr Rc kShopKey{ 216, 56, 288, 84 };     // 露店の出し入れ
 	constexpr int kCellW = 18, kCellH = 28, kCellGap = 4;
 
 	std::string FormatHms(int64_t ms) {
@@ -78,47 +80,13 @@ namespace {
 		if (old) p.Fill(Rc{ r.l + 3, r.b - 2, r.r - 3, r.b }, kRed, 0.9f);
 	}
 
-	// 基準を変えずに、見た目の位置を dx,dy だけ動かす（右・下の基準は内側へのずれなので向きが逆）
-	Placement MovedBy(Placement p, int dx, int dy) {
-		const bool right = p.anchor == Anchor::TopRight || p.anchor == Anchor::MiddleRight || p.anchor == Anchor::BottomRight;
-		const bool bottom = p.anchor == Anchor::BottomLeft || p.anchor == Anchor::BottomCenter || p.anchor == Anchor::BottomRight;
-		p.offX += right ? -dx : dx;
-		p.offY += bottom ? -dy : dy;
-		return p;
-	}
 
-	// 窓がドラッグで動いていたら、近い基準に付け替えて記録する。
-	// 見た目の位置は変えずに基準だけ選び直すので、解像度が変わっても同じ隅に残る。
-	void RecordPosition(DDState* st) {
-		const HostApi* h = st->host;
-		if (st->panelId < 0 || !h->GetSurfaceRect || !h->SnapPlacement) return;
-		Placement now{}, snapped{};
-		if (!h->GetSurfaceRect(h->host, st->panelId, &now)) return;
-		if (!h->SnapPlacement(h->host, now, &snapped)) return;
-
-		PanelPosition& pos = st->settings.desktopPanel;
-		const Placement cur = pos.custom
-			? Placement{ (Anchor)pos.anchor, pos.offX, pos.offY, now.w, now.h }
-			: kDefault;
-		if (snapped.anchor == cur.anchor && snapped.offX == cur.offX && snapped.offY == cur.offY) return;
-
-		pos.custom = true;
-		pos.anchor = (int)snapped.anchor;
-		pos.offX = snapped.offX;
-		pos.offY = snapped.offY;
-		h->MoveSurface(h->host, st->panelId, snapped);   // 付け替えた基準で持ち直す（見た目は同じ）
-		DDSaveSettings(st);
-		DDLog(L"desktop", L"ウィジェットの置き場所を記録した");
-	}
 }
 
 void DesktopPanel::Show(DDState* st, bool show) {
 	const HostApi* h = st->host;
 	if (show && st->panelId < 0) {
-		Placement p = kDefault;
-		const PanelPosition& pos = st->settings.desktopPanel;
-		if (pos.custom) { p.anchor = (Anchor)pos.anchor; p.offX = pos.offX; p.offY = pos.offY; }
-		st->panelId = h->CreateSurface(h->host, kSurfDesktopPanel, p);
+		st->panelId = h->CreateSurface(h->host, kSurfDesktopPanel, SurfaceDrag::PlacementOf(st->settings.desktopPanel, kDefault));
 		h->SetSurfaceLayer(h->host, st->panelId, MS_LAYER_DESKTOP);
 		h->SetDraggable(h->host, st->panelId, 0);   // 動かすのは自分で（ボタンを押した時に動かないように）
 	}
@@ -127,6 +95,8 @@ void DesktopPanel::Show(DDState* st, bool show) {
 		st->panelId = -1;
 		st->panelDragging = false;
 	}
+	// ウィジェットから出している物（露店）も、ウィジェットを消したら消す（出す設定は覚えておく）
+	StallView::Show(st, show && st->settings.stallVisible);
 }
 
 void DesktopPanel::Draw(DDState* st, const DrawContext* dc) {
@@ -189,18 +159,20 @@ void DesktopPanel::Draw(DDState* st, const DrawContext* dc) {
 		}
 	}
 
-	// 端末のボタン（開いている間はランプが点く）と、露店（まだ無い）
+	// 端末と露店のボタン（出している間は押し込まれ、ランプが点く）
 	const bool open = Terminal::IsOpen(st);
 	p.Key(kTermKey, "端末", open, true, p.Hover(kTermKey), open ? kAccent : kInk);
 	p.Lamp(kTermKey.r - 10, kTermKey.t + 5, open, 4);
-	p.Key(kShopKey, "露店", false, false, false);
+	const bool stall = StallView::IsShown(st);
+	p.Key(kShopKey, "露店", stall, true, p.Hover(kShopKey), stall ? kAccent : kInk);
+	p.Lamp(kShopKey.r - 10, kShopKey.t + 5, stall, 4);
 }
 
 bool DesktopPanel::OnMouseDown(DDState* st) {
 	int x = 0, y = 0;
 	if (!CursorOnPanel(st, x, y)) return false;
 	if (kTermKey.In(x, y)) Terminal::Toggle(st);
-	else if (kShopKey.In(x, y)) {}   // まだ何も無い
+	else if (kShopKey.In(x, y)) StallView::Toggle(st);
 	else {
 		// ボタン以外を掴んだら動かす
 		st->panelDragging = true;
@@ -221,14 +193,11 @@ void DesktopPanel::OnMouseUp(DDState* st) {
 
 void DesktopPanel::Update(DDState* st) {
 	const HostApi* h = st->host;
-	if (st->panelDragging && st->panelId >= 0) {
-		int x = 0, y = 0;
-		h->GetCursorLocal(h->host, st->panelId, &x, &y);   // 外にいても座標は返る
-		Placement now{};
-		if ((x != st->panelGrabX || y != st->panelGrabY) && h->GetSurfaceRect(h->host, st->panelId, &now))
-			h->MoveSurface(h->host, st->panelId, MovedBy(now, x - st->panelGrabX, y - st->panelGrabY));
-	}
+	if (st->panelDragging && st->panelId >= 0) SurfaceDrag::Follow(h, st->panelId, st->panelGrabX, st->panelGrabY);
 	if (!st->checkPanelPos) return;
 	st->checkPanelPos = false;
-	RecordPosition(st);
+	if (SurfaceDrag::Record(h, st->panelId, st->settings.desktopPanel, kDefault)) {
+		DDSaveSettings(st);
+		DDLog(L"desktop", L"ウィジェットの置き場所を記録した");
+	}
 }

@@ -24,6 +24,7 @@
 #include "logic/dive/Transition.h"
 #include "logic/dive/BonusRoom.h"
 #include "logic/common/Items.h"
+#include "logic/desktop/StallSim.h"
 #include "platform/GameClock.h"
 #include "InputState.h"
 #include <string>
@@ -35,7 +36,8 @@ enum : int {
 	kSurfTerminal     = 1,      // オーバーレイ層の端末（overlay\Terminal）
 	kSurfDive         = 2,      // オーバーレイ層の全画面：入る・戻る演出（dive\DiveView）
 	kSurfDiveFull     = 3,      // 疑似フルスクリーン層の全画面：潜行の画面（dive\DiveView）
-	kSurfCrackCard    = 4,      // デスクトップ層：選んだ亀裂の小窓（desktop\CrackCard）
+	kSurfCrackCard    = 4,      // オーバーレイ層：選んだ亀裂の小窓（desktop\CrackCard）
+	kSurfStall        = 5,      // デスクトップ層：露店（desktop\StallView）
 	kSurfCrackBase    = 1000,   // 亀裂：1000 + 亀裂の id（desktop\CrackView）
 	kSurfCrackFadeBase = 0x40000000,   // 消えていく亀裂の演出：これ + 通し番号（desktop\CrackView）
 };
@@ -99,6 +101,20 @@ struct DDState {
 	bool     hasLastClick = false;           // ダブルクリックの判定：1回目のクリック
 	uint32_t lastClickCrack = 0;
 	unsigned long long lastClickTick = 0;
+
+	// desktop\StallView（露店）
+	StallRules   stallRules;                 // 数値（data\stall.json から読む）
+	StallRuntime stallRt;                    // 次の客の時刻（セーブしない。出すたびに数え直す）
+	int      stallId = -1;                   // ホストのサーフェスID（-1 = 出していない）
+	bool     stallDragging = false;          // 日よけを掴んで動かしている
+	int      stallGrabX = 0, stallGrabY = 0;
+	bool     checkStallPos = false;          // 動かし終えた。次の OnUpdate で位置を記録する
+	struct StallAnim {                       // 客の来店の見せ方（歩いて来る → 手に取って反応 → 帰る）
+		bool    active = false;
+		int64_t startMs = 0;                 // 来た時の起動時間
+		StallSim::Visit visit;
+		uint32_t look = 0;                   // 客の見た目（色）を決める数
+	} stallAnim;
 
 	// desktop\CrackCard（選んだ亀裂の小窓）
 	int      cardId = -1;                    // ホストのサーフェスID（-1 = 出していない）

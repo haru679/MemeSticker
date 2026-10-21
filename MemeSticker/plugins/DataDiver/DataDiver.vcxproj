@@ -23,6 +23,7 @@
     <ClCompile Include="desktop\DesktopPanel.cpp" />
     <ClCompile Include="desktop\CrackView.cpp" />
     <ClCompile Include="desktop\CrackCard.cpp" />
+    <ClCompile Include="desktop\StallView.cpp" />
     <ClCompile Include="overlay\Terminal.cpp" />
     <ClCompile Include="dive\DiveView.cpp" />
   </ItemGroup>
@@ -35,8 +36,10 @@
     <ClInclude Include="logic\common\GameState.h" />
     <ClInclude Include="logic\common\SaveCodec.h" />
     <ClInclude Include="logic\common\ItemStack.h" />
+    <ClInclude Include="logic\common\StallSlot.h" />
     <ClInclude Include="logic\common\Items.h" />
     <ClInclude Include="logic\desktop\CrackSystem.h" />
+    <ClInclude Include="logic\desktop\StallSim.h" />
     <ClInclude Include="logic\desktop\SpawnLayout.h" />
     <ClInclude Include="logic\desktop\CrackConfig.h" />
     <ClInclude Include="logic\dive\Transition.h" />
@@ -45,6 +48,8 @@
     <ClInclude Include="desktop\DesktopPanel.h" />
     <ClInclude Include="desktop\CrackView.h" />
     <ClInclude Include="desktop\CrackCard.h" />
+    <ClInclude Include="desktop\StallView.h" />
+    <ClInclude Include="desktop\SurfaceDrag.h" />
     <ClInclude Include="overlay\Terminal.h" />
     <ClInclude Include="dive\DiveView.h" />
   </ItemGroup>

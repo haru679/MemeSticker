@@ -40,6 +40,9 @@
     <ClCompile Include="desktop\CrackCard.cpp">
       <Filter>desktop</Filter>
     </ClCompile>
+    <ClCompile Include="desktop\StallView.cpp">
+      <Filter>desktop</Filter>
+    </ClCompile>
     <ClCompile Include="overlay\Terminal.cpp">
       <Filter>overlay</Filter>
     </ClCompile>
@@ -68,6 +71,9 @@
     <ClInclude Include="logic\desktop\CrackSystem.h">
       <Filter>logic\desktop</Filter>
     </ClInclude>
+    <ClInclude Include="logic\desktop\StallSim.h">
+      <Filter>logic\desktop</Filter>
+    </ClInclude>
     <ClInclude Include="logic\desktop\SpawnLayout.h">
       <Filter>logic\desktop</Filter>
     </ClInclude>
@@ -83,7 +89,16 @@
     <ClInclude Include="desktop\CrackCard.h">
       <Filter>desktop</Filter>
     </ClInclude>
+    <ClInclude Include="desktop\SurfaceDrag.h">
+      <Filter>desktop</Filter>
+    </ClInclude>
+    <ClInclude Include="desktop\StallView.h">
+      <Filter>desktop</Filter>
+    </ClInclude>
     <ClInclude Include="logic\common\ItemStack.h">
+      <Filter>logic\common</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\common\StallSlot.h">
       <Filter>logic\common</Filter>
     </ClInclude>
     <ClInclude Include="logic\common\Items.h">

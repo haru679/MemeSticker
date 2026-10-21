@@ -8,8 +8,8 @@
 
 //============================================================
 // 見た目：縦長の携帯端末（回収屋の持ち歩く機械）の画面に、古いOSの窓が映っている。
-//   本体   … 角を落とした暗い樹脂（DeviceLook）。上の縁にランプと刻印・受信の目盛り、
-//            下に4つの物理ボタン（タブ）、一番下に刻印・亀裂の印・スピーカーの穴。
+//   本体   … 角を落とした暗い樹脂（DeviceLook）。上の縁にランプと刻印・亀裂の印、
+//            下に4つの物理ボタン（タブ）、一番下に型番とスピーカーの穴。
 //   閉じるのは、画面の古いOSの窓の右上の ×。
 //   画面   … 落ち込んだ縁の中に、古いOSの窓（題名の帯・中身・状態の帯）。ボタンは立体の灰色。
 //   中身   … 暗い紺に、シアンと白の文字。はみ出す分はスクロール（つまみ・▲▼・ホイール）。
@@ -49,7 +49,7 @@ namespace {
 	}
 	std::string Stars(int n) {
 		std::string s;
-		for (int i = 0; i < 5; ++i) s += (i < n) ? "◆" : "◇";   // 美咲フォントの ☆ は見づらいので、ひし形
+		for (int i = 0; i < 5; ++i) s += (i < n) ? "★" : "☆";
 		return s;
 	}
 	const char* TabName(Tab t) {
@@ -114,17 +114,27 @@ namespace {
 			p.Fill(Rc{ kW - 8, 110 + i * 8, kW - 5, 114 + i * 8 }, kBodyLo);
 		}
 
-		// 上の縁：ランプ・刻印・受信の目盛り（観測中の亀裂の数で点く。閉じるボタンと見間違えない形）
+		// 上の縁：ランプ（観測中の亀裂があれば点滅）・刻印・亀裂の印
 		{
 			const int active = CrackSystem::ActiveCount(st->game.cracks);
 			const bool blink = (st->game.playMs / 600) % 2 == 0;
 			p.Lamp(20, 16, active > 0 && blink);
-			p.Text("D A T A   D I V E R", (kW - p.TextW("D A T A   D I V E R")) / 2, (kHeadB - p.TextH()) / 2 + 1, kBodyHi);
-			const int lit = active == 0 ? 0 : (active <= 2 ? 1 : (active <= 4 ? 2 : 3));
-			for (int i = 0; i < 3; ++i) {
-				const int bx = kW - 42 + i * 7, bh = 5 + i * 4;
-				p.Fill(Rc{ bx - 1, 28 - bh - 1, bx + 5, 29 }, kBodyLo);
-				p.Fill(Rc{ bx, 28 - bh, bx + 4, 28 }, i < lit ? kAccent : kBody, i < lit ? 0.85f : 1.0f);
+			const char* name = "D A T A   D I V E R";
+			const int nameX = (kW - p.TextW(name)) / 2;
+			p.Text(name, nameX, (kHeadB - p.TextH()) / 2 + 1, kBodyHi);
+			// 亀裂の印：アイコンと同じシアン＋マゼンタの小さな割れ目。2px の点で描き（美咲フォントの点とそろえる）、
+			// 刻印の文字と同じくらいの高さにする。上下が細く真ん中が太く、少しずつ左右にずれる
+			constexpr int kRowsMark = 10;
+			static const int kOff[kRowsMark]   = { 0, 0, 1, 0, 0, 1, 0, -1, 0, 0 };   // 2px 単位
+			static const int kWidth[kRowsMark] = { 2, 3, 4, 5, 6, 5, 4, 4, 3, 2 };    // 2px 単位（縁を含む）
+			const float cyan[3] = { 0.25f, 0.92f, 1.0f }, magenta[3] = { 1.0f, 0.25f, 0.8f };
+			const int mx = nameX + p.TextW(name) + 16, my = (kHeadB - kRowsMark * 2) / 2 + 1;
+			for (int i = 0; i < kRowsMark; ++i) {
+				const int w = kWidth[i] * 2;
+				const int l = mx + kOff[i] * 2 - (kWidth[i] / 2) * 2, y = my + i * 2;
+				p.Fill(Rc{ l, y, l + w, y + 2 }, kBlack);
+				p.Fill(Rc{ l, y, l + 2, y + 2 }, cyan);
+				p.Fill(Rc{ l + w - 2, y, l + w, y + 2 }, magenta);
 			}
 		}
 
@@ -185,24 +195,8 @@ namespace {
 			}
 		}
 
-		// 一番下の縁：刻印・亀裂の印（アイコンと同じシアン＋マゼンタの小さな割れ目）・スピーカーの穴
+		// 一番下の縁：型番・スピーカーの穴
 		p.Text("DD-01", 22, kH - 29, kBodyHi, 0.9f);
-		{
-			// 2px の点で描く（美咲フォントの点と大きさをそろえる）。上下が細く真ん中が太く、少しずつ左右にずれる。
-			// 左の縁がシアン、右の縁がマゼンタ、中が黒
-			constexpr int kRowsMark = 12;
-			static const int kOff[kRowsMark]   = { 0, 0, 1, 0, 0, 1, 0, -1, 0, 0, 1, 0 };   // 2px 単位
-			static const int kWidth[kRowsMark] = { 2, 3, 4, 4, 5, 6, 5, 5, 4, 4, 3, 2 };    // 2px 単位（縁を含む）
-			const float cyan[3] = { 0.25f, 0.92f, 1.0f }, magenta[3] = { 1.0f, 0.25f, 0.8f };
-			const int mx = 22 + p.TextW("DD-01") + 16, my = kH - 36;
-			for (int i = 0; i < kRowsMark; ++i) {
-				const int w = kWidth[i] * 2;
-				const int l = mx + kOff[i] * 2 - (kWidth[i] / 2) * 2, y = my + i * 2;
-				p.Fill(Rc{ l, y, l + w, y + 2 }, kBlack);
-				p.Fill(Rc{ l, y, l + 2, y + 2 }, cyan);
-				p.Fill(Rc{ l + w - 2, y, l + w, y + 2 }, magenta);
-			}
-		}
 		for (int i = 0; i < 4; ++i) p.Fill(Rc{ kW - 86, kH - 31 + i * 6, kW - 24, kH - 28 + i * 6 }, kBodyLo);
 	}
 
@@ -250,7 +244,7 @@ namespace {
 			int cy = card.t + 5 + nh + 2;
 			snprintf(line, sizeof(line), "深さ　%s", CrackView::DepthName(st, *c));
 			p.Text(line, card.l + 12, cy, kInk);
-			p.TextRight(Stars(tier + 1).c_str(), card.r - 12, cy, ca);   // ◆は亀裂のレア度（落ちている物との関わりは書かない）
+			p.TextRight(Stars(tier + 1).c_str(), card.r - 12, cy, ca);   // ★は亀裂のレア度（落ちている物との関わりは書かない）
 			y = card.b + 8;
 		}
 
@@ -292,7 +286,7 @@ namespace {
 		const uint32_t unstableId = CrackSystem::NextToBeReplaced(cs);   // 満杯の時だけ。次に消える亀裂
 		const bool blink = (st->game.playMs / 600) % 2 == 0;
 
-		// 1つの亀裂：上の行に識別記号・深さ・◆、下の行にボタン
+		// 1つの亀裂：上の行に識別記号・深さ・★、下の行にボタン
 		auto row = [&](const Crack& c, bool reserved) {
 			float ca[3], cb[3];
 			CrackView::LookColors(st, c, ca, cb);
@@ -304,19 +298,24 @@ namespace {
 			p.Fill(r, kBlack, 0.5f);
 			p.Fill(Rc{ r.l, r.t, r.l + 3, r.b }, ca, unstable && !blink ? 0.3f : 1.0f);
 			p.Fill(Rc{ r.l + 3, r.t, r.r, r.t + 1 }, ca, 0.25f);
-			p.Text(CrackView::Code(st, c).c_str(), r.l + 12, r.t + 5, ca);
-			const int nameX = r.l + 12 + p.TextW("≡wwww") + 6;
-			p.Text(CrackView::DepthName(st, c), nameX, r.t + 5, kInk);
-			// 「不安定」の札は、深さの呼び名と◆の間に
+			// 上の行：識別記号・深さ・（不安定）・★。行の幅に余裕が無いので、間は詰め気味にし、
+			// ★は右端にそろえ、札は★のすぐ左に寄せる（深さとの間で伸び縮みする）
+			const char* depth = CrackView::DepthName(st, c);
+			const std::string stars = Stars(CrackView::TierOf(st, c) + 1);
+			p.Text(CrackView::Code(st, c).c_str(), r.l + 10, r.t + 5, ca);
+			const int nameX = r.l + 10 + p.TextW("◇wwww") + 4;   // 深さの列をそろえる
+			p.Text(depth, nameX, r.t + 5, kInk);
+			const int starsR = r.r - 5, starsL = starsR - p.TextW(stars.c_str());
 			if (unstable) {
-				const int tx = nameX + p.TextW("底なし") + 6;
-				const Rc tag{ tx, r.t + 5, tx + p.TextW("不安定") + 6, r.t + 5 + p.TextH() };
+				const int tw = p.TextW("不安定") + 4;
+				const int tx = (std::max)(starsL - 5 - tw, nameX + p.TextW(depth) + 3);
+				const Rc tag{ tx, r.t + 4, tx + tw, r.t + 6 + p.TextH() };
 				p.Fill(tag, kRed, blink ? 0.32f : 0.18f);
 				p.TextCenter("不安定", tag, kRed, 0.95f);
 			}
-			p.TextRight(Stars(CrackView::TierOf(st, c) + 1).c_str(), r.r - 6, r.t + 5, ca);
+			p.TextRight(stars.c_str(), starsR, r.t + 5, ca);
 			const int by = r.t + lh + 8;
-			int x = r.l + 12;
+			int x = r.l + 10;
 			p.Button(Rc{ x, by, x + 48, by + bh }, "準備", Act::Prep, (int)c.id); x += 54;
 			if (!reserved) {
 				const bool ok = CrackSystem::ReserveFree(cs) > 0;
@@ -359,11 +358,19 @@ namespace {
 		char line[160];
 		snprintf(line, sizeof(line), "%d 個", Inventory::Total(st->game.stash));
 		p.Heading(y, "倉庫", line);
+		{
+			int onStall = 0;
+			for (const StallSlot& sl : st->game.stall) if (!sl.Empty()) ++onStall;
+			if (onStall > 0) {
+				snprintf(line, sizeof(line), "露店に並べている %d 個は別", onStall);
+				p.Text(line, kVpL, y, kDim, 0.85f); y += lh;
+			}
+		}
 		if (st->game.stash.empty()) {
 			p.Text("（拾った素材が入ります）", kVpL, y, kDim); y += lh;
 			return y - y0;
 		}
-		// 種類ごとに2行：名前と分類、レア度（◆）ごとの個数
+		// 種類ごとに2行：名前と分類、レア度（★）ごとの個数
 		for (const ItemDef& d : st->items.defs) {
 			if (Inventory::CountKind(st->game.stash, d.id) == 0) continue;
 			snprintf(line, sizeof(line), "%s", d.name.c_str());
@@ -377,7 +384,7 @@ namespace {
 				const int n = Inventory::Count(st->game.stash, d.id, r);
 				if (n == 0) continue;
 				char one[32];
-				snprintf(one, sizeof(one), "◆%d×%d　", r, n);
+				snprintf(one, sizeof(one), "★%d×%d　", r, n);
 				per += one;
 			}
 			p.Text(per.c_str(), kVpL + 16, y, kAccent); y += lh;
@@ -418,7 +425,7 @@ namespace {
 
 		// 開発用のキー（開発者モードの時だけ割り当てが返る）
 		const K dev[] = { { "debug_crack", "亀裂を出す" }, { "debug_soon", "次の亀裂を早める" },
-		                  { "debug_dive", "入る演出" }, { "debug_money", "お金 +100" }, { "debug_reset", "セーブを消す" } };
+		                  { "debug_dive", "入る演出" }, { "debug_customer", "客をすぐ来させる" }, { "debug_money", "お金 +100" }, { "debug_reset", "セーブを消す" } };
 		bool any = false;
 		for (const K& k : dev) {
 			const std::string t = DDKeyText(st, k.id);

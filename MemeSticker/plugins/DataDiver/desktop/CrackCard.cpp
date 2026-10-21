@@ -127,7 +127,7 @@ void CrackCard::Draw(DDState* st, const DrawContext* dc) {
 	snprintf(line, sizeof(line), "深さ　%s", CrackView::DepthName(st, *c));
 	Text(dc, line, kPad, 40, 0.9f, 0.95f, 1.0f, 0.95f);
 	std::string stars = "レア度　";
-	for (int i = 0; i < 5; ++i) stars += (i <= tier) ? "◆" : "◇";
+	for (int i = 0; i < 5; ++i) stars += (i <= tier) ? "★" : "☆";
 	Text(dc, stars.c_str(), kPad, 64, 0.9f, 0.95f, 1.0f, 0.85f);
 
 	// ボタン

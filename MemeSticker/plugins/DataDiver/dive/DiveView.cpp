@@ -40,15 +40,6 @@ namespace {
 			st->glowTex, 0, r, g, b, a, MS_BLEND_ADD);
 	}
 
-	// 素材のレア度（1〜5）の色。亀裂の5段と同じ色を使う
-	void RarityColors(DDState* st, int rarity, float a[3], float b[3]) {
-		Crack c;
-		c.active = true;
-		const int span = (std::max)(1, st->crackRules.depthMax - st->crackRules.depthMin + 1);
-		const int r = (std::max)(1, (std::min)(5, rarity));
-		c.depth = st->crackRules.depthMin + ((r - 1) * span + span / 2) / 5;
-		CrackView::LookColors(st, c, a, b);
-	}
 
 	void TextCenter(const DrawContext* dc, const char* s, int cx, int y, float a) {
 		const int w = dc->TextWidth ? dc->TextWidth(dc->impl, s) : 0;
@@ -300,7 +291,7 @@ namespace {
 			if (p.taken || p.item < 0 || p.item >= (int)st->items.defs.size()) continue;
 			const ItemDef& def = st->items.defs[(size_t)p.item];
 			float rc[3], rb[3];
-			RarityColors(st, p.rarity, rc, rb);
+			CrackView::RarityColors(st, p.rarity, rc, rb);
 			const float bob = 4.0f * std::sin((float)d.elapsedMs / 400.0f + p.x * 0.01f);
 			const int x = sx(p.x), y = sy(p.y + bob);
 			if (x < -60 || x > W + 60 || y < -60 || y > H + 60) continue;
@@ -346,11 +337,11 @@ namespace {
 				if (last.item >= 0 && last.item < (int)st->items.defs.size()) {
 					const ItemDef& def = st->items.defs[(size_t)last.item];
 					std::string stars;
-					for (int i = 0; i < last.rarity; ++i) stars += "◆";
+					for (int i = 0; i < last.rarity; ++i) stars += "★";
 					char msg[128];
 					snprintf(msg, sizeof(msg), "＋ %s（.%s）%s", def.name.c_str(), def.id.c_str(), stars.c_str());
 					float rc[3], rb[3];
-					RarityColors(st, last.rarity, rc, rb);
+					CrackView::RarityColors(st, last.rarity, rc, rb);
 					const int mw = dc->TextWidth ? dc->TextWidth(dc->impl, msg) : 0;
 					const float a = since < 60 ? 1.0f : 1.0f - (since - 60) / 30.0f;
 					dc->DrawTextColor(dc->impl, msg, W - 24 - mw, 20 + lh, rc[0], rc[1], rc[2], a);
