@@ -1,4 +1,5 @@
 {
   "body": { "file": "assets\\fonts\\misaki_gothic_2nd.ttf", "px": 16 },
-  "head": { "file": "assets\\fonts\\misaki_gothic_2nd.ttf", "px": 24 }
+  "head": { "file": "assets\\fonts\\misaki_gothic_2nd.ttf", "px": 24 },
+  "tiny": { "file": "", "px": 8 }
 }

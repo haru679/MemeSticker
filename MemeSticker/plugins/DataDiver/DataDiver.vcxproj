@@ -23,10 +23,12 @@
     <ClCompile Include="desktop\DesktopPanel.cpp" />
     <ClCompile Include="desktop\CrackView.cpp" />
     <ClCompile Include="desktop\CrackCard.cpp" />
-    <ClCompile Include="desktop\StallView.cpp" />
+    <ClCompile Include="desktop\ShopView.cpp" />
     <ClCompile Include="overlay\Terminal.cpp" />
     <ClCompile Include="overlay\StorageView.cpp" />
     <ClCompile Include="overlay\GridPainter.cpp" />
+    <ClCompile Include="overlay\GridDrag.cpp" />
+    <ClCompile Include="overlay\RestockView.cpp" />
     <ClCompile Include="dive\DiveView.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -55,11 +57,13 @@
     <ClInclude Include="desktop\DesktopPanel.h" />
     <ClInclude Include="desktop\CrackView.h" />
     <ClInclude Include="desktop\CrackCard.h" />
-    <ClInclude Include="desktop\StallView.h" />
+    <ClInclude Include="desktop\ShopView.h" />
     <ClInclude Include="desktop\SurfaceDrag.h" />
     <ClInclude Include="overlay\Terminal.h" />
     <ClInclude Include="overlay\StorageView.h" />
     <ClInclude Include="overlay\GridPainter.h" />
+    <ClInclude Include="overlay\GridDrag.h" />
+    <ClInclude Include="overlay\RestockView.h" />
     <ClInclude Include="dive\DiveView.h" />
   </ItemGroup>
   <ItemGroup>

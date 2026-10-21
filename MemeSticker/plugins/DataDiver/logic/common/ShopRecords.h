@@ -1,6 +1,6 @@
 //============================================================
 // ShopRecords — お店の記録（セーブする形）
-//   値札の引き継ぎ・値段の当たりの記録（後で図鑑に出す）・売れた物の記録。
+//   値札の引き継ぎ・値段の当たりの記録（後で図鑑に出す）・客の反応の記録（売れなかった時も）。
 //   セーブする状態（GameState）とお店のロジック（ShopSim.h）の両方から使うので、ここだけ分けてある。
 //============================================================
 #pragma once
@@ -24,10 +24,11 @@ struct PriceRecord {
 	int highMin = 0;
 };
 
-// 売れた物1つ（お店の「中」の表示に、新しい物から出す）
-struct SaleRecord {
+// 客の反応1つ（売れなかった時も残す。放っておいた後で見直せるように。お店の「中」に新しい物から出す）
+struct VisitRecord {
 	std::string id;
 	int rarity = 1;
-	int price = 0;
-	int reaction = 0;   // StallSim::Reaction の番号（安い・いいね）
+	int price = 0;      // その時の値札
+	int reaction = 0;   // StallSim::Reaction の番号（安い・いいねは売れた、高いは戻した）
+	bool Sold() const { return reaction == 1 || reaction == 2; }
 };

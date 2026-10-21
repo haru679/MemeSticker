@@ -22,9 +22,10 @@ namespace SaveCodec {
 
 // セーブの版。GameState の形を変えたら上げ、DecodeSave に古い版の読み替えを書く。
 constexpr int kSaveVersion = 5;
-// 5：回収物（haul）を携帯メモリ（memory。大きさの決まった、持ち越せる入れ物）に替えた。版4の haul は memory として読む
+// 5：（コミット14から）露店の棚（stall）は書かない。読んだ棚はお店の在庫へ移す。
+//    回収物（haul）を携帯メモリ（memory。大きさの決まった、持ち越せる入れ物）に替えた。版4の haul は memory として読む
 //    （大きさは起動した時に stash.json に合わせ、はみ出した物はストレージへ）。
-//    お店の在庫（shop。値札付きのマス目）・値札の引き継ぎ（priceMemo）・値段の当たり（priceRecords）・売れた物（sales）を足した。
+//    お店の在庫（shop。値札付きのマス目）・値札の引き継ぎ（priceMemo）・値段の当たり（priceRecords）・客の反応（visits。前は sales）を足した。
 // 4：倉庫（種類ごとの個数）を、ストレージ（storage。形のままマス目に置く）と回収物（haul）に替えた。
 //    3 以前の倉庫は legacyStash に読み、起動した時にストレージへ詰め直す（入らない分は回収物へ）。
 // 3：露店の棚（stall）を足した。2 以前は棚が空。2：倉庫（stash）を足した。1 は倉庫が空として読む
@@ -265,8 +266,8 @@ inline void WriteShopRecords(JsonWriter& w, const GameState& s) {
 		w.EndObject();
 	}
 	w.EndArray();
-	w.BeginArray("sales");
-	for (const SaleRecord& r : s.sales) {
+	w.BeginArray("visits");
+	for (const VisitRecord& r : s.visits) {
 		if (r.id.empty()) continue;
 		w.BeginObject(); w.Str("id", r.id); w.Int("r", r.rarity); w.Int("p", r.price); w.Int("e", r.reaction); w.EndObject();
 	}
@@ -293,30 +294,17 @@ inline void ReadShopRecords(const Json& j, GameState& s) {
 		PriceRecord r{ j.GetString(p + "id"), rarityAt(p), priceAt(p, "ok"), priceAt(p, "hi") };
 		if (!r.id.empty()) s.priceRecords.push_back(r);
 	}
-	for (int i = 0, n = j.ArrayCount("sales"); i < n && i < 256; ++i) {
-		const std::string p = "sales." + std::to_string(i) + ".";
-		SaleRecord r{ j.GetString(p + "id"), rarityAt(p), priceAt(p, "p"), ReadNonNegInt(j, p + "e", 0) };
+	// 客の反応（コミット15までは売れた物だけを "sales" に書いていた。あればそちらも読む）
+	const char* key = j.ArrayCount("visits") > 0 ? "visits" : "sales";
+	for (int i = 0, n = j.ArrayCount(key); i < n && i < 256; ++i) {
+		const std::string p = std::string(key) + "." + std::to_string(i) + ".";
+		VisitRecord r{ j.GetString(p + "id"), rarityAt(p), priceAt(p, "p"), ReadNonNegInt(j, p + "e", 0) };
 		if (r.reaction > 3) r.reaction = 0;
-		if (!r.id.empty()) s.sales.push_back(r);
+		if (!r.id.empty()) s.visits.push_back(r);
 	}
 }
 
-// 露店の棚：並び順のまま、空の枠も書く（棚の位置を保つ）。行は id・r（レア度）・p（値札）・e（最後の反応）
-inline void WriteStall(JsonWriter& w, const std::vector<StallSlot>& slots) {
-	w.BeginArray("stall");
-	for (const StallSlot& s : slots) {
-		w.BeginObject();
-		if (!s.Empty()) {
-			w.Str("id", s.id);
-			w.Int("r", s.rarity);
-			w.Int("p", s.price);
-			if (s.reaction != 0) w.Int("e", s.reaction);
-		}
-		w.EndObject();
-	}
-	w.EndArray();
-}
-
+// 露店の棚（版3〜5のセーブにある。読むだけ。起動時に GridFit がお店の在庫へ移す）。行は id・r（レア度）・p（値札）・e（最後の反応）
 // 壊れた行（値札が1未満・レア度が範囲外）は丸める。名前の無い行は空の枠
 inline std::vector<StallSlot> ReadStall(const Json& j) {
 	std::vector<StallSlot> out;
@@ -352,7 +340,6 @@ inline std::string EncodeSave(const GameState& s) {
 	WriteGrid(w, "memory", s.memory);
 	WriteGrid(w, "shop", s.shopStock);
 	WriteShopRecords(w, s);
-	WriteStall(w, s.stall);
 	w.EndObject();
 	return w.Result();
 }
@@ -376,7 +363,7 @@ inline bool DecodeSave(const std::string& text, GameState& out) {
 	s.memory = ReadGrid(j, ver == 4 ? "haul" : "memory", s.memory);   // 版4の回収物は携帯メモリとして読む
 	s.shopStock = ReadGrid(j, "shop", s.shopStock);
 	ReadShopRecords(j, s);
-	s.stall = ReadStall(j);             // 版2以前には無い（空の棚）
+	s.legacyStall = ReadStall(j);   // 露店の棚（版3〜5。もう書かない）。起動時にお店の在庫へ移す
 
 	out = s;
 	return true;
@@ -390,7 +377,8 @@ inline std::string EncodeSettings(const DisplaySettings& d) {
 	w.Int("version", kSettingsVersion);
 	w.Bool("desktopVisible", d.desktopVisible);
 	w.Bool("cracksVisible", d.cracksVisible);
-	w.Bool("stallVisible", d.stallVisible);
+	w.Bool("stallVisible", d.shopVisible);   // 鍵の名前は露店の頃のまま（前の settings.json をそのまま読めるように）
+	w.Bool("shopMedium", d.shopMedium);
 	auto pos = [&](const char* key, const PanelPosition& p) {
 		if (!p.custom) return;   // 既定の位置のままなら書かない（基盤の layout.json と同じ）
 		w.BeginObject(key);
@@ -400,7 +388,7 @@ inline std::string EncodeSettings(const DisplaySettings& d) {
 		w.EndObject();
 	};
 	pos("desktopPanel", d.desktopPanel);
-	pos("stall", d.stall);
+	pos("stall", d.shop);
 	w.EndObject();
 	return w.Result();
 }
@@ -412,7 +400,8 @@ inline DisplaySettings DecodeSettings(const std::string& text) {
 	DisplaySettings d;
 	d.desktopVisible = j.GetBool("desktopVisible", d.desktopVisible);
 	d.cracksVisible  = j.GetBool("cracksVisible", d.cracksVisible);
-	d.stallVisible = j.GetBool("stallVisible", d.stallVisible);
+	d.shopVisible = j.GetBool("stallVisible", d.shopVisible);
+	d.shopMedium = j.GetBool("shopMedium", d.shopMedium);
 	auto pos = [&](const std::string& key, PanelPosition& p) {
 		const int a = ReadInt(j, key + ".anchor", -1);
 		if (a < 0 || a > 8) return;   // 壊れた値なら既定の位置のまま
@@ -422,7 +411,7 @@ inline DisplaySettings DecodeSettings(const std::string& text) {
 		p.offY = ReadInt(j, key + ".y", 0);
 	};
 	pos("desktopPanel", d.desktopPanel);
-	pos("stall", d.stall);
+	pos("stall", d.shop);
 	return d;
 }
 

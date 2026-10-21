@@ -3,7 +3,7 @@
 #include "../DeviceLook.h"
 #include "CrackView.h"
 #include "SurfaceDrag.h"
-#include "StallView.h"
+#include "ShopView.h"
 #include <cstdio>
 #include <algorithm>
 
@@ -17,7 +17,7 @@ namespace {
 	// 小さな画面と、右の物理ボタン（ウィジェットの中の座標）
 	constexpr Rc kLcd{ 18, 14, 206, 82 };
 	constexpr Rc kTermKey{ 216, 12, 288, 50 };     // 端末
-	constexpr Rc kShopKey{ 216, 56, 288, 84 };     // 露店の出し入れ
+	constexpr Rc kShopKey{ 216, 56, 288, 84 };     // お店の出し入れ
 	constexpr int kCellW = 18, kCellH = 28, kCellGap = 4;
 
 	std::string FormatHms(int64_t ms) {
@@ -95,8 +95,6 @@ void DesktopPanel::Show(DDState* st, bool show) {
 		st->panelId = -1;
 		st->panelDragging = false;
 	}
-	// ウィジェットから出している物（露店）も、ウィジェットを消したら消す（出す設定は覚えておく）
-	StallView::Show(st, show && st->settings.stallVisible);
 }
 
 void DesktopPanel::Draw(DDState* st, const DrawContext* dc) {
@@ -159,20 +157,20 @@ void DesktopPanel::Draw(DDState* st, const DrawContext* dc) {
 		}
 	}
 
-	// 端末と露店のボタン（出している間は押し込まれ、ランプが点く）
+	// 端末とお店のボタン（出している間は押し込まれ、ランプが点く）
 	const bool open = Terminal::IsOpen(st);
 	p.Key(kTermKey, "端末", open, true, p.Hover(kTermKey), open ? kAccent : kInk);
 	p.Lamp(kTermKey.r - 10, kTermKey.t + 5, open, 4);
-	const bool stall = StallView::IsShown(st);
-	p.Key(kShopKey, "露店", stall, true, p.Hover(kShopKey), stall ? kAccent : kInk);
-	p.Lamp(kShopKey.r - 10, kShopKey.t + 5, stall, 4);
+	const bool shop = ShopView::IsShown(st);
+	p.Key(kShopKey, "お店", shop, true, p.Hover(kShopKey), shop ? kAccent : kInk);
+	p.Lamp(kShopKey.r - 10, kShopKey.t + 5, shop, 4);
 }
 
 bool DesktopPanel::OnMouseDown(DDState* st) {
 	int x = 0, y = 0;
 	if (!CursorOnPanel(st, x, y)) return false;
 	if (kTermKey.In(x, y)) Terminal::Toggle(st);
-	else if (kShopKey.In(x, y)) StallView::Toggle(st);
+	else if (kShopKey.In(x, y)) ShopView::Toggle(st);
 	else {
 		// ボタン以外を掴んだら動かす
 		st->panelDragging = true;

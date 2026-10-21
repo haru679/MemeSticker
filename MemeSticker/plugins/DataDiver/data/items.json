@@ -1,13 +1,14 @@
 {
   "rarityValue": [100, 160, 260, 420, 700],
+  "shapeBonusPct": 10,
   "items": [
-    { "id": "txt", "name": "テキスト",     "category": "文書",       "value": 8,   "weight": 10, "rarityMin": 1, "rarityMax": 4, "shape": ["X"] },
-    { "id": "log", "name": "ログ",         "category": "文書",       "value": 10,  "weight": 8,  "rarityMin": 1, "rarityMax": 4, "shape": ["X", "X"] },
-    { "id": "png", "name": "画像",         "category": "メディア",   "value": 18,  "weight": 7,  "rarityMin": 1, "rarityMax": 5, "shape": ["XX", "XX"] },
-    { "id": "mp3", "name": "音声",         "category": "メディア",   "value": 24,  "weight": 6,  "rarityMin": 1, "rarityMax": 5, "shape": ["X.", "XX"] },
-    { "id": "dll", "name": "部品",         "category": "部品",       "value": 45,  "weight": 4,  "rarityMin": 2, "rarityMax": 5, "shape": ["XXX", ".X."] },
-    { "id": "zip", "name": "圧縮ファイル", "category": "部品",       "value": 60,  "weight": 3,  "rarityMin": 2, "rarityMax": 5, "shape": ["XX", "XX", "X."] },
-    { "id": "exe", "name": "実行ファイル", "category": "プログラム", "value": 90,  "weight": 2,  "rarityMin": 3, "rarityMax": 5, "shape": ["XXX", "X.."] },
-    { "id": "sav", "name": "セーブデータ", "category": "記録",       "value": 150, "weight": 1,  "rarityMin": 4, "rarityMax": 5, "shape": ["XX"] }
+    { "id": "txt", "name": "テキスト",     "category": "文書",       "cellValue": 100, "weight": 10, "rarityMin": 1, "rarityMax": 4, "shape": ["X"] },
+    { "id": "log", "name": "ログ",         "category": "文書",       "cellValue": 100, "weight": 8,  "rarityMin": 1, "rarityMax": 4, "shape": ["X", "X"] },
+    { "id": "png", "name": "画像",         "category": "メディア",   "cellValue": 110, "weight": 7,  "rarityMin": 1, "rarityMax": 5, "shape": ["XX", "XX"] },
+    { "id": "mp3", "name": "音声",         "category": "メディア",   "cellValue": 120, "weight": 6,  "rarityMin": 1, "rarityMax": 5, "shape": ["X.", "XX"] },
+    { "id": "dll", "name": "部品",         "category": "部品",       "cellValue": 170, "weight": 4,  "rarityMin": 2, "rarityMax": 5, "shape": ["XXX", ".X."] },
+    { "id": "zip", "name": "圧縮ファイル", "category": "部品",       "cellValue": 180, "weight": 3,  "rarityMin": 2, "rarityMax": 5, "shape": ["XX", "XX", "X."] },
+    { "id": "exe", "name": "実行ファイル", "category": "プログラム", "cellValue": 250, "weight": 2,  "rarityMin": 3, "rarityMax": 5, "shape": ["XXX", "X.."] },
+    { "id": "sav", "name": "セーブデータ", "category": "記録",       "cellValue": 600, "weight": 1,  "rarityMin": 4, "rarityMax": 5, "shape": ["XX"] }
   ]
 }

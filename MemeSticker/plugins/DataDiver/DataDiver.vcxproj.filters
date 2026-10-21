@@ -40,7 +40,7 @@
     <ClCompile Include="desktop\CrackCard.cpp">
       <Filter>desktop</Filter>
     </ClCompile>
-    <ClCompile Include="desktop\StallView.cpp">
+    <ClCompile Include="desktop\ShopView.cpp">
       <Filter>desktop</Filter>
     </ClCompile>
     <ClCompile Include="overlay\Terminal.cpp">
@@ -50,6 +50,12 @@
       <Filter>overlay</Filter>
     </ClCompile>
     <ClCompile Include="overlay\GridPainter.cpp">
+      <Filter>overlay</Filter>
+    </ClCompile>
+    <ClCompile Include="overlay\GridDrag.cpp">
+      <Filter>overlay</Filter>
+    </ClCompile>
+    <ClCompile Include="overlay\RestockView.cpp">
       <Filter>overlay</Filter>
     </ClCompile>
     <ClCompile Include="dive\DiveView.cpp">
@@ -101,7 +107,7 @@
     <ClInclude Include="desktop\SurfaceDrag.h">
       <Filter>desktop</Filter>
     </ClInclude>
-    <ClInclude Include="desktop\StallView.h">
+    <ClInclude Include="desktop\ShopView.h">
       <Filter>desktop</Filter>
     </ClInclude>
     <ClInclude Include="logic\common\ItemStack.h">
@@ -135,6 +141,12 @@
       <Filter>overlay</Filter>
     </ClInclude>
     <ClInclude Include="overlay\GridPainter.h">
+      <Filter>overlay</Filter>
+    </ClInclude>
+    <ClInclude Include="overlay\GridDrag.h">
+      <Filter>overlay</Filter>
+    </ClInclude>
+    <ClInclude Include="overlay\RestockView.h">
       <Filter>overlay</Filter>
     </ClInclude>
     <ClInclude Include="dive\DiveView.h">

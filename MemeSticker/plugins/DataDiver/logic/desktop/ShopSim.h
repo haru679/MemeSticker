@@ -6,8 +6,8 @@
 //     ・値札は ％ で動かさない。最初は空で、0 から当たりをつける。6桁まで。
 //     ・同じ種類 × レア度は、前に付けた値札を引き継ぐ（priceMemo）。
 //     ・客の来る間隔・反応の境目は露店と同じ（StallRules・ReactionOf・Schedule を使う）。
-//     ・客は値札のある物から1つ手に取る。安い・いいねなら売れて、売れた物の記録に残る。
-//       高いなら戻して、反応を値札に残す。どの反応も「値段の当たり」（priceRecords）に記録する（図鑑に出す）。
+//     ・客は値札のある物から1つ手に取る。安い・いいねなら売れる。
+//       高いなら戻して、反応を値札に残す。どの反応も「客の反応」（visits）と「値段の当たり」（priceRecords）に記録する。
 //   時刻は外から渡す（稼働時間 ms）。Windows にも基盤にも触らない（テストから使う）。
 //============================================================
 #pragma once
@@ -18,7 +18,7 @@
 
 namespace ShopSim {
 
-constexpr int kMaxSales = 20;   // 売れた物の記録は新しい物から20件
+constexpr int kMaxVisits = 20;   // 客の反応の記録は新しい物から20件
 
 inline int ClampPrice(long long v) { return v < 0 ? 0 : (v > SaveCodec::kMaxPrice ? SaveCodec::kMaxPrice : (int)v); }
 
@@ -75,9 +75,9 @@ struct Visit {
 };
 
 // 時間を進める。客が来る時刻なら1人来る（1回の呼び出しで1人まで。次の客は今から数え直す）。
-// 値札の付いた物が無ければ客は来ない（時刻だけ先へ送る）。売れたらお金に足し、記録を残す
+// 値札の付いた物が無ければ客は来ない（時刻だけ先へ送る）。反応は売れても売れなくても記録し、売れたらお金に足す
 inline Visit Advance(StashGrid& stock, StallRuntime& rt, const StallRules& r, const ItemCatalog& cat, int64_t nowMs,
-                     int& money, std::vector<PriceRecord>& recs, std::vector<SaleRecord>& sales) {
+                     int& money, std::vector<PriceRecord>& recs, std::vector<VisitRecord>& visits) {
 	Visit v;
 	if (rt.nextCustomerMs < 0) { StallSim::Schedule(rt, r, nowMs); return v; }
 	if (nowMs < rt.nextCustomerMs) return v;
@@ -93,6 +93,8 @@ inline Visit Advance(StashGrid& stock, StallRuntime& rt, const StallRules& r, co
 	v.happened = true;
 	v.reaction = StallSim::ReactionOf(it.price, StallSim::TrueValue(cat, it.id, it.rarity), r);
 	Record(recs, it.id, it.rarity, it.price, v.reaction);
+	visits.push_back(VisitRecord{ it.id, it.rarity, it.price, (int)v.reaction });   // 売れなかった時も残す
+	if ((int)visits.size() > kMaxVisits) visits.erase(visits.begin(), visits.begin() + ((int)visits.size() - kMaxVisits));
 	if (v.reaction == StallSim::Reaction::High) {
 		it.reaction = (int)v.reaction;   // 戻す。反応は値札に残す
 		v.item = it;
@@ -102,8 +104,6 @@ inline Visit Advance(StashGrid& stock, StallRuntime& rt, const StallRules& r, co
 	v.item = it;
 	const long long m = (long long)money + it.price;
 	money = m > 2000000000LL ? 2000000000 : (int)m;
-	sales.push_back(SaleRecord{ it.id, it.rarity, it.price, (int)v.reaction });
-	if ((int)sales.size() > kMaxSales) sales.erase(sales.begin(), sales.begin() + ((int)sales.size() - kMaxSales));
 	Grid::Remove(stock, idx);
 	return v;
 }

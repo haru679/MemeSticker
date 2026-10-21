@@ -4,7 +4,8 @@
 //   左が携帯メモリ（潜行に持ち出す入れ物。拾った物もここに入る）、右がストレージ（左から右へ運ぶ流れ）。
 //   携帯メモリに残した物は、次の潜行にそのまま持ち出す（その分、拾える量が減る）。
 //   操作はマウスだけ（EFT のスタッシュ整理を参考にする）：
-//     左ドラッグ   … 素材を掴んで動かす。携帯メモリとストレージの間も動かせる。置けない所で離すと元へ戻る。
+//     左ドラッグ   … 素材を掴んで動かす。携帯メモリとストレージの間、補充の窓（お店の在庫）とも動かせる。
+//                    置けない所で離すと元へ戻る。
 //                    ゴミ箱の上で離すと捨てる（鍵の付いた物は弾いて元へ戻す）。
 //     掴んだまま右クリック … 右回りに回す（掴んだ所を中心に回る）。
 //     右クリック   … ストレージの素材に鍵を付ける／外す（鍵の付いた物は「整える」で動かさず、捨てられない）。
@@ -14,6 +15,7 @@
 //============================================================
 #pragma once
 #include "../DDState.h"
+#include "GridDrag.h"
 
 namespace StorageView {
 	void Open(DDState* st);
@@ -24,6 +26,8 @@ namespace StorageView {
 	bool OnMouseDown(DDState* st);             // 左ボタン。窓の上なら処理して true
 	bool OnRightDown(DDState* st);             // 右ボタン。窓の上なら処理して true
 	void OnMouseUp(DDState* st);
+	// 画面の座標 (sx, sy) がこの窓の上で、この窓が一番手前なら true（t にマス目かゴミ箱。GridDrag から）
+	bool TargetAt(const DDState* st, int sx, int sy, GridDrag::Target& t);
 	void Update(DDState* st);                  // 掴んでいる物・窓を動かしている間（OnUpdate から）
 	int  NextWakeMs(const DDState* st);        // 閉じていれば -1
 	void DebugMemory(DDState* st);             // 開発用：携帯メモリに素材を少し入れて開く

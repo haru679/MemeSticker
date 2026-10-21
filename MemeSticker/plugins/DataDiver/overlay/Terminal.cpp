@@ -4,6 +4,7 @@
 #include "../desktop/DesktopPanel.h"
 #include "../dive/DiveView.h"
 #include "StorageView.h"
+#include "../desktop/ShopView.h"
 #include <cstdio>
 #include <algorithm>
 
@@ -14,7 +15,7 @@
 //   閉じるのは、画面の古いOSの窓の右上の ×。
 //   画面   … 落ち込んだ縁の中に、古いOSの窓（題名の帯・中身・状態の帯）。ボタンは立体の灰色。
 //   中身   … 暗い紺に、シアンと白の文字。はみ出す分はスクロール（つまみ・▲▼・ホイール）。
-//   大きさの要る画面（露店など）は、ここには詰めず、端末から別の窓として出す（設計メモ 1章）。
+//   大きさの要る画面（お店など）は、ここには詰めず、端末から別の窓として出す（設計メモ 1章）。
 // 描く順番：本体と窓を描く → 中身をスクロールした位置に描く → 中身の外へはみ出した所を、
 //   上と下の帯を描き直して隠す（描画に切り抜きが無いので、上から塗って隠す）。
 //============================================================
@@ -36,7 +37,7 @@ namespace {
 	constexpr int kScrollStep = 40;
 	constexpr int kMoreH = 22;                     // 「▼ 続きがあります」の帯の高さ
 
-	enum class Act { None, Close, Tab, Enter, Cancel, Prep, Reserve, Delete, ToggleWidget, ToggleCracks, OpenStorage,
+	enum class Act { None, Close, Tab, Enter, Cancel, Prep, Reserve, Delete, ToggleWidget, ToggleCracks, ToggleShop, OpenStorage,
 	                 ScrollUp, ScrollDown, PageUp, PageDown, Thumb };
 	struct Hot { Rc rc; Act act; int arg; };
 	std::vector<Hot>& Hots() { static std::vector<Hot> h; return h; }
@@ -391,10 +392,9 @@ namespace {
 		p.Button(Rc{ kVpL, y, kVpR, y + 28 }, StorageView::IsOpen(st) ? "ストレージの窓を手前へ" : "ストレージの窓を開く", Act::OpenStorage);
 		y += 28 + 8;
 		{
-			int onStall = 0;
-			for (const StallSlot& sl : st->game.stall) if (!sl.Empty()) ++onStall;
-			if (onStall > 0) {
-				snprintf(line, sizeof(line), "露店に並べている %d 個は別", onStall);
+			const int onShop = Grid::Total(st->game.shopStock);
+			if (onShop > 0) {
+				snprintf(line, sizeof(line), "お店の在庫の %d 個は別", onShop);
 				p.Text(line, kVpL, y, kDim, 0.85f); y += lh;
 			}
 		}
@@ -431,7 +431,7 @@ namespace {
 		p.UseBody();
 		const int lh = p.LineH();
 		int y = y0 + 4;
-		// デスクトップに出す物は、亀裂とウィジェットの2つだけ（露店などはウィジェットから出し入れする）
+		// 出し入れする物：ウィジェット・亀裂（デスクトップ）とお店（オーバーレイ。作業中でもここから出せる）
 		p.Heading(y, "表示");
 		auto toggle = [&](const char* label, bool on, Act act) {
 			p.Text(label, kVpL + 8, y + 3, kInk);
@@ -441,13 +441,14 @@ namespace {
 		};
 		toggle("ウィジェット", st->settings.desktopVisible, Act::ToggleWidget);
 		toggle("亀裂", st->settings.cracksVisible, Act::ToggleCracks);
+		toggle("お店", ShopView::IsShown(st), Act::ToggleShop);
 		y += 6;
 
 		// ショートカットキー（キー設定で変えられる。割り当て無しも出す）
 		p.Heading(y, "ショートカットキー");
 		struct K { const char* id; const char* what; };
 		const K keys[] = { { "terminal", "端末" }, { "desktop", "ウィジェット" },
-		                   { "cracks", "亀裂の表示" }, { "dive_front", "潜行の画面に戻る" } };
+		                   { "cracks", "亀裂の表示" }, { "shop", "お店" }, { "dive_front", "潜行の画面に戻る" } };
 		for (const K& k : keys) {
 			const std::string t = DDKeyText(st, k.id);
 			p.Text(k.what, kVpL + 8, y, kInk);
@@ -458,7 +459,7 @@ namespace {
 
 		// 開発用のキー（開発者モードの時だけ割り当てが返る）
 		const K dev[] = { { "debug_crack", "亀裂を出す" }, { "debug_soon", "次の亀裂を早める" },
-		                  { "debug_dive", "入る演出" }, { "debug_customer", "客をすぐ来させる" }, { "debug_memory", "携帯メモリに入れる" }, { "debug_money", "お金 +100" }, { "debug_reset", "セーブを消す" } };
+		                  { "debug_dive", "入る演出" }, { "debug_customer", "客をすぐ来させる" }, { "debug_memory", "携帯メモリに入れる" }, { "debug_money", "お金 +1000" }, { "debug_reset", "セーブを消す" } };
 		bool any = false;
 		for (const K& k : dev) {
 			const std::string t = DDKeyText(st, k.id);
@@ -579,6 +580,9 @@ namespace {
 			break;
 		case Act::OpenStorage:
 			StorageView::Open(st);
+			break;
+		case Act::ToggleShop:
+			ShopView::Toggle(st);
 			break;
 		case Act::ToggleCracks:
 			st->settings.cracksVisible = !st->settings.cracksVisible;

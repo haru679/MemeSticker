@@ -24,7 +24,7 @@
 #include "logic/dive/Transition.h"
 #include "logic/dive/BonusRoom.h"
 #include "logic/common/Items.h"
-#include "logic/desktop/StallSim.h"
+#include "logic/desktop/ShopSim.h"
 #include "logic/common/StashGrid.h"
 #include "platform/GameClock.h"
 #include "InputState.h"
@@ -38,8 +38,9 @@ enum : int {
 	kSurfDive         = 2,      // オーバーレイ層の全画面：入る・戻る演出（dive\DiveView）
 	kSurfDiveFull     = 3,      // 疑似フルスクリーン層の全画面：潜行の画面（dive\DiveView）
 	kSurfCrackCard    = 4,      // オーバーレイ層：選んだ亀裂の小窓（desktop\CrackCard）
-	kSurfStall        = 5,      // デスクトップ層：露店（desktop\StallView）
+	kSurfShop         = 5,      // デスクトップ層：お店（desktop\ShopView）
 	kSurfStorage      = 6,      // オーバーレイ層：ストレージの窓（overlay\StorageView）
+	kSurfRestock      = 7,      // オーバーレイ層：補充の窓（overlay\RestockView）
 	kSurfCrackBase    = 1000,   // 亀裂：1000 + 亀裂の id（desktop\CrackView）
 	kSurfCrackFadeBase = 0x40000000,   // 消えていく亀裂の演出：これ + 通し番号（desktop\CrackView）
 };
@@ -79,6 +80,10 @@ struct DDState {
 	// 文字のフォント（data\fonts.json から読む。HostApi.LoadFont の番号。0 = 基盤の文字）
 	int fontBody = 0;                        // 本文（端末・ウィジェットの細かい文字）
 	int fontHead = 0;                        // 見出し
+	int fontTiny = 0;                        // 一番小さい文字（マス目の中の値札。本文のフォントの 8px）
+	// お店は端末の機能ではないので、基盤の文字（Noto）を大きさ違いで使う
+	int fontShopSmall = 0;                   // お店の細かい文字（レジ・吹き出し・ボタン）
+	int fontShopSign = 0;                    // お店の看板
 	std::string  notice;                     // 端末に出す知らせ（セーブが読めなかった等）
 	int64_t      lastSaveMs = 0;             // 最後にセーブした時の起動時間（自動セーブの間隔に使う）
 
@@ -105,19 +110,26 @@ struct DDState {
 	uint32_t lastClickCrack = 0;
 	unsigned long long lastClickTick = 0;
 
-	// desktop\StallView（露店）
-	StallRules   stallRules;                 // 数値（data\stall.json から読む）
-	StallRuntime stallRt;                    // 次の客の時刻（セーブしない。出すたびに数え直す）
-	int      stallId = -1;                   // ホストのサーフェスID（-1 = 出していない）
-	bool     stallDragging = false;          // 日よけを掴んで動かしている
-	int      stallGrabX = 0, stallGrabY = 0;
-	bool     checkStallPos = false;          // 動かし終えた。次の OnUpdate で位置を記録する
-	struct StallAnim {                       // 客の来店の見せ方（歩いて来る → 手に取って反応 → 帰る）
+	// desktop\ShopView（お店）
+	StallRules   shopRules;                  // 客の来る間隔・反応の境目（data\stall.json から読む）
+	StallRuntime shopRt;                     // 次の客の時刻（セーブしない。出すたびに数え直す）
+	int      shopId = -1;                    // ホストのサーフェスID（-1 = 出していない）
+	bool     shopDragging = false;           // 看板の帯を掴んで動かしている
+	int      shopGrabX = 0, shopGrabY = 0;
+	bool     checkShopPos = false;           // 動かし終えた。次の OnUpdate で位置を記録する
+	struct ShopAnim {                        // 客の来店の見せ方（扉の前に浮かぶ → 手に取って反応 → 消える）
 		bool    active = false;
 		int64_t startMs = 0;                 // 来た時の起動時間
-		StallSim::Visit visit;
-		uint32_t look = 0;                   // 客の見た目（色）を決める数
-	} stallAnim;
+		ShopSim::Visit visit;
+		uint32_t look = 0;                   // 客の見た目（頭の形・光る点・色・胸の印）を決める数
+	} shopAnim;
+
+	// overlay\RestockView（補充の窓：お店の在庫と値札。ストレージの窓の右にくっつけて出す）
+	int  restockId = -1;
+	int  restX = -1, restY = -1;             // 窓の左上（画面の座標）
+	bool restDragging = false;
+	int  restGrabX = 0, restGrabY = 0;
+	int  restSel = -1;                       // 値札を見ている在庫の素材（shopStock の番号。-1 = 無し）
 
 	// desktop\CrackCard（選んだ亀裂の小窓）
 	int      cardId = -1;                    // ホストのサーフェスID（-1 = 出していない）
@@ -145,7 +157,7 @@ struct DDState {
 	int  storW = 0, storH = 0;               // 今の窓の大きさ（マス目の大きさで決まる）
 	bool storDragging = false;               // 題名の帯を掴んで動かしている
 	int  storGrabX = 0, storGrabY = 0;
-	GridHold held;                           // 掴んでいる素材（source：0 = ストレージ / 1 = 携帯メモリ）
+	GridHold held;                           // 掴んでいる素材（ストレージ・携帯メモリ・お店の在庫の間。source は overlay\GridDrag.h）
 	std::string storMessage;                 // 窓の下に少しの間だけ出す知らせ（整えられなかった等）
 	int64_t storMessageUntilMs = -1;
 

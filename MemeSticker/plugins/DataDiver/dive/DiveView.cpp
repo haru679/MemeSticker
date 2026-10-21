@@ -5,6 +5,7 @@
 #include "../logic/dive/Loot.h"
 #include "../overlay/Terminal.h"
 #include "../overlay/StorageView.h"
+#include "../overlay/RestockView.h"
 #include "../overlay/GridPainter.h"
 #include <algorithm>
 #include <cmath>
@@ -997,6 +998,7 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 	CrackView::LookColors(st, d.crack, d.colA, d.colB);
 	Terminal::Close(st);   // 潜っている間に見せる物は別（設計メモ 1章）。閉じておく
 	StorageView::Close(st);
+	RestockView::Close(st);
 	st->prepCrackId = 0;
 
 	// 入る亀裂はデスクトップから外し、演出の側で同じ場所に描く（二重に見えないように）

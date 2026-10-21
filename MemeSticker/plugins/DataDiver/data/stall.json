@@ -1,8 +1,6 @@
 {
-  "slots": 4,
   "intervalMinSec": 25,
   "intervalMaxSec": 30,
   "cheapPct": 90,
-  "highPct": 115,
-  "priceStepPct": 10
+  "highPct": 115
 }

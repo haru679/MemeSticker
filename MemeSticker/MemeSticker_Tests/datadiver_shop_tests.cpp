@@ -5,7 +5,7 @@
 #include "logic/dive/BonusRoom.h"
 
 namespace {
-	ItemCatalog Catalog() { return ItemConfig::Default(); }   // txt=8 / png=18 / exe=90 …（★1 の値段）
+	ItemCatalog Catalog() { return ItemConfig::Default(); }   // txt=100 / png=440 / exe=1200 …（★1 の値段。1マスあたりから作る）
 	StashGrid Stock() { StashGrid g; g.w = 4; g.h = 3; return g; }
 	StallRules EveryHalfSecond() { StallRules r; r.intervalMinMs = r.intervalMaxMs = 500; return r; }
 }
@@ -54,9 +54,9 @@ TEST(DDShop, NoCustomerForUntaggedStock) {
 	StallRuntime rt;
 	int money = 0;
 	std::vector<PriceRecord> recs;
-	std::vector<SaleRecord> sales;
-	ShopSim::Advance(stock, rt, r, cat, 0, money, recs, sales);
-	EXPECT_FALSE(ShopSim::Advance(stock, rt, r, cat, 500, money, recs, sales).happened);
+	std::vector<VisitRecord> visits;
+	ShopSim::Advance(stock, rt, r, cat, 0, money, recs, visits);
+	EXPECT_FALSE(ShopSim::Advance(stock, rt, r, cat, 500, money, recs, visits).happened);
 	EXPECT_EQ(Grid::Total(stock), 1);
 	EXPECT_EQ(rt.nextCustomerMs, 1000);   // 時刻だけ先へ送る
 }
@@ -70,19 +70,20 @@ TEST(DDShop, SellsAndRecords) {
 	StallRuntime rt;
 	int money = 5;
 	std::vector<PriceRecord> recs;
-	std::vector<SaleRecord> sales;
-	ShopSim::Advance(stock, rt, r, cat, 0, money, recs, sales);
-	const ShopSim::Visit v = ShopSim::Advance(stock, rt, r, cat, 500, money, recs, sales);
+	std::vector<VisitRecord> visits;
+	ShopSim::Advance(stock, rt, r, cat, 0, money, recs, visits);
+	const ShopSim::Visit v = ShopSim::Advance(stock, rt, r, cat, 500, money, recs, visits);
 	ASSERT_TRUE(v.happened);
 	EXPECT_TRUE(v.sold);
 	EXPECT_EQ(v.item.id, std::string("exe"));
-	EXPECT_EQ(money, 5 + 90);
+	EXPECT_EQ(money, 5 + 1200);
 	EXPECT_EQ(Grid::Total(stock), 0);
-	ASSERT_EQ((int)sales.size(), 1);
-	EXPECT_EQ(sales[0].price, 90);
-	EXPECT_EQ(sales[0].reaction, (int)StallSim::Reaction::Fair);
+	ASSERT_EQ((int)visits.size(), 1);
+	EXPECT_EQ(visits[0].price, 1200);
+	EXPECT_EQ(visits[0].reaction, (int)StallSim::Reaction::Fair);
+	EXPECT_TRUE(visits[0].Sold());
 	ASSERT_EQ((int)recs.size(), 1);
-	EXPECT_EQ(recs[0].okMax, 90);
+	EXPECT_EQ(recs[0].okMax, 1200);
 	EXPECT_EQ(recs[0].highMin, 0);
 }
 
@@ -95,13 +96,16 @@ TEST(DDShop, HighPriceStaysWithReaction) {
 	StallRuntime rt;
 	int money = 0;
 	std::vector<PriceRecord> recs;
-	std::vector<SaleRecord> sales;
-	ShopSim::Advance(stock, rt, r, cat, 0, money, recs, sales);
-	const ShopSim::Visit v = ShopSim::Advance(stock, rt, r, cat, 500, money, recs, sales);
+	std::vector<VisitRecord> visits;
+	ShopSim::Advance(stock, rt, r, cat, 0, money, recs, visits);
+	const ShopSim::Visit v = ShopSim::Advance(stock, rt, r, cat, 500, money, recs, visits);
 	ASSERT_TRUE(v.happened);
 	EXPECT_FALSE(v.sold);
 	EXPECT_EQ(stock.items[0].reaction, (int)StallSim::Reaction::High);
-	EXPECT_TRUE(sales.empty());
+	ASSERT_EQ((int)visits.size(), 1);                 // 売れなくても客の反応は残る
+	EXPECT_FALSE(visits[0].Sold());
+	EXPECT_EQ(visits[0].price, 500);
+	EXPECT_EQ(visits[0].reaction, (int)StallSim::Reaction::High);
 	EXPECT_EQ(money, 0);
 	ASSERT_EQ((int)recs.size(), 1);
 	EXPECT_EQ(recs[0].highMin, 500);
@@ -112,23 +116,23 @@ TEST(DDShop, HighPriceStaysWithReaction) {
 	EXPECT_EQ(recs[0].highMin, 300);
 }
 
-TEST(DDShop, SalesKeepOnlyRecent) {
+TEST(DDShop, VisitsKeepOnlyRecent) {
 	const ItemCatalog cat = Catalog();
 	const StallRules r = EveryHalfSecond();
 	StallRuntime rt;
 	int money = 0;
 	std::vector<PriceRecord> recs;
-	std::vector<SaleRecord> sales;
+	std::vector<VisitRecord> visits;
 	int64_t t = 0;
 	StashGrid stock = Stock();
-	ShopSim::Advance(stock, rt, r, cat, t, money, recs, sales);
-	for (int i = 0; i < ShopSim::kMaxSales + 5; ++i) {
+	ShopSim::Advance(stock, rt, r, cat, t, money, recs, visits);
+	for (int i = 0; i < ShopSim::kMaxVisits + 5; ++i) {
 		GridItem it{ "txt", 1 }; it.price = 1 + i % 3;   // 安い
 		stock.items.push_back(it);
 		t += 500;
-		ASSERT_TRUE(ShopSim::Advance(stock, rt, r, cat, t, money, recs, sales).sold);
+		ASSERT_TRUE(ShopSim::Advance(stock, rt, r, cat, t, money, recs, visits).sold);
 	}
-	EXPECT_EQ((int)sales.size(), ShopSim::kMaxSales);
+	EXPECT_EQ((int)visits.size(), ShopSim::kMaxVisits);
 }
 
 //------------------------------------------------------------
@@ -179,7 +183,8 @@ TEST(DDMemory, SaveV5RoundTrip) {
 	g.shopStock.items.push_back(s);
 	g.priceMemo.push_back(PriceMemo{ "exe", 3, 480 });
 	g.priceRecords.push_back(PriceRecord{ "exe", 3, 260, 480 });
-	g.sales.push_back(SaleRecord{ "png", 2, 40, 1 });
+	g.visits.push_back(VisitRecord{ "png", 2, 40, 1 });
+	g.visits.push_back(VisitRecord{ "txt", 1, 900, 3 });
 	GameState r;
 	ASSERT_TRUE(SaveCodec::DecodeSave(SaveCodec::EncodeSave(g), r));
 	ASSERT_EQ(Grid::Total(r.memory), 1);
@@ -192,8 +197,26 @@ TEST(DDMemory, SaveV5RoundTrip) {
 	ASSERT_EQ((int)r.priceRecords.size(), 1);
 	EXPECT_EQ(r.priceRecords[0].okMax, 260);
 	EXPECT_EQ(r.priceRecords[0].highMin, 480);
-	ASSERT_EQ((int)r.sales.size(), 1);
-	EXPECT_EQ(r.sales[0].price, 40);
+	ASSERT_EQ((int)r.visits.size(), 2);
+	EXPECT_EQ(r.visits[0].price, 40);
+	EXPECT_TRUE(r.visits[0].Sold());
+	EXPECT_EQ(r.visits[1].reaction, 3);
+	EXPECT_FALSE(r.visits[1].Sold());
+}
+
+TEST(DDMemory, OldSalesReadAsVisits) {
+	// コミット15のセーブは、売れた物だけを "sales" に書いていた
+	GameState g;
+	g.visits.push_back(VisitRecord{ "png", 2, 40, 1 });
+	std::string json = SaveCodec::EncodeSave(g);
+	const size_t at = json.find("\"visits\"");
+	ASSERT_NE(at, std::string::npos);
+	json.replace(at, 8, "\"sales\"");
+	GameState r;
+	ASSERT_TRUE(SaveCodec::DecodeSave(json, r));
+	ASSERT_EQ((int)r.visits.size(), 1);
+	EXPECT_EQ(r.visits[0].id, std::string("png"));
+	EXPECT_EQ(r.visits[0].price, 40);
 }
 
 TEST(DDMemory, Version4HaulBecomesMemory) {

@@ -51,7 +51,7 @@ namespace CrackView {
 	std::string Code(const DDState* st, const Crack& c);
 	// 縁の色（演出の帯などに同じ色を使う）
 	void LookColors(DDState* st, const Crack& c, float a[3], float b[3]);
-	// 素材のレア度（1〜5）の色。亀裂の5段と同じ色（潜行の素材・露店の棚で使う）
+	// 素材のレア度（1〜5）の色。亀裂の5段と同じ色（潜行の素材・お店の棚で使う）
 	void RarityColors(DDState* st, int rarity, float a[3], float b[3]);
 	// 縁の内側を2色の間の淡い色へ寄せる強さ（0〜1。シアン＋マゼンタの段だけ小さい）
 	float EdgeBlend(const DDState* st, const Crack& c);

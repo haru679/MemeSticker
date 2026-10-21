@@ -31,11 +31,31 @@ TEST(DDItems, BrokenOrEmptyIsDefault) {
 }
 
 TEST(DDItems, ValueGrowsWithRarity) {
-	const ItemCatalog c = ItemConfig::Default();
-	EXPECT_EQ(c.ValueOf("png", 1), 18);
-	EXPECT_EQ(c.ValueOf("png", 3), 18 * 260 / 100);
-	EXPECT_EQ(c.ValueOf("png", 9), 18 * 700 / 100);   // 範囲外は端に丸める
+	const ItemCatalog c = ItemConfig::Default();   // png は 1マス110 × 4マス = 440
+	EXPECT_EQ(c.ValueOf("png", 1), 440);
+	EXPECT_EQ(c.ValueOf("png", 3), 440 * 260 / 100);
+	EXPECT_EQ(c.ValueOf("png", 9), 440 * 700 / 100);   // 範囲外は端に丸める
 	EXPECT_EQ(c.ValueOf("unknown", 1), 0);
+}
+
+//------------------------------------------------------------
+// 値段は1マスあたり：マスの数 × 1マスの値段 × 形の複雑さ（外枠の空きマス1つにつき +10%）
+//------------------------------------------------------------
+TEST(DDItems, ValueFromCellsAndShape) {
+	const ItemCatalog c = ItemConfig::Default();
+	EXPECT_EQ(c.Find("txt")->value, 100);            // 1マス × 100（基準）
+	EXPECT_EQ(c.Find("log")->value, 200);            // 2マス × 100（大きい物は、その分だけ高い）
+	EXPECT_EQ(c.Find("mp3")->value, 396);            // L字：3マス × 120 × 1.1（外枠 2×2 に空き1）
+	EXPECT_EQ(c.Find("exe")->value, 1200);           // L字：4マス × 250 × 1.2（外枠 3×2 に空き2）
+	// items.json：cellValue があれば value より優先。shapeBonusPct で形の割り増しを変えられる
+	const ItemCatalog j = ItemConfig::Decode(R"({ "shapeBonusPct": 50, "items": [
+		{ "id": "a", "value": 99, "cellValue": 10, "shape": ["XX", "X."] },
+		{ "id": "b", "value": 7 } ] })");
+	EXPECT_EQ(j.Find("a")->value, 45);               // 3マス × 10 × 1.5
+	EXPECT_EQ(j.Find("b")->value, 7);                // cellValue が無ければ value のまま
+	// 1マスあたりで見ると、大きい物が損をしない（同じ1マスの値段なら、マス1つあたりの値段は同じかそれ以上）
+	const ItemDef* png = c.Find("png");
+	EXPECT_GE(png->value / 4, png->cellValue);
 }
 
 //------------------------------------------------------------
@@ -75,10 +95,10 @@ TEST(DDInventory, AddIgnoresBadInputAndClampsRarity) {
 TEST(DDInventory, WorthUsesRarity) {
 	const ItemCatalog c = ItemConfig::Default();
 	std::vector<ItemStack> s;
-	Inventory::Add(s, "txt", 1, 2);      // 8 × 2
-	Inventory::Add(s, "sav", 5, 1);      // 150 × 7
+	Inventory::Add(s, "txt", 1, 2);      // 100 × 2
+	Inventory::Add(s, "sav", 5, 1);      // (600 × 2マス) × 7
 	Inventory::Add(s, "unknown", 1, 5);  // 数えない
-	EXPECT_EQ(Inventory::Worth(s, c), 16 + 1050);
+	EXPECT_EQ(Inventory::Worth(s, c), 200 + 8400);
 }
 
 //------------------------------------------------------------

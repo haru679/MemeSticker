@@ -22,9 +22,11 @@
 #include "desktop/DesktopPanel.h"
 #include "desktop/CrackView.h"
 #include "desktop/CrackCard.h"
-#include "desktop/StallView.h"
+#include "desktop/ShopView.h"
 #include "overlay/Terminal.h"
 #include "overlay/StorageView.h"
+#include "overlay/RestockView.h"
+#include "overlay/GridDrag.h"
 #include "dive/DiveView.h"
 #include <string>
 #include <climits>
@@ -110,14 +112,25 @@ namespace {
 		};
 		st->fontBody = load("body", 14);
 		st->fontHead = load("head", 18);
+		// マス目の中の値札：本文と同じフォントの 8px（美咲フォントの元の大きさ。fonts.json の tiny で変えられる）
+		{
+			std::string file = j.GetString("tiny.file", "");
+			if (file.empty()) file = j.GetString("body.file", "");
+			const int px = j.GetInt("tiny.px", 8);
+			st->fontTiny = file.empty() ? 0 : h->LoadFont(h->host, file.c_str(), px);
+			if (st->fontTiny == 0) st->fontTiny = st->fontBody;
+		}
+		// お店は端末の機能ではないので、基盤の文字を大きさ違いで
+		st->fontShopSmall = h->LoadFont(h->host, "", 12);
+		st->fontShopSign = h->LoadFont(h->host, "", 17);
 	}
 
-	// 露店の数値を data\stall.json から読む（無い・壊れている所は既定）
-	void LoadStallRules(DDState* st) {
-		st->stallRules = StallRules{};
+	// お店の客の来る間隔・反応の境目を data\stall.json から読む（無い・壊れている所は既定）
+	void LoadShopRules(DDState* st) {
+		st->shopRules = StallRules{};
 		std::string text;
 		if (!st->dir.empty() && SaveFile::ReadAll(StallConfigPath(st), text))
-			st->stallRules = StallConfig::Decode(text);
+			st->shopRules = StallConfig::Decode(text);
 	}
 
 	// マス目の大きさ（ストレージ・携帯メモリ・お店の在庫）を data\stash.json から読む（無い・壊れている時は既定）
@@ -237,7 +250,8 @@ namespace {
 		// 亀裂のちらつき・選んだ亀裂の広がりと時間切れ
 		take(CrackView::FlickerIntervalMs(st));
 		take(CrackCard::NextWakeMs(st));
-		take(StallView::NextWakeMs(st));   // 露店（次の客・来店の見せ方・動かしている間）
+		take(ShopView::NextWakeMs(st));    // お店（次の客・来店の見せ方・動かしている間・奥の部屋の光）
+		take(RestockView::NextWakeMs(st)); // 補充の窓（掴んでいる間）
 		take(StorageView::NextWakeMs(st)); // ストレージの窓（掴んでいる間・知らせ・確定の確認）
 		if (st->hasSelected) {
 			const TransitionTimings& m = st->dive.timings;
@@ -263,14 +277,16 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	st->host = host;
 	st->panelId = -1;
 	st->terminalId = -1;
-	st->stallId = -1;
+	st->shopId = -1;
 	st->storageId = -1;
+	st->restockId = -1;
 	st->storDragging = false;
+	st->restDragging = false;
 	st->held.active = false;
-	st->stallDragging = false;
-	st->checkStallPos = false;
-	st->stallAnim.active = false;
-	st->stallRt.nextCustomerMs = -1;
+	st->shopDragging = false;
+	st->checkShopPos = false;
+	st->shopAnim.active = false;
+	st->shopRt.nextCustomerMs = -1;
 	st->crackSurfs.clear();
 	st->crackFades.clear();
 	st->checkPanelPos = false;
@@ -290,7 +306,7 @@ static void DD_OnInit(void* self, const HostApi* host) {
 
 	LoadCrackRules(st);
 	LoadItems(st);
-	LoadStallRules(st);
+	LoadShopRules(st);
 	LoadFonts(st);
 	LoadGridSizes(st);
 	DiveView::LoadTimings(st);
@@ -302,6 +318,7 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	RebuildSpawnPoints(st);
 
 	DesktopPanel::Show(st, st->settings.desktopVisible);
+	ShopView::Show(st, st->settings.shopVisible);   // お店はオーバーレイ。ウィジェットとは別に出し入れする
 	st->quietSync = true;    // 起動した時に出す亀裂は、開く演出をしない
 	CrackView::Sync(st);
 	st->quietSync = false;
@@ -311,12 +328,13 @@ static void DD_OnInit(void* self, const HostApi* host) {
 
 static void DD_OnShutdown(void* self) {
 	DDState* st = (DDState*)self;
-	if (st->held.active) StorageView::Close(st);   // 掴んだまま終わる時は、元の場所へ戻してからセーブする
+	if (st->held.active) GridDrag::Cancel(st);   // 掴んだまま終わる時は、元の場所へ戻してからセーブする
 	DDSaveGame(st);
 	// サーフェスは基盤が片付ける。IDだけ忘れる
 	st->panelId = -1;
-	st->stallId = -1;
+	st->shopId = -1;
 	st->storageId = -1;
+	st->restockId = -1;
 	st->terminalId = -1;
 	st->crackSurfs.clear();
 	st->crackFades.clear();
@@ -343,8 +361,9 @@ static void DD_OnUpdate(void* self, double deltaMs) {
 	CrackView::UpdateFades(st);
 	Terminal::Update(st);
 	DesktopPanel::Update(st);
-	StallView::Update(st);
+	ShopView::Update(st);
 	StorageView::Update(st);
+	RestockView::Update(st);
 	st->flickerTick = (uint32_t)(st->game.playMs / 125);   // 見た目のコマは時間で進める（起こされ方に左右されない）
 
 	// 自動セーブ（終了の処理が走らずに落ちた時も、失うのは最大30秒分）
@@ -357,9 +376,10 @@ static void DD_OnUpdate(void* self, double deltaMs) {
 static void DD_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 	DDState* st = (DDState*)self;
 	if (surfaceId == kSurfDesktopPanel)   DesktopPanel::Draw(st, dc);
-	else if (surfaceId == kSurfStall)     StallView::Draw(st, dc);
+	else if (surfaceId == kSurfShop)      ShopView::Draw(st, dc);
 	else if (surfaceId == kSurfTerminal)  Terminal::Draw(st, dc);
 	else if (surfaceId == kSurfStorage)   StorageView::Draw(st, dc);
+	else if (surfaceId == kSurfRestock)   RestockView::Draw(st, dc);
 	else if (surfaceId == kSurfDive || surfaceId == kSurfDiveFull) DiveView::Draw(st, dc);
 	else if (surfaceId == kSurfCrackCard) CrackCard::Draw(st, dc);   // 2枚とも同じ絵（切り替えの継ぎ目を見せない）
 	else if (CrackView::Owns(surfaceId))  CrackView::Draw(st, surfaceId, dc);
@@ -368,22 +388,22 @@ static void DD_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 static int DD_OnHitTest(void* self, int surfaceId, const HitTestContext* hc) {
 	DDState* st = (DDState*)self;
 	if (CrackView::Owns(surfaceId)) return CrackView::HitTest(st, surfaceId, hc);
-	if (surfaceId == kSurfStall) return StallView::HitTest(hc);
-	return 1;   // 窓・端末・全画面・小窓は全体が不透明
+	return 1;   // 窓・端末・全画面・小窓・お店は全体が不透明
 }
 
 static void DD_OnKey(void* self, int vk, int down) {
 	DDState* st = (DDState*)self;
 	if (vk == VK_LBUTTON && !down) {
 		DesktopPanel::OnMouseUp(st);
-		StallView::OnMouseUp(st);
+		ShopView::OnMouseUp(st);
 		Terminal::OnMouseUp(st);
-		StorageView::OnMouseUp(st);
+		StorageView::OnMouseUp(st);   // 掴んでいた素材は、どちらの窓で離しても GridDrag が1回だけ置く
+		RestockView::OnMouseUp(st);
 	}
 	// 端末とストレージの窓は一番手前なので先に見る（潜っている間にキーで開いた時も触れるように）。
 	// どちらもカーソルの下で一番手前の時だけ受けるので、重なっていても片方だけが処理する
-	if (vk == VK_LBUTTON && down && StorageView::OnMouseDown(st)) return;
-	if (vk == VK_RBUTTON && down && StorageView::OnRightDown(st)) return;
+	if (vk == VK_LBUTTON && down && (RestockView::OnMouseDown(st) || StorageView::OnMouseDown(st))) return;
+	if (vk == VK_RBUTTON && down && (StorageView::OnRightDown(st) || RestockView::OnRightDown(st))) return;
 	if (vk == VK_LBUTTON && down && Terminal::OnMouseDown(st)) return;
 	if (DiveView::IsActive(st)) {
 		DiveView::OnKey(st, vk, down != 0);
@@ -391,7 +411,7 @@ static void DD_OnKey(void* self, int vk, int down) {
 	}
 	if (vk == VK_LBUTTON && down) {
 		if (CrackCard::OnMouseDown(st)) return;      // 亀裂の小窓
-		if (StallView::OnMouseDown(st)) return;      // 露店
+		if (ShopView::OnMouseDown(st)) return;       // お店
 		if (DesktopPanel::OnMouseDown(st)) return;   // ウィジェット（「端末」・掴んで動かす）
 	}
 	// 亀裂をダブルクリック → 選ぶ（広がって小窓が出る）→ もう一度ダブルクリックで、準備を飛ばして入る（慣れた人向けの近道）
@@ -421,6 +441,9 @@ static void DD_OnHotkey(void* self, const char* id) {
 		CrackView::Sync(st);
 		DDSaveSettings(st);
 	}
+	else if (s == "shop") {
+		ShopView::Toggle(st);   // 作業中でも、デスクトップに戻らずにお店を出し入れする
+	}
 	else if (s == "dive_front") {
 		DiveView::BringBack(st);
 	}
@@ -439,7 +462,7 @@ static void DD_OnHotkey(void* self, const char* id) {
 	}
 	else if (s == "debug_money") {
 		DDAdvanceTime(st);
-		st->game.money = (st->game.money > INT_MAX - 100) ? INT_MAX : st->game.money + 100;
+		st->game.money = (st->game.money > INT_MAX - 1000) ? INT_MAX : st->game.money + 1000;   // 1マスの基準 100 の10マス分
 		DDSaveGame(st);
 	}
 	else if (s == "debug_crack") {
@@ -461,7 +484,7 @@ static void DD_OnHotkey(void* self, const char* id) {
 		StorageView::DebugMemory(st);   // 携帯メモリに素材を少し入れて、ストレージの窓を開く（潜らずに詰める確認）
 	}
 	else if (s == "debug_customer") {
-		StallView::CustomerNow(st);   // 露店を出している時、次の客をすぐ来させる
+		ShopView::CustomerNow(st);   // お店を出している時、次の客をすぐ来させる
 	}
 	else if (s == "debug_dive") {
 		// 入る演出を確認する。出ている亀裂があればその場所から、無ければ画面の真ん中の仮の亀裂で。
