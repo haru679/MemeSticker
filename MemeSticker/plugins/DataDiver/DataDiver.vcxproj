@@ -37,6 +37,7 @@
     <ClInclude Include="logic\common\SaveCodec.h" />
     <ClInclude Include="logic\common\ItemStack.h" />
     <ClInclude Include="logic\common\StallSlot.h" />
+    <ClInclude Include="logic\common\StashGrid.h" />
     <ClInclude Include="logic\common\Items.h" />
     <ClInclude Include="logic\desktop\CrackSystem.h" />
     <ClInclude Include="logic\desktop\StallSim.h" />

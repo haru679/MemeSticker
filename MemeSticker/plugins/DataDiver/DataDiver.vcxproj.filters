@@ -101,6 +101,9 @@
     <ClInclude Include="logic\common\StallSlot.h">
       <Filter>logic\common</Filter>
     </ClInclude>
+    <ClInclude Include="logic\common\StashGrid.h">
+      <Filter>logic\common</Filter>
+    </ClInclude>
     <ClInclude Include="logic\common\Items.h">
       <Filter>logic\common</Filter>
     </ClInclude>

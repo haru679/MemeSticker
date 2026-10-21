@@ -8,7 +8,8 @@
 //               値段はレア度で上がる（倍率は items.json の rarityValue）。
 //   種類ごとにも、出るレア度の範囲（rarityMin〜Max）と出やすさ（weight）の違いを持たせる
 //   （.txt はたくさん出るが ★4 まで、.sav はめったに出ないが ★4〜5 だけ、など）。
-//   倉庫・鞄は「種類 × レア度ごとの個数」で持つ。Windows にも基盤にも触らない。
+//   形 … 種類ごとに、保管庫のマス目で占める形を持つ（"XX" / "X." のような行の並び。StashGrid.h）。
+//   鞄は「種類 × レア度ごとの個数」で持つ。保管庫はマス目に1個ずつ置く（StashGrid.h）。Windows にも基盤にも触らない。
 //============================================================
 #pragma once
 #include "Json.h"
@@ -25,6 +26,7 @@ struct ItemDef {
 	int         weight = 5;      // 出やすさ（他の種類との比）
 	int         rarityMin = 1;   // この種類で出るレア度の範囲
 	int         rarityMax = 5;
+	std::vector<std::string> shape{ "X" };   // マス目での形（X が埋まる所。行の長さはそろえる）。既定は1マス
 };
 
 struct ItemCatalog {
@@ -53,16 +55,16 @@ namespace ItemConfig {
 // items.json が無い・壊れている時の中身（items.json と同じ）
 inline ItemCatalog Default() {
 	ItemCatalog c;
-	//            id     名前            分類          値段 出やすさ 範囲
+	//            id     名前            分類          値段 出やすさ 範囲  形
 	c.defs = {
-		{ "txt", "テキスト",     "文書",        8, 10, 1, 4 },
-		{ "log", "ログ",         "文書",       10,  8, 1, 4 },
-		{ "png", "画像",         "メディア",   18,  7, 1, 5 },
-		{ "mp3", "音声",         "メディア",   24,  6, 1, 5 },
-		{ "dll", "部品",         "部品",       45,  4, 2, 5 },
-		{ "zip", "圧縮ファイル", "部品",       60,  3, 2, 5 },
-		{ "exe", "実行ファイル", "プログラム", 90,  2, 3, 5 },
-		{ "sav", "セーブデータ", "記録",      150,  1, 4, 5 },
+		{ "txt", "テキスト",     "文書",        8, 10, 1, 4, { "X" } },
+		{ "log", "ログ",         "文書",       10,  8, 1, 4, { "X", "X" } },
+		{ "png", "画像",         "メディア",   18,  7, 1, 5, { "XX", "XX" } },
+		{ "mp3", "音声",         "メディア",   24,  6, 1, 5, { "X.", "XX" } },
+		{ "dll", "部品",         "部品",       45,  4, 2, 5, { "XXX", ".X." } },
+		{ "zip", "圧縮ファイル", "部品",       60,  3, 2, 5, { "XX", "XX", "X." } },
+		{ "exe", "実行ファイル", "プログラム", 90,  2, 3, 5, { "XXX", "X.." } },
+		{ "sav", "セーブデータ", "記録",      150,  1, 4, 5, { "XX" } },
 	};
 	return c;
 }
@@ -70,9 +72,37 @@ inline ItemCatalog Default() {
 // items.json：
 // { "rarityValue": [100,160,260,420,700],
 //   "items": [ { "id": "txt", "name": "テキスト", "category": "文書", "value": 8, "weight": 10,
-//                "rarityMin": 1, "rarityMax": 4 }, ... ] }
+//                "rarityMin": 1, "rarityMax": 4, "shape": ["X.", "XX"] }, ... ] }
 // id の無い物・同じ id の2つ目は捨てる。値段・出やすさは1以上、レア度は1〜5（最小>最大なら入れ替え）。
+// 形は ShapeRows で確かめ、おかしければ1マス。
 // 1つも読めなければ既定
+// 形の行を確かめる：1〜4行・1〜4列、行の長さがそろい、X と . だけで、X が1つ以上。
+// 外側の空の行・列は詰める（掴む位置がずれないように）。おかしければ1マス
+inline std::vector<std::string> ShapeRows(const std::vector<std::string>& rows) {
+	const std::vector<std::string> one{ "X" };
+	if (rows.empty() || rows.size() > 4) return one;
+	const size_t w = rows[0].size();
+	if (w == 0 || w > 4) return one;
+	int top = 99, bottom = -1, left = 99, right = -1;
+	for (size_t y = 0; y < rows.size(); ++y) {
+		if (rows[y].size() != w) return one;
+		for (size_t x = 0; x < w; ++x) {
+			const char ch = rows[y][x];
+			if (ch != 'X' && ch != '.') return one;
+			if (ch == 'X') {
+				if ((int)y < top) top = (int)y;
+				if ((int)y > bottom) bottom = (int)y;
+				if ((int)x < left) left = (int)x;
+				if ((int)x > right) right = (int)x;
+			}
+		}
+	}
+	if (bottom < 0) return one;
+	std::vector<std::string> out;
+	for (int y = top; y <= bottom; ++y) out.push_back(rows[y].substr(left, right - left + 1));
+	return out;
+}
+
 inline ItemCatalog Decode(const std::string& text) {
 	Json j;
 	if (!j.Parse(text)) return Default();
@@ -99,6 +129,10 @@ inline ItemCatalog Decode(const std::string& text) {
 		d.rarityMin = clampR(SaveCodec::ReadNonNegInt(j, p + "rarityMin", 1));
 		d.rarityMax = clampR(SaveCodec::ReadNonNegInt(j, p + "rarityMax", 5));
 		if (d.rarityMin > d.rarityMax) { const int t = d.rarityMin; d.rarityMin = d.rarityMax; d.rarityMax = t; }
+		std::vector<std::string> rows;
+		const int nr = j.ArrayCount(p + "shape");
+		for (int k = 0; k < nr; ++k) rows.push_back(j.GetString(p + "shape." + std::to_string(k)));
+		d.shape = ShapeRows(rows);
 		c.defs.push_back(d);
 	}
 	if (c.defs.empty()) {
