@@ -19,6 +19,7 @@ struct HotkeyEntry {
 	int         owner = 0;        // プラグインID（1=基盤、2〜=DLL）
 	std::string id;               // 機能の識別子（DLL内で一意）
 	std::string name;             // 一覧に出す表示名
+	std::string desc;             // キー設定の詳細欄に出す説明（省略可）
 	HotkeyCombo defaultCombo;     // 作者が決めた既定
 	HotkeyCombo combo;            // 今の割り当て（未割り当てなら vk==0）
 	bool        whileStopped = false;  // 持ち主が停止中でも受け取るか

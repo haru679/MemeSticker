@@ -58,6 +58,7 @@ int HotkeyManager::LoadFromText(const std::string& text, int owner)
 
         e.name = j.GetString(p + "name");
         if (e.name.empty()) e.name = e.id;     // 表示名が無ければ id で代用
+        e.desc = j.GetString(p + "desc");      // 説明は省略できる（無ければ詳細欄に出さない）
 
         e.defaultCombo = HotkeyParse(j.GetString(p + "key"));
         e.combo = e.defaultCombo;              // 設定の上書きは後で当てる

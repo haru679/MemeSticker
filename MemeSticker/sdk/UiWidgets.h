@@ -16,6 +16,7 @@
 #include <string>
 #include <cstdint>
 #include <utility>
+#include <cstdio>
 #include "Plugin.h"       // DrawContext（描画はこの窓口を通す）
 #include "InputState.h"  // CharFromVk（vk→文字。キー入力の解釈はそちらの担当）
 #include "Utf8.h"        // 文字単位の操作（テキスト欄のキャレット・字数）
@@ -325,6 +326,79 @@ inline bool UiTextContains(const char* text, const char* query) {
 	}
 	return false;
 }
+
+//------------------------------------------------------------
+// 検索の書き方（一覧の絞り込み用。JEI・Controlling の書き方に寄せた）
+//   語        … 名前に含む
+//   @語       … 持ち主（プラグインの名前）に含む
+//   #語       … キーに含む（"Ctrl+Alt+M" なら #m・#alt+m など）
+//   空白で区切ると「かつ」、| で区切ると「または」。語の頭に - を付けると「除く」
+//   例：「@data #f」… DataDiver の、キーに F を含む物 ／「端末 | お店」… どちらか（画面では and・or・not と書く）
+//   全角の記号・空白も同じに扱う。記号だけの語（打ちかけの "@" など）は無視する。
+//   語の一致は UiTextContains（大文字小文字・全角半角・かなカナを区別しない）。
+//------------------------------------------------------------
+struct UiQueryTerm {
+	char        field = 'n';     // 'n' = 名前 / 'g' = 持ち主 / 'k' = キー
+	bool        exclude = false;
+	std::string word;
+};
+
+struct UiQuery {
+	std::vector<std::vector<UiQueryTerm>> anyOf;   // 「または」で並べた、「かつ」の組
+
+	bool Empty() const { return anyOf.empty(); }
+
+	static UiQuery Parse(const char* s) {
+		UiQuery q;
+		std::vector<UiQueryTerm> group;
+		std::string word;
+		auto flushWord = [&]() {
+			UiQueryTerm t;
+			size_t i = 0;
+			// 頭の記号（- と @・# は、どちらの順でも付けられる）
+			for (int k = 0; k < 2 && i < word.size(); ++k) {
+				int len = 1;
+				const uint32_t cp = UiSearchDetail::Fold(Utf8Decode(word.c_str() + i, len));
+				if (cp == '-' && !t.exclude) { t.exclude = true; i += (size_t)len; }
+				else if (cp == '@' && t.field == 'n') { t.field = 'g'; i += (size_t)len; }
+				else if (cp == '#' && t.field == 'n') { t.field = 'k'; i += (size_t)len; }
+				else break;
+			}
+			t.word = word.substr(i);
+			if (!t.word.empty()) group.push_back(t);
+			word.clear();
+		};
+		auto flushGroup = [&]() {
+			flushWord();
+			if (!group.empty()) q.anyOf.push_back(group);
+			group.clear();
+		};
+		for (const char* p = s ? s : ""; *p; ) {
+			int len = 1;
+			const uint32_t cp = UiSearchDetail::Fold(Utf8Decode(p, len));
+			if (cp == ' ' || cp == '\t') flushWord();
+			else if (cp == '|') flushGroup();
+			else word.append(p, (size_t)len);
+			p += len;
+		}
+		flushGroup();
+		return q;
+	}
+
+	bool Match(const char* name, const char* group, const char* key) const {
+		if (anyOf.empty()) return true;
+		for (const auto& g : anyOf) {
+			bool all = true;
+			for (const UiQueryTerm& t : g) {
+				const char* text = t.field == 'g' ? group : (t.field == 'k' ? key : name);
+				const bool hit = UiTextContains(text ? text : "", t.word.c_str());
+				if (hit == t.exclude) { all = false; break; }
+			}
+			if (all) return true;
+		}
+		return false;
+	}
+};
 
 //------------------------------------------------------------
 // テキスト入力（1行）
@@ -803,7 +877,26 @@ struct UiStyle {
 	UiColor itemActive { 0.20f, 0.35f, 0.65f, 0.95f };   // 押している最中
 	UiColor selected   { 0.25f, 0.45f, 0.85f, 0.90f };   // 選択中の行
 	int     padX = 8;                                     // 文字の左余白
+	UiColor accent     { 0.35f, 0.75f, 0.95f, 0.90f };   // 目を引きたい所（はみ出している枠・スクロールのつまみ）
+	UiColor dim        { 0.55f, 0.58f, 0.64f, 1.00f };   // 控えめな文字・枠（列の見出し・補足）
+	UiColor warn       { 0.95f, 0.65f, 0.25f, 1.00f };   // 注意（直さなくてもよいが知っておくこと）
+	UiColor danger     { 1.00f, 0.42f, 0.42f, 1.00f };   // 問題（直さないと動かない）
 };
+
+// 色付きの文字（古い基盤で DrawTextColor が無ければ普通の文字）
+inline void UiDrawTextColored(const DrawContext* dc, const char* text, int x, int y, const UiColor& c) {
+	if (!text) return;
+	if (dc->DrawTextColor) dc->DrawTextColor(dc->impl, text, x, y, c.r, c.g, c.b, c.a);
+	else if (dc->DrawText) dc->DrawText(dc->impl, text, x, y);
+}
+
+// 枠線（1px）
+inline void UiDrawFrame(const DrawContext* dc, const RECT& b, const UiColor& c) {
+	dc->FillRect(dc->impl, RECT{ b.left, b.top, b.right, b.top + 1 }, c.r, c.g, c.b, c.a);
+	dc->FillRect(dc->impl, RECT{ b.left, b.bottom - 1, b.right, b.bottom }, c.r, c.g, c.b, c.a);
+	dc->FillRect(dc->impl, RECT{ b.left, b.top + 1, b.left + 1, b.bottom - 1 }, c.r, c.g, c.b, c.a);
+	dc->FillRect(dc->impl, RECT{ b.right - 1, b.top + 1, b.right, b.bottom - 1 }, c.r, c.g, c.b, c.a);
+}
 
 // 文字の縦位置を矩形の中央に合わせる。
 // DrawText は y を文字の上端として扱うので、行の高さとの差を半分だけ下げる。
@@ -1127,8 +1220,9 @@ inline void UiDrawScrollbar(const DrawContext* dc, const RECT& box, int width,
 	int scroll, int visible, int total, const UiStyle& st) {
 	if (total <= visible || visible <= 0 || width <= 0) return;
 
+	// 溝は暗く、つまみは目立つ色（細い灰色のバーだと、スクロールできると気づかれなかった）
 	const RECT track{ box.right - width, box.top, box.right, box.bottom };
-	dc->FillRect(dc->impl, track, st.item.r, st.item.g, st.item.b, 0.5f);
+	dc->FillRect(dc->impl, track, 0.0f, 0.0f, 0.0f, 0.45f);
 
 	// つまみの長さと位置を、見えている割合から出す
 	const int h = (int)(track.bottom - track.top);
@@ -1139,5 +1233,35 @@ inline void UiDrawScrollbar(const DrawContext* dc, const RECT& box, int width,
 	const int ty = (int)track.top + (maxScroll > 0 ? room * scroll / maxScroll : 0);
 
 	const RECT thumb{ track.left, ty, track.right, ty + th };
-	dc->FillRect(dc->impl, thumb, st.itemHover.r, st.itemHover.g, st.itemHover.b, 0.95f);
+	dc->FillRect(dc->impl, thumb, st.accent.r, st.accent.g, st.accent.b, st.accent.a);
+}
+
+// スクロールできる枠の囲み。はみ出している時だけ目立たせる。
+//   全部見えている … 薄い枠だけ（区切りとして）
+//   はみ出している … 枠を目立つ色にし、下にまだあれば下端に「▼」の帯
+//   barW   … 右端のスクロールバーの幅（帯をバーに掛けない）
+// 伝えたいのは「まだ下にある」ことだけなので、記号1つにする（件数は要らない。文字を読まなくても分かる）。
+// 帯は枠の中の一番下の行に重ねて描くので、一覧を描いた後に呼ぶ。
+// 帯の高さは文字の高さ＋4。帯の下に隠れた行のボタンは押せないようにするのは呼ぶ側の役目
+inline int UiScrollMoreHeight(const DrawContext* dc) {
+	return (dc && dc->TextHeight ? dc->TextHeight(dc->impl) : 18) + 4;
+}
+inline void UiDrawScrollFrame(const DrawContext* dc, const RECT& box, int barW,
+	int scroll, int visible, int total, const UiStyle& st) {
+	const bool overflow = total > visible && visible > 0;
+	if (!overflow) {
+		UiDrawFrame(dc, box, UiColor{ st.dim.r, st.dim.g, st.dim.b, 0.35f });
+		return;
+	}
+	UiDrawFrame(dc, box, st.accent);
+	const int rest = total - visible - scroll;
+	if (rest <= 0) return;
+	const int h = UiScrollMoreHeight(dc);
+	const RECT strip{ box.left + 1, box.bottom - 1 - h, box.right - barW - 1, box.bottom - 1 };
+	dc->FillRect(dc->impl, strip, st.panel.r, st.panel.g, st.panel.b, 0.94f);
+	dc->FillRect(dc->impl, RECT{ strip.left, strip.top, strip.right, strip.top + 1 },
+		st.accent.r, st.accent.g, st.accent.b, 0.5f);
+	const char* mark = "▼";
+	const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, mark) : 0;
+	UiDrawTextColored(dc, mark, (int)strip.left + ((int)(strip.right - strip.left) - tw) / 2, UiTextTop(dc, strip), st.accent);
 }

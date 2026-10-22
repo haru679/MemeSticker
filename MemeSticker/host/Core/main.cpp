@@ -1495,6 +1495,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	// === キーコンフィグ画面（既定では出さない。ホットキーで開く）===
 	g_hotkeyPanel.Create(g_surfaces, g_hotkeys, g_hostInput,
 		g_cursorX, g_cursorY, g_wheelNotches, g_configDir);
+	g_hotkeyPanel.SetTextInput(&g_textInput);   // 検索の欄に打てるように（基盤の持ち主として使う）
 	// owner から表示名と name を引く手段を差す（見出しと config のファイル名に使う）
 	g_hotkeyPanel.SetOwnerLookup(
 		[](int owner, std::string& displayName, std::string& name) {

@@ -11,82 +11,78 @@
 
 namespace {
     // 寸法は1箇所に集めて、描画と判定がずれないようにする。
-    // 行の中は [表示] 名前 [起動] [終了] の固定幅。名前が長ければ見切る
+    // 行の中は [表示] [アイコン] 名前 [状態] [起動／停止] の固定幅。名前が長ければ見切る
     // （正式な名前は下の詳細欄で見せる）。
     const int kPad      = 12;
-    const int kHeaderH  = 32;   // 上段（件数＋リロード）
+    const int kTitleH   = 32;   // 1段目：画面の名前・別の画面へ・×
+    const int kToolH    = 26;   // 2段目：一覧の数・一覧への操作
+    const int kColH     = 20;   // 列の見出し
     const int kRowH     = 34;   // 一覧の1行
     const int kListRows = 6;    // 見せる行数
     const int kGap      = 6;
 
-    const int kStatusW = 26;    // 起動状態の印（ボタンではなく表示のみ）
     const int kVisW    = 34;    // 表示トグル
     const int kIconW   = 26;    // 一覧のアイコン
     const int kNameW   = 330;   // 名前（固定幅・見切る）
+    const int kStatusW = 82;    // 状態（▶ 動作中／■ 停止。ボタンではなく表示のみ）
+    const int kBtnW    = 68;    // 起動／停止
     const int kIconBig = 64;    // 詳細のアイコン
-    const int kScrollW = 8;     // スクロールバーの幅（枠の右端に重ねる）
-    const int kBtnW    = 68;    // 起動／終了
-    const int kReloadW = 90;
-    const int kOpenDirW = 90;   // plugins フォルダを開く
-    const int kRejectW  = 130;  // 読込失敗の表示切替
-    const int kKeysW    = 64;   // キー設定画面を開く
-    const int kSettingsW = 84;  // 設定画面を開く
+    const int kScrollW = 10;    // スクロールバーの幅（枠の右端に重ねる）
+    const int kCloseW  = 32;    // ×
+    const int kKeysW   = 84;    // キー設定画面を開く
+    const int kSettingsW = 64;  // 設定画面を開く
+    const int kReloadW = 106;
+    const int kOpenDirW = 142;  // plugins フォルダを開く
+    const int kRejectW  = 160;  // 読込失敗も出す（チェック欄）
 
     // パネル幅は行の中身から決める（余りが出ないように）
     const int kPanelW = kPad + kVisW + kGap + kIconW + kGap + kNameW + kGap
-                      + kStatusW + kGap + kBtnW + kGap + kBtnW + kGap + kScrollW + kPad;
+                      + kStatusW + kGap + kBtnW + kGap + kScrollW + kPad;
 
     // 状態を表す記号（画像を使わず文字で示す）
-    const char* kMarkRunning = "\xE2\x96\xB6";   // ▶ 動作中
-    const char* kMarkStopped = "\xE2\x96\xA0";   // ■ 停止中
-    const char* kMarkShown   = "\xE2\x97\x8F";   // ● 表示中
-    const char* kMarkHidden  = "\xE2\x97\x8B";   // ○ 非表示
+    const char* kMarkShown   = "●";   // 表示中
+    const char* kMarkHidden  = "○";   // 非表示
 
-    const int kDetailH = 210;   // 詳細欄（アイコン＋名前/版＋説明3行ぶん）
-    const int kPanelH  = kPad + kHeaderH + kGap + kRowH * kListRows + kPad + kDetailH;
+    // 動作中の文字の色（状態は色でも分かるように。文字でも書いてあるので色だけに頼らない）
+    const UiColor kRunningColor{ 0.40f, 0.85f, 0.50f, 1.0f };
 
-    RECT HeaderRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kHeaderH }; }
-    RECT ReloadRect() {
-        RECT h = HeaderRect();
-        return RECT{ h.right - kReloadW, h.top, h.right, h.bottom };
-    }
-    RECT OpenDirRect() {
-        RECT r = ReloadRect();
-        return RECT{ r.left - kGap - kOpenDirW, r.top, r.left - kGap, r.bottom };
-    }
-    RECT ShowRejectedRect() {
-        RECT r = OpenDirRect();
-        return RECT{ r.left - kGap - kRejectW, r.top, r.left - kGap, r.bottom };
-    }
-    RECT HotkeysRect() {
-        RECT r = ShowRejectedRect();
-        return RECT{ r.left - kGap - kKeysW, r.top, r.left - kGap, r.bottom };
-    }
-    RECT SettingsRect() {
-        RECT r = HotkeysRect();
-        return RECT{ r.left - kGap - kSettingsW, r.top, r.left - kGap, r.bottom };
-    }
+    const int kDetailH = 210;   // 詳細欄（アイコン＋名前/版＋説明）
+
+    RECT TitleRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kTitleH }; }
+    RECT CloseRect() { const RECT t = TitleRect(); return RECT{ t.right - kCloseW, t.top, t.right, t.bottom }; }
+    RECT HotkeysRect() { const RECT c = CloseRect(); return RECT{ c.left - kGap - kKeysW, c.top, c.left - kGap, c.bottom }; }
+    RECT SettingsRect() { const RECT k = HotkeysRect(); return RECT{ k.left - kGap - kSettingsW, k.top, k.left - kGap, k.bottom }; }
+    LONG TitleLineY() { return TitleRect().bottom + 5; }   // 1段目の下の区切り線
+
+    RECT ToolRect() { const LONG t = TitleLineY() + 6; return RECT{ kPad, t, kPanelW - kPad, t + kToolH }; }
+    RECT OpenDirRect() { const RECT t = ToolRect(); return RECT{ t.right - kOpenDirW, t.top, t.right, t.bottom }; }
+    RECT ReloadRect() { const RECT o = OpenDirRect(); return RECT{ o.left - kGap - kReloadW, o.top, o.left - kGap, o.bottom }; }
+    // 読込失敗も出す（チェック欄）は左端。一覧の中身をどう見せるかなので、一覧の操作と同じ段に置く
+    RECT ShowRejectedRect() { const RECT t = ToolRect(); return RECT{ t.left, t.top, t.left + kRejectW, t.bottom }; }
+
+    RECT ColumnRect() { const LONG t = ToolRect().bottom + 8; return RECT{ kPad, t, kPanelW - kPad, t + kColH }; }
     RECT ListRect() {
-        LONG top = HeaderRect().bottom + kGap;
+        const LONG top = ColumnRect().bottom + 2;
         return RECT{ kPad, top, kPanelW - kPad, top + (LONG)kRowH * kListRows };
     }
-    LONG DetailTop() { return ListRect().bottom + kPad; }
+    RECT DetailRect() { const LONG t = ListRect().bottom + kPad; return RECT{ kPad, t, kPanelW - kPad, t + kDetailH }; }
+    const int kPanelH = (int)DetailRect().bottom + kPad;
 }
 
-// 1行を「表示トグル / 名前 / 起動 / 終了」に切り分ける。
+// 1行を「表示トグル / アイコン / 名前 / 状態 / 起動・停止」に切り分ける。
 // 描画も判定もこの関数を通すので、見た目と当たり判定がずれない。
+// 行の右端はスクロールバーに掛けない。
 Launcher::RowRects Launcher::RowLayout(int i) const
 {
     const RECT row = m_list.RowRect(i);
     RowRects r{};
     LONG x = row.left;
-    r.vis    = RECT{ x, row.top, x + kVisW, row.bottom };    x = r.vis.right + kGap;
-    r.icon   = RECT{ x, row.top, x + kIconW, row.bottom };   x = r.icon.right + kGap;
-    r.name   = RECT{ x, row.top, x + kNameW, row.bottom };   x = r.name.right + kGap;
-    // 起動状態は Start/Stop の直前に置く（操作とその状態を隣り合わせにする）
-    r.status = RECT{ x, row.top, x + kStatusW, row.bottom }; x = r.status.right + kGap;
-    r.start  = RECT{ x, row.top, x + kBtnW, row.bottom };    x = r.start.right + kGap;
-    r.stop   = RECT{ x, row.top, x + kBtnW, row.bottom };
+    r.vis    = RECT{ x, row.top + 3, x + kVisW, row.bottom - 3 };  x += kVisW + kGap;
+    r.icon   = RECT{ x, row.top, x + kIconW, row.bottom };         x += kIconW + kGap;
+    r.name   = RECT{ x, row.top, x + kNameW, row.bottom };         x += kNameW + kGap;
+    // 状態は起動／停止の直前に置く（操作とその状態を隣り合わせにする）
+    r.status = RECT{ x, row.top, x + kStatusW, row.bottom };       x += kStatusW + kGap;
+    r.run    = RECT{ x, row.top + 4, x + kBtnW, row.bottom - 4 };
     return r;
 }
 
@@ -108,14 +104,29 @@ void Launcher::DrawIcon(const DrawContext* dc, const RECT& box, int asset)
         m_assets->GpuIdOf(a), 0);
 }
 
-// 説明欄の位置。アイコンの下端と「名前＋版」の2行のうち、低い方から始める。
-// 行の高さはフォント依存なので、直近に描いた時の実測値を使う。
+// 説明欄の位置。詳細欄の中で、アイコンの下の「説明」の見出しの下から。
 RECT Launcher::DescRect() const
 {
-    const LONG y = DetailTop();
-    const int  lh = m_lineHeight;
-    const LONG headBottom = y + (kIconBig > lh * 2 ? kIconBig : lh * 2);
-    return RECT{ kPad, headBottom + 4, kPanelW - kPad, y + kDetailH };
+    const RECT d = DetailRect();
+    const LONG top = d.top + 8 + kIconBig + 4 + m_lineHeight + 2;
+    return RECT{ d.left + 8, top, d.right - 8, d.bottom - 8 };
+}
+
+int Launcher::DescRows() const
+{
+    const RECT d = DescRect();
+    const int rows = m_lineHeight > 0 ? (int)(d.bottom - d.top - 4) / m_lineHeight : 1;
+    return rows < 1 ? 1 : rows;
+}
+
+// はみ出していて下にまだ行がある時は、一覧の下端に「▼」の帯が重なる。
+// 帯の下に隠れたボタンは押せないようにする（見えない物を押させない）。
+LONG Launcher::ListHotBottom() const
+{
+    const RECT l = m_list.rect;
+    const int rest = m_list.count - m_list.VisibleRows() - m_list.scroll;
+    if (m_list.count > m_list.VisibleRows() && rest > 0) return l.bottom - 1 - (m_lineHeight + 4);
+    return l.bottom;
 }
 
 // 行ボタンの矩形を、今のスクロール位置に合わせて入れ直す。
@@ -126,13 +137,14 @@ void Launcher::ApplyRowRects()
     for (size_t i = 0; i < m_items.size(); ++i) {
         // 読み込めなかった行は操作できない。矩形を潰して当たらないようにする。
         if (!m_items[i].valid) {
-            m_btnVis[i].rect = m_btnStart[i].rect = m_btnStop[i].rect = RECT{ 0, 0, 0, 0 };
+            m_btnVis[i].rect = m_btnRun[i].rect = RECT{ 0, 0, 0, 0 };
             continue;
         }
         const RowRects r = RowLayout((int)i);
-        m_btnVis[i].rect   = r.vis;
-        m_btnStart[i].rect = r.start;
-        m_btnStop[i].rect  = r.stop;
+        // 帯の下に隠れたボタンは押せない
+        const bool hidden = r.run.bottom > ListHotBottom();
+        m_btnVis[i].rect = hidden ? RECT{ 0, 0, 0, 0 } : r.vis;
+        m_btnRun[i].rect = hidden ? RECT{ 0, 0, 0, 0 } : r.run;
     }
 }
 
@@ -151,9 +163,9 @@ bool Launcher::ClearHoverStates()
     clear(m_btnShowRejected);
     clear(m_btnSettings);
     clear(m_btnHotkeys);
-    for (auto& b : m_btnVis)   clear(b);
-    for (auto& b : m_btnStart) clear(b);
-    for (auto& b : m_btnStop)  clear(b);
+    clear(m_btnClose);
+    for (auto& b : m_btnVis) clear(b);
+    for (auto& b : m_btnRun) clear(b);
 
     if (m_list.hoveredRow != -1) { m_list.hoveredRow = -1; changed = true; }
     return changed;
@@ -181,6 +193,7 @@ void Launcher::Create(SurfaceManager& surfaces, PluginManager& plugins,
     m_btnShowRejected.rect = ShowRejectedRect();
     m_btnSettings.rect = SettingsRect();
     m_btnHotkeys.rect = HotkeysRect();
+    m_btnClose.rect = CloseRect();
 
     // アイコン未設定のDLL用に、基盤側の既定アイコンを読んでおく。
     // plugins フォルダの親＝exe のある場所を基準にする（起動時の作業フォルダに依存させない）。
@@ -215,8 +228,7 @@ void Launcher::RefreshList()
     // 行ボタンは項目数ぶん用意する。矩形はスクロールで動くので毎フレーム入れ直す。
     const size_t n = m_items.size();
     m_btnVis.assign(n, UiButton{});
-    m_btnStart.assign(n, UiButton{});
-    m_btnStop.assign(n, UiButton{});
+    m_btnRun.assign(n, UiButton{});
     m_list.ScrollBy(0);   // 項目が減った時にスクロール位置を丸める
     ApplyRowRects();
     m_dirty = true;
@@ -261,9 +273,7 @@ bool Launcher::Update()
         }
         else if (UiHit(DescRect(), mx, my)) {
             const int before = m_descScroll;
-            const RECT d = DescRect();
-            const int rows = m_lineHeight > 0 ? (int)(d.bottom - d.top) / m_lineHeight : 1;
-            int maxScroll = m_descLines - rows;
+            int maxScroll = m_descLines - DescRows();
             if (maxScroll < 0) maxScroll = 0;
             m_descScroll -= *m_wheel;
             if (m_descScroll > maxScroll) m_descScroll = maxScroll;
@@ -276,9 +286,10 @@ bool Launcher::Update()
     const int prevSel = m_list.selected;
     const int prevHover = m_list.hoveredRow;
     m_list.hoveredRow = m_list.RowAt(mx, my);
-    if (pressed && m_list.hoveredRow >= 0) {
-        RowRects r = RowLayout(m_list.hoveredRow);
-        if (UiHit(r.name, mx, my)) m_list.selected = m_list.hoveredRow;
+    if (pressed && m_list.hoveredRow >= 0 && my < ListHotBottom()) {
+        // 行のボタン以外（アイコン・名前・状態）を押したら選ぶ
+        const RowRects r = RowLayout(m_list.hoveredRow);
+        if (!UiHit(r.vis, mx, my) && !UiHit(r.run, mx, my)) m_list.selected = m_list.hoveredRow;
     }
     if (m_list.selected != prevSel) m_descScroll = 0;   // 別の項目を選んだら先頭から
     if (m_list.selected != prevSel || m_list.hoveredRow != prevHover) changed = true;
@@ -290,7 +301,7 @@ bool Launcher::Update()
         if (!m_items[i].valid) continue;   // 読み込めなかった行は押せない
 
         const int id = m_items[i].pluginId;
-        const bool hv = m_btnVis[i].hovered, hs = m_btnStart[i].hovered, hx = m_btnStop[i].hovered;
+        const bool hv = m_btnVis[i].hovered, hr = m_btnRun[i].hovered;
 
         if (m_btnVis[i].Update(mx, my, down, pressed, released)) {
             if (m_items[i].visible) m_plugins->HidePlugin(id);
@@ -298,18 +309,14 @@ bool Launcher::Update()
             RefreshList();
             return true;   // 一覧を作り直したので、このフレームはここで終える
         }
-        if (m_btnStart[i].Update(mx, my, down, pressed, released)) {
-            m_plugins->StartPlugin(id);
+        // 動いていれば停止、止まっていれば起動（今できる方だけをボタンにしている）
+        if (m_btnRun[i].Update(mx, my, down, pressed, released)) {
+            if (m_items[i].running) m_plugins->StopPlugin(id);
+            else                    m_plugins->StartPlugin(id);
             RefreshList();
             return true;
         }
-        if (m_btnStop[i].Update(mx, my, down, pressed, released)) {
-            m_plugins->StopPlugin(id);
-            RefreshList();
-            return true;
-        }
-        if (m_btnVis[i].hovered != hv || m_btnStart[i].hovered != hs
-            || m_btnStop[i].hovered != hx) changed = true;
+        if (m_btnVis[i].hovered != hv || m_btnRun[i].hovered != hr) changed = true;
     }
 
     // 読込失敗の表示切替。普段は正常なものだけを見せ、困った時だけ出す。
@@ -320,6 +327,14 @@ bool Launcher::Update()
         return true;   // 一覧を作り直したので、このフレームはここで終える
     }
     if (m_btnShowRejected.hovered != prevRejHover) changed = true;
+
+    // ×：しまう（ホットキーでもランチャーの出し入れができる）
+    const bool prevCloseHover = m_btnClose.hovered;
+    if (m_btnClose.Update(mx, my, down, pressed, released)) {
+        SetVisible(false);
+        return true;
+    }
+    if (m_btnClose.hovered != prevCloseHover) changed = true;
 
     // 設定画面・キー設定画面を開く（ホットキーを覚えていなくても辿り着けるように）
     const bool prevSetHover = m_btnSettings.hovered;
@@ -363,31 +378,73 @@ void Launcher::Draw(const DrawContext* dc)
 {
     if (!m_visible) return;
 
-    ApplyRowRects();   // 一覧を作り直した直後でも正しい位置に描く
+    const int lh = dc->TextHeight ? dc->TextHeight(dc->impl) : 20;
+    m_lineHeight = lh;   // 説明欄・帯の位置の計算に使う（Update から参照）
+    ApplyRowRects();     // 一覧を作り直した直後でも正しい位置に描く
 
     const RECT full{ 0, 0, dc->width, dc->height };
     UiDrawPanel(dc, full, m_style);
 
     char buf[192];
 
-    // 上段：左に件数、右にリロード
-    sprintf_s(buf, "Plugins (%d)", (int)m_items.size());
-    UiDrawTextIn(dc, HeaderRect(), buf, m_style.padX);
-    UiDrawButton(dc, m_btnOpenDir, "Folder", m_style);
-    UiDrawButton(dc, m_btnReload, "Reload", m_style);
-    UiDrawButton(dc, m_btnShowRejected,
-        m_showRejected ? "読込失敗を隠す" : "読込失敗も表示", m_style);
-    UiDrawButton(dc, m_btnSettings, "Settings", m_style);
-    UiDrawButton(dc, m_btnHotkeys, "Keys", m_style);
+    // 1段目：画面の名前と、別の画面へのボタンと ×
+    UiDrawTextIn(dc, TitleRect(), "ランチャー", 2);
+    UiDrawButton(dc, m_btnSettings, "設定", m_style);
+    UiDrawButton(dc, m_btnHotkeys, "キー設定", m_style);
+    UiDrawButton(dc, m_btnClose, "×", m_style);
+    dc->FillRect(dc->impl, RECT{ kPad, TitleLineY(), kPanelW - kPad, TitleLineY() + 1 },
+        m_style.dim.r, m_style.dim.g, m_style.dim.b, 0.3f);
 
-    // 一覧：[表示][アイコン] 名前 [状態][起動][終了]。見えている行だけ描く。
+    // 2段目：一覧の数（動作中の数も）と、一覧への操作
+    {
+        int count = 0, running = 0;
+        for (const auto& it : m_items) {
+            if (!it.valid) continue;
+            ++count;
+            if (it.running) ++running;
+        }
+        // 数は列の見出しの「名前」の横に（動いている物は一覧の状態で見えるので、数だけ）
+        const RECT col = ColumnRect();
+        const RowRects rr = RowLayout(0);
+        const int nameW = dc->TextWidth ? dc->TextWidth(dc->impl, "名前") : 36;
+        sprintf_s(buf, "%d", count);
+        UiDrawTextColored(dc, buf, (int)rr.name.left + 4 + nameW + 10, (int)col.top, m_style.dim);
+        (void)running;
+
+        // 読込失敗も出す：チェック欄（今オンかオフかを見せる）
+        const UiButton& b = m_btnShowRejected;
+        if (b.hovered || b.pressed)
+            dc->FillRect(dc->impl, b.rect, m_style.itemHover.r, m_style.itemHover.g, m_style.itemHover.b, 0.6f);
+        const int bh = 12, by = (int)(b.rect.top + b.rect.bottom) / 2 - bh / 2;
+        const RECT box{ b.rect.left + 4, by, b.rect.left + 4 + bh, by + bh };
+        UiDrawFrame(dc, box, UiColor{ 1, 1, 1, 0.8f });
+        if (m_showRejected)
+            dc->FillRect(dc->impl, RECT{ box.left + 3, box.top + 3, box.right - 3, box.bottom - 3 },
+                m_style.accent.r, m_style.accent.g, m_style.accent.b, 1.0f);
+        UiDrawTextIn(dc, RECT{ box.right, b.rect.top, b.rect.right, b.rect.bottom }, "読込失敗も出す", 6);
+        UiDrawButton(dc, m_btnReload, "再読み込み", m_style);
+        UiDrawButton(dc, m_btnOpenDir, "フォルダを開く", m_style);
+    }
+
+    // 列の見出し
+    {
+        const RECT col = ColumnRect();
+        const RowRects r = RowLayout(0);
+        UiDrawTextColored(dc, "表示", (int)r.vis.left, (int)col.top, m_style.dim);
+        UiDrawTextColored(dc, "名前", (int)r.name.left + 4, (int)col.top, m_style.dim);
+        UiDrawTextColored(dc, "状態", (int)r.status.left, (int)col.top, m_style.dim);
+    }
+
+    // 一覧：[表示][アイコン] 名前 [状態][起動／停止]。見えている行だけ描く。
+    dc->FillRect(dc->impl, m_list.rect, m_style.item.r, m_style.item.g, m_style.item.b, 0.25f);
     for (int i = 0; i < (int)m_items.size(); ++i) {
         if (!m_list.RowVisible(i)) continue;
         const auto& it = m_items[i];
         const RowRects r = RowLayout(i);
 
-        // 行の背景（選択・ホバー）
-        const RECT row = m_list.RowRect(i);
+        // 行の背景（選択・ホバー）。行の右端はスクロールバーに掛けない
+        RECT row = m_list.RowRect(i);
+        row.right -= kScrollW + 1;
         if (i == m_list.selected)
             dc->FillRect(dc->impl, row, m_style.selected.r, m_style.selected.g,
                 m_style.selected.b, m_style.selected.a);
@@ -400,48 +457,61 @@ void Launcher::Draw(const DrawContext* dc)
         if (!it.valid) {
             dc->FillRect(dc->impl, row, m_style.item.r, m_style.item.g,
                 m_style.item.b, m_style.item.a * 0.35f);
+            DrawIcon(dc, r.icon, it.iconAsset);
             UiDrawTextClipped(dc, r.name, it.displayName.c_str(), 4);
-            UiDrawTextCentered(dc, r.status, "!");
+            UiDrawTextColored(dc, "読込失敗", (int)r.status.left, UiTextTop(dc, r.status), m_style.danger);
             continue;
         }
 
+        // 押せない（帯の下に隠れた）行のボタンも、見た目は同じ所に描く
+        auto drawAt = [&](const UiButton& b, const RECT& at, const char* label) {
+            UiButton shown = b;
+            shown.rect = at;
+            UiDrawButton(dc, shown, label, m_style);
+        };
+
         // 表示トグル（押せるので背景あり）
-        UiDrawButton(dc, m_btnVis[i], it.visible ? kMarkShown : kMarkHidden, m_style);
+        drawAt(m_btnVis[i], r.vis, it.visible ? kMarkShown : kMarkHidden);
 
         // アイコン（未設定なら既定のもの）。縦横比を保って枠に収める。
-        DrawIcon(dc, r.icon, it.iconAsset);
+        DrawIcon(dc, RECT{ r.icon.left, r.icon.top + 4, r.icon.right, r.icon.bottom - 4 }, it.iconAsset);
 
         // 名前（固定幅。長ければ見切る＝正式な名前は詳細欄で見せる）
         UiDrawTextClipped(dc, r.name, it.displayName.c_str(), 4);
 
-        // 起動状態の印。背景を塗らないことで「押せない表示」と分かるようにする
-        UiDrawTextCentered(dc, r.status, it.running ? kMarkRunning : kMarkStopped);
-
-        // 起動／終了。今の状態でできない方は押しても何も起きない
-        UiDrawButton(dc, m_btnStart[i], "Start", m_style);
-        UiDrawButton(dc, m_btnStop[i], "Stop", m_style);
+        // 状態は文字で（押せる物ではないので背景を塗らない）。操作は今できる方だけ
+        if (it.running) UiDrawTextColored(dc, "▶ 動作中", (int)r.status.left, UiTextTop(dc, r.status), kRunningColor);
+        else            UiDrawTextColored(dc, "■ 停止", (int)r.status.left, UiTextTop(dc, r.status), m_style.dim);
+        drawAt(m_btnRun[i], r.run, it.running ? "停止" : "起動");
     }
+    if (m_items.empty())
+        UiDrawTextColored(dc, "plugins フォルダに DLL を入れて「再読み込み」", (int)m_list.rect.left + 10,
+            UiTextTop(dc, m_list.RowRect(0)), m_style.dim);
 
-    // 一覧のスクロールバー（全部見えている時は出ない）
-    UiDrawScrollbar(dc, m_list.rect, kScrollW,
-        m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
+    // 一覧のスクロール：はみ出している時だけ、つまみと目立つ枠と「▼」
+    UiDrawScrollbar(dc, RECT{ m_list.rect.left, m_list.rect.top + 1, m_list.rect.right - 1, m_list.rect.bottom - 1 },
+        kScrollW, m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
+    UiDrawScrollFrame(dc, m_list.rect, kScrollW + 1, m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
 
-    // 詳細（選択中のもの）：左に大きいアイコン、右に名前・版・作者・説明
-    if (m_list.selected >= 0 && m_list.selected < (int)m_items.size()) {
+    // 詳細（選択中のもの）：枠の中に、左に大きいアイコン、右に名前・版・作者、下に説明
+    const RECT det = DetailRect();
+    dc->FillRect(dc->impl, det, m_style.item.r, m_style.item.g, m_style.item.b, 0.25f);
+    UiDrawFrame(dc, det, UiColor{ m_style.dim.r, m_style.dim.g, m_style.dim.b, 0.35f });
+    if (m_list.selected < 0 || m_list.selected >= (int)m_items.size()) {
+        UiDrawTextColored(dc, "一覧の名前を押すと、ここに詳しく出ます", (int)det.left + 10,
+            (int)det.top + 10, m_style.dim);
+        return;
+    }
+    {
         const auto& it = m_items[m_list.selected];
-        const LONG y  = DetailTop();
-        const int  lh = dc->TextHeight ? dc->TextHeight(dc->impl) : 20;
-        m_lineHeight = lh;   // 説明欄の位置計算に使う（Update から参照）
+        const LONG y = det.top + 8;
 
-        DrawIcon(dc, RECT{ kPad, y, kPad + kIconBig, y + kIconBig }, it.iconAsset);
+        DrawIcon(dc, RECT{ det.left + 8, y, det.left + 8 + kIconBig, y + kIconBig }, it.iconAsset);
 
-        // アイコンの右に名前と版。説明はその下に全幅で置く
-        //（行の高さはフォント依存なので、実測値から積み上げる）
-        const LONG tx = kPad + kIconBig + kGap * 2;
-        const RECT line1{ tx, y, kPanelW - kPad, y + lh };
-        const RECT line2{ tx, y + lh, kPanelW - kPad, y + lh * 2 };
-
-        const RECT descBox = DescRect();
+        // アイコンの右に名前と版（行の高さはフォント依存なので、実測値から積み上げる）
+        const LONG tx = det.left + 8 + kIconBig + kGap * 2;
+        const RECT line1{ tx, y + 4, det.right - 8, y + 4 + lh };
+        const RECT line2{ tx, y + 4 + lh, det.right - 8, y + 4 + lh * 2 };
 
         // 1行目：正式な名前（一覧では見切れるのでここで全部見せる）
         UiDrawTextClipped(dc, line1, it.displayName.c_str(), 0);
@@ -452,30 +522,32 @@ void Launcher::Draw(const DrawContext* dc)
                 it.version.empty() ? "-" : it.version.c_str(), it.author.c_str());
         else
             sprintf_s(buf, "v%s", it.version.empty() ? "-" : it.version.c_str());
-        UiDrawTextClipped(dc, line2, buf, 0);
+        UiDrawTextColored(dc, buf, (int)line2.left, (int)line2.top, m_style.dim);
 
-        // 説明：折り返した行を、スクロール位置から枠に入るぶんだけ描く。
+        // 説明：見出しの下に、折り返した行をスクロール位置から枠に入るぶんだけ描く。
         // 読み込めなかったものは、その理由を先頭の1行として差し込む
-        {
-            const int maxW = (int)(descBox.right - descBox.left);
-            const int rows = lh > 0 ? (int)(descBox.bottom - descBox.top) / lh : 1;
+        UiDrawTextColored(dc, "説明", (int)det.left + 8, (int)(y + kIconBig + 4), m_style.dim);
+        const RECT descBox = DescRect();
+        const int maxW = (int)(descBox.right - descBox.left) - kScrollW - 18;
+        const int rows = DescRows();
 
-            std::vector<std::string> lines;
-            if (!it.valid) lines.push_back(it.reason);
-            if (!it.description.empty()) {
-                const auto wrapped = UiWrapText(dc, it.description.c_str(), maxW, 64);
-                lines.insert(lines.end(), wrapped.begin(), wrapped.end());
-            }
-            m_descLines = (int)lines.size();
-
-            for (int k = 0; k < rows; ++k) {
-                const int idx = m_descScroll + k;
-                if (idx < 0 || idx >= (int)lines.size()) break;
-                dc->DrawText(dc->impl, lines[idx].c_str(),
-                    (int)descBox.left, (int)descBox.top + k * lh);
-            }
-            // 説明のスクロールバー
-            UiDrawScrollbar(dc, descBox, kScrollW, m_descScroll, rows, m_descLines, m_style);
+        std::vector<std::string> lines;
+        if (!it.valid) lines.push_back(it.reason);
+        if (!it.description.empty()) {
+            const auto wrapped = UiWrapText(dc, it.description.c_str(), maxW, 64);
+            lines.insert(lines.end(), wrapped.begin(), wrapped.end());
         }
+        m_descLines = (int)lines.size();
+
+        for (int k = 0; k < rows; ++k) {
+            const int idx = m_descScroll + k;
+            if (idx < 0 || idx >= (int)lines.size()) break;
+            dc->DrawText(dc->impl, lines[idx].c_str(),
+                (int)descBox.left + 6, (int)descBox.top + 2 + k * lh);
+        }
+        // 説明のスクロール（はみ出している時だけ目立つ）
+        UiDrawScrollbar(dc, RECT{ descBox.left, descBox.top + 1, descBox.right - 1, descBox.bottom - 1 },
+            kScrollW, m_descScroll, rows, m_descLines, m_style);
+        UiDrawScrollFrame(dc, descBox, kScrollW + 1, m_descScroll, rows, m_descLines, m_style);
     }
 }

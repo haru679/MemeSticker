@@ -347,6 +347,97 @@ TEST(UiScrollbar, ThumbReachesBottomAtMaxScroll) {
     EXPECT_EQ(g_barRects[1].bottom, 150);
 }
 
+// はみ出している時だけ、枠を目立たせて、下にまだあれば「▼」を出す
+namespace {
+    std::vector<std::string> g_frameTexts;
+    void FrameText(void*, const char* s, int, int) { g_frameTexts.push_back(s); }
+    void FrameTextColor(void*, const char* s, int, int, float, float, float, float) { g_frameTexts.push_back(s); }
+    int  FrameTextH(void*) { return 18; }
+    int  FrameTextW(void*, const char*) { return 40; }
+}
+
+TEST(UiScrollFrame, QuietWhenAllVisible) {
+    g_barRects.clear(); g_frameTexts.clear();
+    DrawContext dc = MakeBarContext();
+    dc.DrawText = FrameText; dc.DrawTextColor = FrameTextColor; dc.TextHeight = FrameTextH; dc.TextWidth = FrameTextW;
+    UiStyle st;
+    UiDrawScrollFrame(&dc, RECT{ 0, 0, 200, 150 }, 10, 0, 5, 5, st);
+    EXPECT_EQ(g_barRects.size(), 4u);        // 薄い枠だけ（上下左右）
+    EXPECT_TRUE(g_frameTexts.empty());       // 「▼」は出さない
+}
+
+TEST(UiScrollFrame, ShowsRestWhileMoreBelow) {
+    g_barRects.clear(); g_frameTexts.clear();
+    DrawContext dc = MakeBarContext();
+    dc.DrawText = FrameText; dc.DrawTextColor = FrameTextColor; dc.TextHeight = FrameTextH; dc.TextWidth = FrameTextW;
+    UiStyle st;
+    UiDrawScrollFrame(&dc, RECT{ 0, 0, 200, 150 }, 10, 2, 5, 10, st);
+    ASSERT_EQ(g_frameTexts.size(), 1u);
+    EXPECT_EQ(g_frameTexts[0], std::string("▼"));   // 件数は出さない（まだ下にあることだけ伝える）
+    // 帯はスクロールバーに掛けない
+    for (const RECT& r : g_barRects) EXPECT_LE(r.right, 200);
+}
+
+TEST(UiScrollFrame, NoRestAtBottom) {
+    g_barRects.clear(); g_frameTexts.clear();
+    DrawContext dc = MakeBarContext();
+    dc.DrawText = FrameText; dc.DrawTextColor = FrameTextColor; dc.TextHeight = FrameTextH; dc.TextWidth = FrameTextW;
+    UiStyle st;
+    UiDrawScrollFrame(&dc, RECT{ 0, 0, 200, 150 }, 10, 5, 5, 10, st);   // 一番下まで来た
+    EXPECT_TRUE(g_frameTexts.empty());
+    EXPECT_EQ(g_barRects.size(), 4u);        // 目立つ枠は残す（まだ上に戻れる）
+}
+
+// --- 検索の書き方（UiQuery）-------------------------------------------
+// 語＝名前、@語＝持ち主、#語＝キー。空白＝かつ、|＝または、-＝除く
+
+TEST(UiQuery, EmptyMatchesAll) {
+    EXPECT_TRUE(UiQuery::Parse("").Match("端末", "DataDiver", "Ctrl+Alt+T"));
+    EXPECT_TRUE(UiQuery::Parse("   ").Empty());
+}
+
+TEST(UiQuery, PlainWordIsName) {
+    const UiQuery q = UiQuery::Parse("端末");
+    EXPECT_TRUE(q.Match("端末", "DataDiver", "Ctrl+Alt+T"));
+    EXPECT_FALSE(q.Match("お店", "端末プラグイン", "Ctrl+Alt+T"));   // 持ち主の名前には当てない
+}
+
+TEST(UiQuery, AtIsOwnerAndHashIsKey) {
+    EXPECT_TRUE(UiQuery::Parse("@data").Match("端末", "DataDiver", "Ctrl+Alt+T"));
+    EXPECT_FALSE(UiQuery::Parse("@data").Match("data", "基盤", "Ctrl+Alt+T"));
+    EXPECT_TRUE(UiQuery::Parse("#alt+t").Match("端末", "DataDiver", "Ctrl+Alt+T"));
+    EXPECT_FALSE(UiQuery::Parse("#f5").Match("端末", "DataDiver", "Ctrl+Alt+T"));
+}
+
+TEST(UiQuery, SpaceIsAndBarIsOr) {
+    const UiQuery both = UiQuery::Parse("@data #m");
+    EXPECT_TRUE(both.Match("お店", "DataDiver", "Ctrl+Alt+M"));
+    EXPECT_FALSE(both.Match("端末", "DataDiver", "Ctrl+Alt+T"));
+    const UiQuery either = UiQuery::Parse("端末 | お店");
+    EXPECT_TRUE(either.Match("端末", "DataDiver", ""));
+    EXPECT_TRUE(either.Match("お店 出す／しまう", "DataDiver", ""));
+    EXPECT_FALSE(either.Match("亀裂を出す", "DataDiver", ""));
+}
+
+TEST(UiQuery, MinusExcludes) {
+    const UiQuery q = UiQuery::Parse("@data -#f");
+    EXPECT_TRUE(q.Match("端末", "DataDiver", "Ctrl+Alt+T"));
+    EXPECT_FALSE(q.Match("亀裂を出す", "DataDiver", "Ctrl+Alt+F5"));
+}
+
+// 日本語入力のまま打った全角の記号・空白も同じに扱う
+TEST(UiQuery, FullWidthSymbols) {
+    const UiQuery q = UiQuery::Parse("＠ｄａｔａ　＃ｍ");
+    EXPECT_TRUE(q.Match("お店", "DataDiver", "Ctrl+Alt+M"));
+    EXPECT_TRUE(UiQuery::Parse("端末｜お店").Match("お店", "", ""));
+}
+
+// 打ちかけの記号だけの語は無視する（"@" と打った瞬間に何も出なくならないように）
+TEST(UiQuery, LoneSymbolIsIgnored) {
+    EXPECT_TRUE(UiQuery::Parse("@").Match("端末", "DataDiver", ""));
+    EXPECT_TRUE(UiQuery::Parse("端末 #").Match("端末", "DataDiver", ""));
+}
+
 // --- テキスト入力 -----------------------------------------------------
 // 文字はホストの文字入力から MsTextEvent で届く。ここでは届いた後の編集だけを見る。
 // （ホストとのやり取り・選択・元に戻すは TextInputTest.cpp で見ている）

@@ -391,3 +391,16 @@ TEST(HotkeyDebug, SkippedKeyDoesNotFireOrConsume) {
 	EXPECT_FALSE(m.OnKeyDown(c.mods, c.vk, [](int) { return true; }));
 	EXPECT_TRUE(m.TakeFired().empty());
 }
+
+// --- 説明（desc）---------------------------------------------------------
+// キー設定の詳細欄に出す。省略できる（無ければ空）
+
+TEST(HotkeyDesc, ReadsDescription) {
+    HotkeyManager m;
+    m.LoadFromText(R"({ "hotkeys": [
+        { "id": "a", "name": "端末", "key": "Ctrl+Alt+T", "desc": "端末を開く／閉じる" },
+        { "id": "b", "name": "お店", "key": "Ctrl+Alt+M" } ] })", 2);
+    ASSERT_EQ(m.Entries().size(), 2u);
+    EXPECT_EQ(m.Entries()[0].desc, "端末を開く／閉じる");
+    EXPECT_TRUE(m.Entries()[1].desc.empty());
+}

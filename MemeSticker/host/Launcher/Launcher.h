@@ -5,6 +5,11 @@
 //   ・選んだプラグインの詳細（作者・バージョン・説明）を見せる
 //   ・plugins フォルダの再読み込み（DLLの抜き差しを反映）
 //
+//   画面の作りは基盤の画面（ランチャー・キー設定・設定）でそろえる：
+//     1段目 … 画面の名前と、別の画面へのボタン（設定・キー設定）と ×
+//     2段目 … 一覧への操作（読込失敗も出す・再読み込み・フォルダを開く）。数は列の見出しの「名前」の横
+//     列の見出し・一覧（はみ出したら枠を目立たせ、下にまだあれば「▼」）・枠で囲んだ詳細欄
+//
 //   サーフェスは用途ごとに分ける（1枚に詰め込まない）。台帳が持つ
 //   移動・重なり順・表示切替をそのまま使えるようにするため。
 //
@@ -77,9 +82,12 @@ private:
 
     // UI部品（状態だけ持つ。描画は Draw が行う）
     // 行の中のボタン矩形（描画と判定で同じものを使う）
-    struct RowRects { RECT vis, icon, name, status, start, stop; };
+    // 状態は文字で出し（▶ 動作中／■ 停止）、操作は今できる方だけのボタン1つ（停止／起動）
+    struct RowRects { RECT vis, icon, name, status, run; };
     RowRects RowLayout(int i) const;
-    RECT DescRect() const;     // 詳細の説明欄（行の高さから決まるので実測値を使う）
+    RECT DescRect() const;     // 詳細の説明欄
+    int  DescRows() const;     // 説明欄に入る行数（行の高さは直近に描いた時の実測値）
+    LONG ListHotBottom() const;   // 一覧のボタンを押せる下端（「▼」の帯の上）
     void ApplyRowRects();      // 行ボタンの矩形を今のスクロール位置に合わせる
     bool ClearHoverStates();   // ホバー・押下を解除（手前に隠れた時。変化があれば true）
 
@@ -94,13 +102,13 @@ private:
     UiButton m_btnShowRejected; // 読み込めなかったものを一覧に出すかの切替
     UiButton m_btnSettings;     // 設定画面を開く
     UiButton m_btnHotkeys;      // キー設定画面を開く
+    UiButton m_btnClose;        // ×：ランチャーをしまう（ホットキーと同じ）
     std::function<void()> m_openSettings;
     std::function<void()> m_openHotkeys;
 
     // 行ごとのボタン。項目数に合わせて作り直す（押下状態を行ごとに持つため）
     std::vector<UiButton> m_btnVis;     // 表示／非表示のトグル
-    std::vector<UiButton> m_btnStart;   // 起動
-    std::vector<UiButton> m_btnStop;    // 終了
+    std::vector<UiButton> m_btnRun;     // 起動／停止（今できる方）
 
     std::vector<PluginManager::PluginInfo> m_items;   // 表示中の一覧
 };
