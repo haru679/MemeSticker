@@ -23,7 +23,7 @@ namespace {
 
     const int kVisW    = 34;    // 表示トグル
     const int kIconW   = 26;    // 一覧のアイコン
-    const int kNameW   = 330;   // 名前（固定幅・見切る）
+    const int kNameW   = 200;   // 名前（固定幅・見切る）。オーバーレイでよく出し入れするので、邪魔にならない幅に詰める
     const int kStatusW = 82;    // 状態（▶ 動作中／■ 停止。ボタンではなく表示のみ）
     const int kBtnW    = 68;    // 起動／停止
     const int kIconBig = 64;    // 詳細のアイコン

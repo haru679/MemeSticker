@@ -54,6 +54,9 @@
 namespace {
 
 	const wchar_t* kClassName = L"MemeStickerHost";
+	// 多重起動を止める印（同じログインの中で1つ）と、2つ目が動いている方へ送る知らせ
+	const wchar_t* kSingleInstanceName = L"Local\\MemeSticker.Host";
+	UINT g_msgSecondLaunch = 0;
 	const wchar_t* kDesktopClassName = L"MemeStickerDesktop";   // デスクトップ層のウィンドウ
 	const wchar_t* kFullClassName = L"MemeStickerFullscreen";    // 疑似フルスクリーン層のウィンドウ
 	// オーバーレイのタイマー：Win+D でデスクトップ層のウィンドウが隠された時に、少し後に出し直す
@@ -982,6 +985,16 @@ void RunHotkey(const std::string& id)
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+	// 2つ目の MemeSticker を起動しようとした時の知らせ（wWinMain）。動いている方でランチャーを出し、
+	// 動いていることを伝える（起動し直したつもりの人が、何も出ずに迷わないように）
+	if (g_msgSecondLaunch != 0 && uMsg == g_msgSecondLaunch) {
+		if (!g_overlayVisible) RunHotkey("overlay");
+		g_launcher.SetVisible(true);   // 出ていても一番手前へ
+		g_notify.Show("MemeSticker はもう動いています");
+		g_needsRedraw = true;
+		return 0;
+	}
+
 	switch (uMsg)
 	{
 
@@ -1305,6 +1318,16 @@ static bool IsDevModeLaunch()
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 {
+	// 多重起動を止める。2つ動くと、フック・ホットキー・プラグインの保存が二重になり、同じ物が重なって見える。
+	// 2つ目は、動いている方にランチャーを出してもらって終わる。印はこのプロセスが終わるまで持つ（閉じない）
+	g_msgSecondLaunch = RegisterWindowMessageW(L"MemeSticker.SecondLaunch");
+	HANDLE single = CreateMutexW(nullptr, FALSE, kSingleInstanceName);
+	if (single && GetLastError() == ERROR_ALREADY_EXISTS) {
+		if (HWND running = FindWindowW(kClassName, nullptr)) PostMessageW(running, g_msgSecondLaunch, 0, 0);
+		CloseHandle(single);
+		return 0;
+	}
+
 	// DPIスケーリング環境でも物理ピクセルで扱う宣言（マニフェストでも可）
 	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
