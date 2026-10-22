@@ -20,6 +20,31 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="StickerPlugin.cpp" />
+    <ClCompile Include="logic\Canvas.cpp" />
+    <ClCompile Include="logic\Display.cpp" />
+    <ClCompile Include="logic\Editing.cpp" />
+    <ClCompile Include="logic\Layouts.cpp" />
+    <ClCompile Include="logic\Library.cpp" />
+    <ClCompile Include="logic\Presets.cpp" />
+    <ClCompile Include="store\StickerStore.cpp" />
+    <ClCompile Include="ui\EditorPanel.cpp" />
+    <ClCompile Include="ui\ManagerPanel.cpp" />
+    <ClCompile Include="ui\PanelParts.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="StickerDefs.h" />
+    <ClInclude Include="StickerState.h" />
+    <ClInclude Include="logic\Canvas.h" />
+    <ClInclude Include="logic\Display.h" />
+    <ClInclude Include="logic\Editing.h" />
+    <ClInclude Include="logic\Layouts.h" />
+    <ClInclude Include="logic\Library.h" />
+    <ClInclude Include="logic\Presets.h" />
+    <ClInclude Include="platform\FileUtil.h" />
+    <ClInclude Include="store\StickerStore.h" />
+    <ClInclude Include="ui\EditorPanel.h" />
+    <ClInclude Include="ui\ManagerPanel.h" />
+    <ClInclude Include="ui\PanelParts.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

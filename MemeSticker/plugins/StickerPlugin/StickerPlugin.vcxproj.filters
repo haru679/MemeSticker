@@ -1,0 +1,87 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="platform">
+      <UniqueIdentifier>{8c8a3bcd-39df-5bed-a0d6-6050d894031d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="store">
+      <UniqueIdentifier>{b3b4887d-547b-5d1b-89f0-ac52af00c707}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="logic">
+      <UniqueIdentifier>{f5803bd5-3bc8-5e2f-bf8a-d6dca6f24a29}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ui">
+      <UniqueIdentifier>{20161d81-1446-5fdf-b46d-775c33dbd397}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="StickerPlugin.cpp" />
+    <ClCompile Include="logic\Canvas.cpp">
+      <Filter>logic</Filter>
+    </ClCompile>
+    <ClCompile Include="logic\Display.cpp">
+      <Filter>logic</Filter>
+    </ClCompile>
+    <ClCompile Include="logic\Editing.cpp">
+      <Filter>logic</Filter>
+    </ClCompile>
+    <ClCompile Include="logic\Layouts.cpp">
+      <Filter>logic</Filter>
+    </ClCompile>
+    <ClCompile Include="logic\Library.cpp">
+      <Filter>logic</Filter>
+    </ClCompile>
+    <ClCompile Include="logic\Presets.cpp">
+      <Filter>logic</Filter>
+    </ClCompile>
+    <ClCompile Include="store\StickerStore.cpp">
+      <Filter>store</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\EditorPanel.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\ManagerPanel.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\PanelParts.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="StickerDefs.h" />
+    <ClInclude Include="StickerState.h" />
+    <ClInclude Include="logic\Canvas.h">
+      <Filter>logic</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\Display.h">
+      <Filter>logic</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\Editing.h">
+      <Filter>logic</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\Layouts.h">
+      <Filter>logic</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\Library.h">
+      <Filter>logic</Filter>
+    </ClInclude>
+    <ClInclude Include="logic\Presets.h">
+      <Filter>logic</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\FileUtil.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="store\StickerStore.h">
+      <Filter>store</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\EditorPanel.h">
+      <Filter>ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\ManagerPanel.h">
+      <Filter>ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\PanelParts.h">
+      <Filter>ui</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>
