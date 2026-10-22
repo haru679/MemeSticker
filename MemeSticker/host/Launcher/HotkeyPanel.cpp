@@ -3,7 +3,7 @@
 #include "InputState.h"
 #include "PlacementResolve.h"
 #include "ConfigPaths.h"
-#include "TextInput.h"
+#include "HostTextApi.h"
 #include <cstdio>
 #include <algorithm>
 
@@ -20,7 +20,7 @@ namespace {
 
     const int kNameW  = 220;   // 機能名（見切る。省略しない名前は詳細欄に出す）
     const int kKeyW   = 200;   // 今の割り当て（重なりの札も入る）
-    const int kMiniW  = 58;    // 消す／既定に
+    const int kMiniW  = 64;    // Clear／Default
     const int kRunW   = 56;    // 実行
     const int kSaveW  = 74;    // 保存
     const int kCloseW = 32;    // ×
@@ -62,31 +62,6 @@ namespace {
     }
     const int kPanelH = (int)DetailRect().bottom + kPad;
 
-    //--- 検索の欄を UiTextInput に繋ぐ窓口 --------------------------------
-    // UiTextInput は HostApi（プラグインの窓口）で文字入力を頼む。基盤の画面にはその窓口が無いので、
-    // 基盤の文字入力（TextInput）を「基盤の持ち主」として呼ぶ関数を、同じ形で差す。
-    // host には TextInput* を入れる。
-    TextInput* TextOf(void* host) { return static_cast<TextInput*>(host); }
-    void ApiBegin(void* host, int surfaceId, int x, int y, int h, int ime) {
-        TextOf(host)->Begin(MEMESTICKER_HOST_PLUGINID, surfaceId, x, y, h, ime != 0);
-    }
-    void ApiEnd(void* host) { TextOf(host)->End(MEMESTICKER_HOST_PLUGINID); }
-    int ApiIsActive(void* host, int surfaceId) {
-        return TextOf(host)->IsActive(MEMESTICKER_HOST_PLUGINID, surfaceId) ? 1 : 0;
-    }
-    int ApiPoll(void* host, MsTextEvent* out) {
-        return (out && TextOf(host)->Poll(MEMESTICKER_HOST_PLUGINID, *out)) ? 1 : 0;
-    }
-    int ApiGetClip(void* host, char* out, int size) {
-        if (!out || size <= 0) return 0;
-        out[0] = '\0';
-        if (TextOf(host)->Owner() != MEMESTICKER_HOST_PLUGINID) return 0;
-        return TextOf(host)->GetClipboardUtf8(out, size);
-    }
-    void ApiSetClip(void* host, const char* utf8) {
-        if (TextOf(host)->Owner() == MEMESTICKER_HOST_PLUGINID) TextOf(host)->SetClipboardUtf8(utf8);
-    }
-    int ApiBlink(void*) { return TextInput::CaretBlinkMs(); }
 }
 
 HotkeyPanel::RowRects HotkeyPanel::RowLayout(int i) const
@@ -131,10 +106,12 @@ void HotkeyPanel::ApplyRowRects()
         const Row& row = m_rows[(size_t)m_view[i].row];
         const bool assigned = row.entryIndex >= 0 && row.entryIndex < (int)entries.size()
             && entries[(size_t)row.entryIndex].combo.IsAssigned();
+        const bool isDefault = row.entryIndex >= 0 && row.entryIndex < (int)entries.size()
+            && entries[(size_t)row.entryIndex].combo == entries[(size_t)row.entryIndex].defaultCombo;
         m_btnRun[i].rect   = r.run;
         m_btnKey[i].rect   = r.key;
-        m_btnClear[i].rect = assigned ? r.clear : none;   // キーが無ければ「消す」は押せない
-        m_btnReset[i].rect = r.reset;
+        m_btnClear[i].rect = assigned ? r.clear : none;     // キーが無ければ Clear は押せない
+        m_btnReset[i].rect = isDefault ? none : r.reset;    // 既定のままなら Default は出さない（設定と同じ）
     }
 }
 
@@ -333,16 +310,7 @@ bool HotkeyPanel::PumpText()
     const double delta = m_lastTickMs ? (double)(now - m_lastTickMs) : 0.0;
     m_lastTickMs = now;
     if (!m_text) return false;
-    if (!m_textApi.host) {
-        m_textApi.host = m_text;
-        m_textApi.BeginTextInput = &ApiBegin;
-        m_textApi.EndTextInput = &ApiEnd;
-        m_textApi.IsTextInputActive = &ApiIsActive;
-        m_textApi.PollTextEvent = &ApiPoll;
-        m_textApi.GetClipboardText = &ApiGetClip;
-        m_textApi.SetClipboardText = &ApiSetClip;
-        m_textApi.GetCaretBlinkMs = &ApiBlink;
-    }
+    if (!m_textApi.host) HostTextApi::Init(m_textApi, m_text);
     UiTextField* fields[] = { &m_search };
     bool changed = m_searchInput.Pump(&m_textApi, m_surfaceId, fields, 1, delta);
     if (m_search.text != m_appliedQuery) { RebuildView(); changed = true; }
@@ -697,9 +665,9 @@ void HotkeyPanel::Draw(const DrawContext* dc)
         // 保存していない変更がある時は、保存を目立たせる
         const UiColor& c = m_btnSave.pressed ? m_style.itemActive : (m_btnSave.hovered ? m_style.itemHover : m_style.selected);
         dc->FillRect(dc->impl, m_btnSave.rect, c.r, c.g, c.b, c.a);
-        UiDrawTextCentered(dc, m_btnSave.rect, "保存 *");
+        UiDrawTextCentered(dc, m_btnSave.rect, "Save *");
     }
-    else UiDrawButton(dc, m_btnSave, "保存", m_style);
+    else UiDrawButton(dc, m_btnSave, "Save", m_style);
     UiDrawButton(dc, m_btnClose, "×", m_style);
     dc->FillRect(dc->impl, RECT{ kPad, TitleLineY(), kPanelW - kPad, TitleLineY() + 1 },
         m_style.dim.r, m_style.dim.g, m_style.dim.b, 0.3f);
@@ -733,7 +701,7 @@ void HotkeyPanel::Draw(const DrawContext* dc)
         const RowRects r = RowLayout(0);
         UiDrawTextColored(dc, "機能", (int)r.name.left + 4, (int)col.top, m_style.dim);
         UiDrawTextColored(dc, "キー", (int)r.key.left + 4, (int)col.top, m_style.dim);
-        sprintf_s(buf, "%d 件", (int)std::count_if(m_view.begin(), m_view.end(), [](const ViewRow& v) { return !v.isHeader; }));
+        sprintf_s(buf, "%d", (int)std::count_if(m_view.begin(), m_view.end(), [](const ViewRow& v) { return !v.isHeader; }));
         const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, buf) : 40;
         UiDrawTextColored(dc, buf, (int)col.right - tw, (int)col.top, m_style.dim);
     }
@@ -752,7 +720,7 @@ void HotkeyPanel::Draw(const DrawContext* dc)
             dc->FillRect(dc->impl, RECT{ rowRc.left, rowRc.top, rowRc.left + 4, rowRc.bottom },
                 m_style.accent.r, m_style.accent.g, m_style.accent.b, m_style.accent.a);
             UiDrawTextClipped(dc, rowRc, m_view[(size_t)i].title.c_str(), 12);
-            sprintf_s(buf, "%d 件", m_view[(size_t)i].count);
+            sprintf_s(buf, "%d", m_view[(size_t)i].count);
             const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, buf) : 40;
             UiDrawTextColored(dc, buf, (int)rowRc.right - 8 - tw, UiTextTop(dc, rowRc), m_style.dim);
             continue;
@@ -826,15 +794,15 @@ void HotkeyPanel::Draw(const DrawContext* dc)
         }
         else UiDrawTextCentered(dc, r.key, HotkeyDisplayString(e.combo).c_str());
 
-        // 消す（キーが無ければ押せないので薄く）・既定に
-        if (e.combo.IsAssigned()) drawAt(m_btnClear[i], r.clear, "消す");
+        // Clear（キーが無ければ押せないので薄く）・Default
+        if (e.combo.IsAssigned()) drawAt(m_btnClear[i], r.clear, "Clear");
         else {
             dc->FillRect(dc->impl, r.clear, m_style.item.r, m_style.item.g, m_style.item.b, m_style.item.a * 0.4f);
-            const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, "消す") : 30;
-            UiDrawTextColored(dc, "消す", (int)(r.clear.left + r.clear.right) / 2 - tw / 2, UiTextTop(dc, r.clear),
+            const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, "Clear") : 30;
+            UiDrawTextColored(dc, "Clear", (int)(r.clear.left + r.clear.right) / 2 - tw / 2, UiTextTop(dc, r.clear),
                 UiColor{ 1, 1, 1, 0.3f });
         }
-        drawAt(m_btnReset[i], r.reset, "既定に");
+        if (!(e.combo == e.defaultCombo)) drawAt(m_btnReset[i], r.reset, "Default");
     }
     if (m_view.empty()) {
         const char* msg = m_search.text.empty() ? "この表示に当てはまる機能はありません" : "見つかりません（「全部」にすると広く探せます）";

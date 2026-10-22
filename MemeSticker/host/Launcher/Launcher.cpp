@@ -31,7 +31,7 @@ namespace {
     const int kCloseW  = 32;    // ×
     const int kKeysW   = 84;    // キー設定画面を開く
     const int kSettingsW = 64;  // 設定画面を開く
-    const int kReloadW = 106;
+    const int kReloadW = 84;
     const int kOpenDirW = 142;  // plugins フォルダを開く
     const int kRejectW  = 160;  // 読込失敗も出す（チェック欄）
 
@@ -422,7 +422,7 @@ void Launcher::Draw(const DrawContext* dc)
             dc->FillRect(dc->impl, RECT{ box.left + 3, box.top + 3, box.right - 3, box.bottom - 3 },
                 m_style.accent.r, m_style.accent.g, m_style.accent.b, 1.0f);
         UiDrawTextIn(dc, RECT{ box.right, b.rect.top, b.rect.right, b.rect.bottom }, "読込失敗も出す", 6);
-        UiDrawButton(dc, m_btnReload, "再読み込み", m_style);
+        UiDrawButton(dc, m_btnReload, "Reload", m_style);
         UiDrawButton(dc, m_btnOpenDir, "フォルダを開く", m_style);
     }
 
@@ -485,7 +485,7 @@ void Launcher::Draw(const DrawContext* dc)
         drawAt(m_btnRun[i], r.run, it.running ? "停止" : "起動");
     }
     if (m_items.empty())
-        UiDrawTextColored(dc, "plugins フォルダに DLL を入れて「再読み込み」", (int)m_list.rect.left + 10,
+        UiDrawTextColored(dc, "plugins フォルダに DLL を入れて Reload", (int)m_list.rect.left + 10,
             UiTextTop(dc, m_list.RowRect(0)), m_style.dim);
 
     // 一覧のスクロール：はみ出している時だけ、つまみと目立つ枠と「▼」

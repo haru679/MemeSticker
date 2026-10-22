@@ -1513,6 +1513,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_settingsPanel.SetRefreshHz(g_refreshHz);
 	g_settingsPanel.Create(g_surfaces, g_pluginManager, g_hostSettings, g_hostInput,
 		g_cursorX, g_cursorY, g_wheelNotches, g_configDir);
+	g_settingsPanel.SetTextInput(&g_textInput);   // 検索の欄に打てるように（基盤の持ち主として使う）
 
 	// ランチャーのヘッダから設定画面・キー設定画面を開けるようにする
 	// （ホットキーを覚えていなくても辿り着ける。既に出ていれば手前に出すだけ）

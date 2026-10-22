@@ -158,6 +158,9 @@
     <ClInclude Include="Hotkey\HotkeyManager.h">
       <Filter>Hotkey</Filter>
     </ClInclude>
+    <ClInclude Include="Launcher\HostTextApi.h">
+      <Filter>Launcher</Filter>
+    </ClInclude>
     <ClInclude Include="Launcher\HotkeyPanel.h">
       <Filter>Launcher</Filter>
     </ClInclude>

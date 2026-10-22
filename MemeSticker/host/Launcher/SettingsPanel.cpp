@@ -7,44 +7,51 @@
 #include "InputState.h"
 #include "PlacementResolve.h"
 #include "AutoStart.h"
+#include "HostTextApi.h"
 #include <algorithm>
 
 namespace {
     const int kPad      = 16;
-    const int kHeaderH  = 34;
+    const int kTitleH   = 32;   // 1段目：画面の名前・Save・×
+    const int kSearchH  = 30;   // 2段目：検索の欄と「@ プラグイン」
+    const int kFilterH  = 28;   // 3段目：表示の切替
+    const int kColH     = 20;   // 列の見出し
     const int kRowH     = 32;
     const int kListRows = 10;
     const int kGap      = 10;
-    const int kScrollW  = 8;
+    const int kScrollW  = 10;
 
-    const int kNameW   = 300;   // 項目名（見切る）
-    const int kToggleW = 130;   // ON/OFF
-    const int kMiniW   = 62;    // 既定に戻す
+    const int kNameW   = 270;   // 項目名（見切る。省略しない名前は詳細欄に出す）
+    const int kToggleW = 180;   // 値（ON/OFF・選択肢。「モニターに合わせる」が入る幅）
+    const int kMiniW   = 74;    // Default
     const int kSaveW   = 74;
-    const int kCloseW  = 34;    // ✕
+    const int kCloseW  = 32;    // ×
+    const int kAtW     = 124;   // 「@ プラグイン」
 
     const int kPanelW = kPad + kNameW + kGap + kToggleW + kGap + kMiniW + kGap + kScrollW + kPad;
-    const int kNoteH  = 44;     // 注記の欄（2行）
-    const int kPanelH = kPad + kHeaderH + kGap + kRowH * kListRows + kGap + kNoteH + kPad;
+    const int kNoteH  = 132;    // 詳細欄（名前＋注記3行）
 
+    const char* const kFilterLabel[] = { "全部", "変更済み" };
 
-    RECT HeaderRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kHeaderH }; }
-    RECT CloseRect() {
-        const RECT h = HeaderRect();
-        return RECT{ h.right - kCloseW, h.top, h.right, h.bottom };
-    }
-    RECT SaveRect() {
-        const RECT c = CloseRect();
-        return RECT{ c.left - kGap - kSaveW, c.top, c.left - kGap, c.bottom };
-    }
+    RECT TitleRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kTitleH }; }
+    RECT CloseRect() { const RECT t = TitleRect(); return RECT{ t.right - kCloseW, t.top, t.right, t.bottom }; }
+    RECT SaveRect() { const RECT c = CloseRect(); return RECT{ c.left - kGap - kSaveW, c.top, c.left - kGap, c.bottom }; }
+    LONG TitleLineY() { return TitleRect().bottom + 5; }
+
+    RECT SearchRowRect() { const LONG t = TitleLineY() + 7; return RECT{ kPad, t, kPanelW - kPad, t + kSearchH }; }
+    RECT AtRect() { const RECT s = SearchRowRect(); return RECT{ s.right - kAtW, s.top, s.right, s.bottom }; }
+    RECT SearchRect() { const RECT s = SearchRowRect(); const RECT a = AtRect(); return RECT{ s.left, s.top, a.left - 6, s.bottom }; }
+    RECT FilterRowRect() { const LONG t = SearchRowRect().bottom + 6; return RECT{ kPad, t, kPanelW - kPad, t + kFilterH }; }
+    RECT ColumnRect() { const LONG t = FilterRowRect().bottom + 8; return RECT{ kPad, t, kPanelW - kPad, t + kColH }; }
     RECT ListRect() {
-        const LONG top = HeaderRect().bottom + kGap;
+        const LONG top = ColumnRect().bottom + 2;
         return RECT{ kPad, top, kPanelW - kPad, top + (LONG)kRowH * kListRows };
     }
     RECT NoteRect() {
         const LONG top = ListRect().bottom + kGap;
         return RECT{ kPad, top, kPanelW - kPad, top + kNoteH };
     }
+    const int kPanelH = (int)NoteRect().bottom + kPad;
 }
 
 SettingsPanel::RowRects SettingsPanel::RowLayout(int i) const
@@ -52,22 +59,35 @@ SettingsPanel::RowRects SettingsPanel::RowLayout(int i) const
     const RECT row = m_list.RowRect(i);
     RowRects r{};
     LONG x = row.left;
-    r.name   = RECT{ x, row.top, x + kNameW, row.bottom };   x = r.name.right + kGap;
-    r.toggle = RECT{ x, row.top, x + kToggleW, row.bottom }; x = r.toggle.right + kGap;
-    r.reset  = RECT{ x, row.top, x + kMiniW, row.bottom };
+    r.name   = RECT{ x, row.top, x + kNameW, row.bottom };              x += kNameW + kGap;
+    r.toggle = RECT{ x, row.top + 3, x + kToggleW, row.bottom - 3 };    x += kToggleW + kGap;
+    r.reset  = RECT{ x, row.top + 3, x + kMiniW, row.bottom - 3 };
     return r;
+}
+
+// はみ出していて下にまだ行がある時は、一覧の下端に「▼」の帯が重なる。
+// 帯の下に隠れたボタンは押せないようにする（見えない物を押させない）。
+LONG SettingsPanel::ListHotBottom() const
+{
+    const RECT l = m_list.rect;
+    const int rest = m_list.count - m_list.VisibleRows() - m_list.scroll;
+    if (m_list.count > m_list.VisibleRows() && rest > 0) return l.bottom - 1 - (m_lineHeight + 4);
+    return l.bottom;
 }
 
 void SettingsPanel::ApplyRowRects()
 {
-    for (size_t i = 0; i < m_rows.size(); ++i) {
-        if (m_rows[i].isHeader) {
-            m_btnToggle[i].rect = m_btnReset[i].rect = RECT{ 0, 0, 0, 0 };   // 見出しは押せない
+    const LONG hotBottom = ListHotBottom();
+    for (size_t i = 0; i < m_view.size(); ++i) {
+        const RECT none{ 0, 0, 0, 0 };
+        if (m_view[i].isHeader || !m_list.RowVisible((int)i)) {
+            m_btnToggle[i].rect = m_btnReset[i].rect = none;   // 見出し・見えていない行は押せない
             continue;
         }
         const RowRects r = RowLayout((int)i);
-        m_btnToggle[i].rect = r.toggle;
-        m_btnReset[i].rect  = r.reset;
+        const bool hidden = r.toggle.bottom > hotBottom;   // 帯の下に隠れた行は押せない
+        m_btnToggle[i].rect = hidden ? none : r.toggle;
+        m_btnReset[i].rect  = hidden ? none : r.reset;
     }
 }
 
@@ -88,6 +108,9 @@ void SettingsPanel::Create(SurfaceManager& surfaces, PluginManager& plugins, Hos
     m_list.rowHeight = kRowH;
     m_btnSave.rect   = SaveRect();
     m_btnClose.rect  = CloseRect();
+    m_btnAt.rect     = AtRect();
+    m_search.rect    = SearchRect();
+    m_search.maxChars = 48;
 
     RefreshRows();
 
@@ -111,8 +134,14 @@ void SettingsPanel::SetVisible(bool v)
 {
     if (!v) StopLayoutEdit();   // 閉じたら位置の変更も終える
     m_quitArmed = false;
-    // 保存せずに閉じたら、保存してある状態に戻す（✕・ホットキー・ランチャーのどれでも同じ）
+    // 保存せずに閉じたら、保存してある状態に戻す（×・ホットキー・ランチャーのどれでも同じ）
     if (!v && m_visible && m_unsaved) DiscardAll();
+    if (!v && m_search.focused) {
+        // 打っている途中で閉じたら確定して、文字入力を返す
+        m_search.Commit();
+        if (m_textApi.EndTextInput) m_textApi.EndTextInput(m_textApi.host);
+        m_searchInput.active = false;
+    }
     m_visible = v;
     // 自動起動はタスクマネージャーでも変えられるので、開くたびに今の状態を読み直す
     if (v && !m_unsaved) m_host->autoStart = AutoStart::IsEnabled();
@@ -121,10 +150,11 @@ void SettingsPanel::SetVisible(bool v)
     m_dirty = true;
 }
 
-// 一覧を組み直す。基盤を先頭に、プラグインは表示名の A-Z 順（キー設定画面と同じ並び）。
+// 全部の項目を組み直す。基盤を先頭に、プラグインは表示名の A-Z 順（キー設定画面と同じ並び）。
 void SettingsPanel::RefreshRows()
 {
     m_rows.clear();
+    m_noteRow = -1;
 
     // 基盤の項目（先頭に見出し無しで並べる）。
     // 全体の常時描画（検証用）は Ctrl+Alt+G のその場限りの切り替えで、ここには置かない。
@@ -132,6 +162,7 @@ void SettingsPanel::RefreshRows()
         Row r;
         r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "quit";
+        r.ownerName = "基盤";
         r.label = "アプリを終了";
         r.note = "メメステを終了します（2回押し）。保存していない設定は捨てます";
         r.action = true;
@@ -141,6 +172,7 @@ void SettingsPanel::RefreshRows()
         Row r;
         r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "autoStart";
+        r.ownerName = "基盤";
         r.label = "PCの起動時に自動で起動";
         r.note = "サインインした時に起動します（ランチャーは出しません）。Save で反映。"
                  "タスクマネージャーの「スタートアップ」で無効にした時は OFF と出ます";
@@ -151,6 +183,7 @@ void SettingsPanel::RefreshRows()
         Row r;
         r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "sleepSeconds";
+        r.ownerName = "基盤";
         r.label = "放置したらスリープ";
         r.note = "操作が無い時間がこれを超えたら、描画と更新を止めます。ロック中・画面が"
                  "消えている時は、設定に関係なく止めます。押すたびに切り替わります。すぐ反映";
@@ -161,9 +194,10 @@ void SettingsPanel::RefreshRows()
         Row r;
         r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "statusPos";
+        r.ownerName = "基盤";
         r.label = "状態表示の位置";
         r.note = "値を押すと位置の変更を始め、ドラッグで動かせます。もう一度押すと終わります。"
-                 "離した位置がすぐ保存され、起動した時の位置になります。Reset で既定（右上）に戻します";
+                 "離した位置がすぐ保存され、起動した時の位置になります。Default で既定（右上）に戻します";
         r.choice = true;
         m_rows.push_back(r);
     }
@@ -171,9 +205,10 @@ void SettingsPanel::RefreshRows()
         Row r;
         r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "notifyPos";
+        r.ownerName = "基盤";
         r.label = "通知の位置";
         r.note = "値を押すと見本の枠が出て、ドラッグで動かせます。もう一度押すと終わります。"
-                 "離した位置がすぐ保存されます。Reset で既定（下の中央・タスクバーの少し上）に戻します";
+                 "離した位置がすぐ保存されます。Default で既定（下の中央・タスクバーの少し上）に戻します";
         r.choice = true;
         m_rows.push_back(r);
     }
@@ -181,6 +216,7 @@ void SettingsPanel::RefreshRows()
         Row r;
         r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "renderLimit";
+        r.ownerName = "基盤";
         r.label = "描画の上限";
         r.note = "これ以上は描かない、という天井。上限を超えない範囲で、モニターの書き換えが"
                  "割り切れる一番高い値で描く（間隔が均等になり滑らか）。押すたびに切り替わります。すぐ反映";
@@ -198,37 +234,84 @@ void SettingsPanel::RefreshRows()
 
     for (const PluginManager::PluginInfo& p : list) {
         if (!p.valid) continue;
-        Row h;
-        h.owner = p.pluginId;
-        h.label = p.displayName + (p.running ? "" : "（停止中）");
-        h.isHeader = true;
-        m_rows.push_back(h);
-
         for (const PluginManager::SettingInfo& si : m_plugins->Settings(p.pluginId)) {
             Row r;
             r.owner = p.pluginId;
             r.key = si.key;
             r.label = si.label;
             r.note = si.note;   // 固定の説明も含めて PluginManager が決める
+            r.ownerName = p.displayName;
+            r.running = p.running;
             m_rows.push_back(r);
         }
     }
+    RebuildView();
+}
 
-    m_list.count = (int)m_rows.size();
-    m_btnToggle.assign(m_rows.size(), UiButton{});
-    m_btnReset.assign(m_rows.size(), UiButton{});
+// 検索・表示から、一覧に出す行を組み直す。持ち主が変わるところに見出し（件数付き）を挟む
+void SettingsPanel::RebuildView()
+{
+    m_appliedQuery = m_search.text;
+    const UiQuery q = UiQuery::Parse(m_appliedQuery.c_str());
+    std::vector<int> hits;
+    for (int i = 0; i < (int)m_rows.size(); ++i) {
+        const Row& r = m_rows[(size_t)i];
+        if (m_filter == kChanged && !IsChanged(i)) continue;
+        if (!q.Match(r.label.c_str(), r.ownerName.c_str(), "")) continue;
+        hits.push_back(i);
+    }
+    m_view.clear();
+    for (size_t k = 0; k < hits.size(); ) {
+        const int owner = m_rows[(size_t)hits[k]].owner;
+        size_t end = k;
+        while (end < hits.size() && m_rows[(size_t)hits[end]].owner == owner) ++end;
+        ViewRow h;
+        h.isHeader = true;
+        h.title = m_rows[(size_t)hits[k]].ownerName;
+        h.running = m_rows[(size_t)hits[k]].running;
+        h.count = (int)(end - k);
+        m_view.push_back(h);
+        for (; k < end; ++k) { ViewRow v; v.row = hits[k]; m_view.push_back(v); }
+    }
+    m_list.count = (int)m_view.size();
+    m_btnToggle.assign(m_view.size(), UiButton{});
+    m_btnReset.assign(m_view.size(), UiButton{});
     m_list.ScrollBy(0);
     ApplyRowRects();
     m_dirty = true;
 }
 
+bool SettingsPanel::IsChanged(int row) const
+{
+    if (row < 0 || row >= (int)m_rows.size()) return false;
+    const Row& r = m_rows[(size_t)row];
+    if (r.action) return false;
+    if (r.choice) return !ChoiceIsDefault(r.key);
+    const Value v = ValueOf(row);
+    return v.ok && v.value != v.def;
+}
+
+// 検索の欄の文字入力。基盤の文字入力を、基盤の持ち主として使う（キー設定と同じ）
+bool SettingsPanel::PumpText()
+{
+    const unsigned long long now = GetTickCount64();
+    const double delta = m_lastTickMs ? (double)(now - m_lastTickMs) : 0.0;
+    m_lastTickMs = now;
+    if (!m_text) return false;
+    if (!m_textApi.host) HostTextApi::Init(m_textApi, m_text);
+    UiTextField* fields[] = { &m_search };
+    bool changed = m_searchInput.Pump(&m_textApi, m_surfaceId, fields, 1, delta);
+    if (m_search.text != m_appliedQuery) { RebuildView(); changed = true; }
+    return changed;
+}
+
 SettingsPanel::Value SettingsPanel::ValueOf(int row) const
 {
     Value v;
-    if (row < 0 || row >= (int)m_rows.size() || m_rows[row].isHeader) return v;
-    const Row& r = m_rows[row];
+    if (row < 0 || row >= (int)m_rows.size()) return v;
+    const Row& r = m_rows[(size_t)row];
 
-    if (r.owner == MEMESTICKER_HOST_PLUGINID) return v;   // 基盤の項目は今は無い（スリープで足す）
+    if (r.owner == MEMESTICKER_HOST_PLUGINID) return v;   // 基盤の項目は選択肢（Choice…）で扱う
     for (const PluginManager::SettingInfo& si : m_plugins->Settings(r.owner)) {
         if (si.key != r.key) continue;
         v.value = si.value; v.def = si.defValue; v.locked = si.locked; v.ok = true;
@@ -239,14 +322,14 @@ SettingsPanel::Value SettingsPanel::ValueOf(int row) const
 
 bool SettingsPanel::SetValue(int row, bool value)
 {
-    const Row& r = m_rows[row];
-    if (r.owner == MEMESTICKER_HOST_PLUGINID) return false;   // 基盤の項目は今は無い
+    const Row& r = m_rows[(size_t)row];
+    if (r.owner == MEMESTICKER_HOST_PLUGINID) return false;
     return m_plugins->SetSetting(r.owner, r.key, value);
 }
 
 bool SettingsPanel::ResetValue(int row)
 {
-    const Row& r = m_rows[row];
+    const Row& r = m_rows[(size_t)row];
     if (r.owner == MEMESTICKER_HOST_PLUGINID) return false;
     return m_plugins->ResetSetting(r.owner, r.key);
 }
@@ -285,24 +368,28 @@ bool SettingsPanel::Update()
 {
     if (!m_visible) return false;
 
+    bool changed = PumpText();
+
     Placement pl{};
-    if (!m_surfaces->GetPlacement(m_surfaceId, pl)) return false;
+    if (!m_surfaces->GetPlacement(m_surfaceId, pl)) return changed;
     const RECT abs = resolveToAbsolute(pl, m_surfaces->MonitorRect());
     const int mx = *m_cursorX - abs.left;
     const int my = *m_cursorY - abs.top;
 
     // 重なり順を尊重する。最前面が自分でなければ操作を受けない
     if (m_surfaces->TopmostIdAt(*m_cursorX, *m_cursorY) != m_surfaceId) {
-        bool changed = false;
         auto clear = [&](UiButton& b) {
             if (b.hovered || b.pressed) changed = true;
             b.hovered = false; b.pressed = false;
             };
         for (auto& b : m_btnToggle) clear(b);
         for (auto& b : m_btnReset)  clear(b);
+        for (auto& b : m_btnFilter) clear(b);
         clear(m_btnSave);
         clear(m_btnClose);
+        clear(m_btnAt);
         if (m_list.hoveredRow != -1) { m_list.hoveredRow = -1; changed = true; }
+        if (m_search.hovered) { m_search.hovered = false; changed = true; }
         if (m_dirty) { m_dirty = false; return true; }
         return changed;
     }
@@ -310,13 +397,12 @@ bool SettingsPanel::Update()
     const bool down     = m_input->IsDown(VK_LBUTTON);
     const bool pressed  = m_input->IsPressed(VK_LBUTTON);
     const bool released = m_input->IsReleased(VK_LBUTTON);
-    bool changed = false;
 
     // 終了を構えている間に、終了以外を押したらやめる
     if (m_quitArmed && pressed) {
         bool onQuit = false;
-        for (size_t i = 0; i < m_rows.size(); ++i)
-            if (m_rows[i].action && UiHit(m_btnToggle[i].rect, mx, my)) onQuit = true;
+        for (size_t i = 0; i < m_view.size(); ++i)
+            if (!m_view[i].isHeader && m_rows[(size_t)m_view[i].row].action && UiHit(m_btnToggle[i].rect, mx, my)) onQuit = true;
         if (!onQuit) { m_quitArmed = false; changed = true; }
     }
 
@@ -326,47 +412,61 @@ bool SettingsPanel::Update()
         if (m_list.scroll != before) changed = true;
     }
 
-    // ✕：閉じる。未保存の変更は SetVisible が捨てる
-    const bool prevClose = m_btnClose.hovered;
-    if (m_btnClose.Update(mx, my, down, pressed, released)) {
-        SetVisible(false);
-        return true;
-    }
-    if (m_btnClose.hovered != prevClose) changed = true;
+    auto button = [&](UiButton& b) {
+        const bool before = b.hovered;
+        const bool fired = b.Update(mx, my, down, pressed, released);
+        if (b.hovered != before) changed = true;
+        return fired;
+    };
 
-    const bool prevSave = m_btnSave.hovered;
-    if (m_btnSave.Update(mx, my, down, pressed, released)) {
-        SaveAll();
+    // ×：閉じる。未保存の変更は SetVisible が捨てる
+    if (button(m_btnClose)) { SetVisible(false); return true; }
+    if (button(m_btnSave))  { SaveAll(); RebuildView(); return true; }
+
+    // 検索の欄と「@ プラグイン」（欄に入って、末尾に @ を足す）
+    if (m_search.Update(mx, my, down, pressed, released)) changed = true;
+    if (button(m_btnAt)) {
+        if (!m_search.focused) m_search.Focus();
+        m_search.caret = m_search.text.size();
+        m_search.anchor = UiTextField::kNoAnchor;
+        if (!m_search.text.empty() && m_search.text.back() != ' ') m_search.InsertText(" ");
+        m_search.InsertText("@");
         return true;
     }
-    if (m_btnSave.hovered != prevSave) changed = true;
+    for (int f = 0; f < kFilterCount; ++f)
+        if (button(m_btnFilter[f]) && m_filter != f) { m_filter = f; RebuildView(); return true; }
 
     const int prevHover = m_list.hoveredRow;
     m_list.hoveredRow = m_list.RowAt(mx, my);
+    if (m_list.hoveredRow >= 0 && my >= ListHotBottom()) m_list.hoveredRow = -1;   // 帯の上は行ではない
     if (m_list.hoveredRow != prevHover) changed = true;
+    // 詳細欄：カーソルのある行を出し、外れても最後の行を残す（読んでいる途中で消えないように）
+    if (m_list.hoveredRow >= 0 && m_list.hoveredRow < (int)m_view.size() && !m_view[(size_t)m_list.hoveredRow].isHeader
+        && m_view[(size_t)m_list.hoveredRow].row != m_noteRow) {
+        m_noteRow = m_view[(size_t)m_list.hoveredRow].row;
+        changed = true;
+    }
 
     ApplyRowRects();
-    for (size_t i = 0; i < m_rows.size(); ++i) {
-        if (!m_list.RowVisible((int)i) || m_rows[i].isHeader) continue;
-
-        const bool ht = m_btnToggle[i].hovered;
-        const bool hr = m_btnReset[i].hovered;
+    for (size_t i = 0; i < m_view.size(); ++i) {
+        if (!m_list.RowVisible((int)i) || m_view[i].isHeader) continue;
+        const int ri = m_view[i].row;
+        const Row& row = m_rows[(size_t)ri];
 
         // 押すと実行するだけの項目（終了）。1回目は構えるだけ
-        if (m_rows[i].action) {
-            if (m_btnToggle[i].Update(mx, my, down, pressed, released)) {
+        if (row.action) {
+            if (button(m_btnToggle[i])) {
                 if (m_quitArmed && m_onQuit) { m_quitArmed = false; m_onQuit(); }
                 else m_quitArmed = true;
                 return true;
             }
-            if (m_btnToggle[i].hovered != ht) changed = true;
             continue;
         }
 
         // 選択肢の項目（基盤）：押すたびに次の選択肢へ
-        if (m_rows[i].choice) {
-            const std::string& key = m_rows[i].key;
-            if (m_btnToggle[i].Update(mx, my, down, pressed, released)) {
+        if (row.choice) {
+            const std::string key = row.key;
+            if (button(m_btnToggle[i])) {
                 if (IsLayoutKey(key)) {
                     // 置き場所：押すたびに位置の変更を始める・終える（同時に1つだけ）
                     const bool on = (m_editingKey != key);
@@ -374,103 +474,217 @@ bool SettingsPanel::Update()
                     if (on) { m_editingKey = key; if (m_onLayoutEdit) m_onLayoutEdit(key, true); }
                 }
                 else { ChoiceNext(key); m_unsaved = true; }
+                if (m_filter == kChanged) RebuildView();
                 return true;
             }
-            if (m_btnReset[i].Update(mx, my, down, pressed, released)) {
+            if (button(m_btnReset[i])) {
                 if (!ChoiceIsDefault(key)) {
                     ChoiceReset(key);
                     if (!IsLayoutKey(key)) m_unsaved = true;   // 置き場所はすぐ保存済み
+                    if (m_filter == kChanged) RebuildView();
                 }
                 return true;
             }
-            if (m_btnToggle[i].hovered != ht || m_btnReset[i].hovered != hr) changed = true;
             continue;
         }
 
-        const Value v = ValueOf((int)i);
-
-        if (m_btnToggle[i].Update(mx, my, down, pressed, released)) {
-            if (v.ok && !v.locked && SetValue((int)i, !v.value)) m_unsaved = true;
+        const Value v = ValueOf(ri);
+        if (button(m_btnToggle[i])) {
+            if (v.ok && !v.locked && SetValue(ri, !v.value)) m_unsaved = true;
+            if (m_filter == kChanged) RebuildView();
             return true;
         }
-        if (m_btnReset[i].Update(mx, my, down, pressed, released)) {
-            if (v.ok && !v.locked && v.value != v.def && ResetValue((int)i)) m_unsaved = true;
+        if (button(m_btnReset[i])) {
+            if (v.ok && !v.locked && v.value != v.def && ResetValue(ri)) m_unsaved = true;
+            if (m_filter == kChanged) RebuildView();
             return true;
         }
-        if (m_btnToggle[i].hovered != ht || m_btnReset[i].hovered != hr) changed = true;
     }
 
     if (m_dirty) { changed = true; m_dirty = false; }
     return changed;
 }
 
+// 詳細欄：省略しない名前と持ち主、注記。検索の欄に触れている間は検索の書き方（記号の一覧を軽く）
+void SettingsPanel::DrawDetail(const DrawContext* dc, const RECT& box)
+{
+    const int lh = m_lineHeight;
+    const int x0 = (int)box.left + 10;
+    int y = (int)box.top + 6;
+    if (m_search.focused || m_search.hovered || m_btnAt.hovered) {
+        struct Item { const char* sym; const char* what; };
+        const Item rows[2][3] = { { { "abc", "項目" }, { "@abc", "プラグイン" }, { "", "" } },
+                                  { { "空白", "and" }, { "|", "or" }, { "-abc", "not" } } };
+        for (const auto& r : rows) {
+            for (int i = 0; i < 3; ++i) {
+                if (!*r[i].sym) continue;
+                UiDrawTextColored(dc, r[i].sym, x0 + i * 180, y, m_style.accent);
+                UiDrawTextColored(dc, r[i].what, x0 + i * 180 + 64, y, UiColor{ 1, 1, 1, 1 });
+            }
+            y += lh + 2;
+        }
+        UiDrawTextColored(dc, "@data　　スリープ | 描画", x0, y, m_style.dim);
+        return;
+    }
+    if (m_noteRow < 0 || m_noteRow >= (int)m_rows.size()) {
+        UiDrawTextColored(dc, "項目にカーソルを乗せると、ここに詳しく出ます", x0, y, m_style.dim);
+        return;
+    }
+    const Row& r = m_rows[(size_t)m_noteRow];
+    UiDrawTextColored(dc, r.label.c_str(), x0, y, UiColor{ 1, 1, 1, 1 });
+    const int nw = dc->TextWidth ? dc->TextWidth(dc->impl, r.label.c_str()) : 100;
+    UiDrawTextColored(dc, r.ownerName.c_str(), x0 + nw + 12, y, m_style.dim);
+    y += lh + 4;
+    if (!r.note.empty())
+        UiDrawTextWrapped(dc, RECT{ box.left + 6, y, box.right - 8, box.bottom - 4 }, r.note.c_str(), 4);
+}
+
 void SettingsPanel::Draw(const DrawContext* dc)
 {
     if (!m_visible) return;
+    const int lh = dc->TextHeight ? dc->TextHeight(dc->impl) : 20;
+    m_lineHeight = lh;
     ApplyRowRects();
 
     const RECT full{ 0, 0, dc->width, dc->height };
     UiDrawPanel(dc, full, m_style);
+    char buf[64];
 
-    UiDrawTextIn(dc, HeaderRect(), "Settings", m_style.padX);
-    UiDrawButton(dc, m_btnSave, m_unsaved ? "Save *" : "Save", m_style);
-    UiDrawButton(dc, m_btnClose, "\xC3\x97", m_style);   // ×
+    // 1段目：画面の名前・Save・×（未保存なら Save を目立たせる）
+    UiDrawTextIn(dc, TitleRect(), "設定", 2);
+    if (m_unsaved) {
+        const UiColor& c = m_btnSave.pressed ? m_style.itemActive : (m_btnSave.hovered ? m_style.itemHover : m_style.selected);
+        dc->FillRect(dc->impl, m_btnSave.rect, c.r, c.g, c.b, c.a);
+        UiDrawTextCentered(dc, m_btnSave.rect, "Save *");
+    }
+    else UiDrawButton(dc, m_btnSave, "Save", m_style);
+    UiDrawButton(dc, m_btnClose, "×", m_style);
+    dc->FillRect(dc->impl, RECT{ kPad, TitleLineY(), kPanelW - kPad, TitleLineY() + 1 },
+        m_style.dim.r, m_style.dim.g, m_style.dim.b, 0.3f);
 
-    for (int i = 0; i < (int)m_rows.size(); ++i) {
-        if (!m_list.RowVisible(i)) continue;
-        const RECT row = m_list.RowRect(i);
+    // 2段目：検索の欄と「@ プラグイン」
+    UiDrawTextFieldHint(dc, m_search, "項目・プラグインの名前で探す", m_style);
+    UiDrawButton(dc, m_btnAt, "@ プラグイン", m_style);
 
-        if (m_rows[i].isHeader) {
-            dc->FillRect(dc->impl, row, m_style.item.r, m_style.item.g,
-                m_style.item.b, m_style.item.a * 0.6f);
-            UiDrawTextClipped(dc, row, m_rows[i].label.c_str(), 8);
-            continue;
+    // 3段目：表示の切替
+    {
+        const RECT f = FilterRowRect();
+        UiDrawTextColored(dc, "表示", (int)f.left, UiTextTop(dc, f), m_style.dim);
+        int x = (int)f.left + (dc->TextWidth ? dc->TextWidth(dc->impl, "表示") : 36) + 10;
+        for (int i = 0; i < kFilterCount; ++i) {
+            const int w = (dc->TextWidth ? dc->TextWidth(dc->impl, kFilterLabel[i]) : 60) + 20;
+            m_btnFilter[i].rect = RECT{ x, f.top, x + w, f.bottom };   // 文字の幅で決まるので描く時に決める
+            x += w;
+            const UiButton& b = m_btnFilter[i];
+            const UiColor& c = (i == m_filter) ? m_style.selected
+                : (b.pressed ? m_style.itemActive : (b.hovered ? m_style.itemHover : m_style.item));
+            dc->FillRect(dc->impl, b.rect, c.r, c.g, c.b, c.a);
+            UiDrawTextCentered(dc, b.rect, kFilterLabel[i]);
         }
-
-        if (i == m_list.hoveredRow)
-            dc->FillRect(dc->impl, row, m_style.itemHover.r, m_style.itemHover.g,
-                m_style.itemHover.b, m_style.itemHover.a);
-
-        const RowRects r = RowLayout(i);
-
-        if (m_rows[i].action) {
-            UiDrawTextClipped(dc, r.name, m_rows[i].label.c_str(), 4);
-            if (m_quitArmed) {
-                dc->FillRect(dc->impl, m_btnToggle[i].rect, 0.75f, 0.30f, 0.25f, 0.95f);
-                UiDrawTextCentered(dc, m_btnToggle[i].rect, "もう一度押す");
-            }
-            else UiDrawButton(dc, m_btnToggle[i], "終了", m_style);
-            continue;
-        }
-
-        if (m_rows[i].choice) {
-            std::string label = m_rows[i].label;
-            if (!ChoiceIsDefault(m_rows[i].key)) label += " *";
-            UiDrawTextClipped(dc, r.name, label.c_str(), 4);
-            if (m_rows[i].key == "autoStart") UiDrawToggle(dc, m_btnToggle[i], m_host->autoStart, true, m_style);
-            else UiDrawButton(dc, m_btnToggle[i], ChoiceLabel(m_rows[i].key).c_str(), m_style);
-            UiDrawButton(dc, m_btnReset[i], "Reset", m_style);
-            continue;
-        }
-
-        const Value v = ValueOf(i);
-
-        // 既定から変えている項目は印を付ける（何を触ったか分かるように）
-        std::string label = m_rows[i].label;
-        if (v.ok && v.value != v.def) label += " *";
-        UiDrawTextClipped(dc, r.name, label.c_str(), 4);
-
-        UiDrawToggle(dc, m_btnToggle[i], v.value, v.ok && !v.locked, m_style);
-        if (!v.locked) UiDrawButton(dc, m_btnReset[i], "Reset", m_style);
     }
 
-    UiDrawScrollbar(dc, m_list.rect, kScrollW,
-        m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
+    // 列の見出し
+    {
+        const RECT col = ColumnRect();
+        const RowRects r = RowLayout(0);
+        UiDrawTextColored(dc, "項目", (int)r.name.left + 8, (int)col.top, m_style.dim);
+        UiDrawTextColored(dc, "値", (int)r.toggle.left + 4, (int)col.top, m_style.dim);
+        sprintf_s(buf, "%d", (int)std::count_if(m_view.begin(), m_view.end(), [](const ViewRow& v) { return !v.isHeader; }));
+        const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, buf) : 30;
+        UiDrawTextColored(dc, buf, (int)col.right - tw, (int)col.top, m_style.dim);
+    }
 
-    // 注記：カーソルのある行の、反映のタイミングや固定の説明
-    const int hv = m_list.hoveredRow;
-    if (hv >= 0 && hv < (int)m_rows.size() && !m_rows[hv].isHeader && !m_rows[hv].note.empty())
-        UiDrawTextWrapped(dc, NoteRect(), m_rows[hv].note.c_str(), 4);
+    dc->FillRect(dc->impl, m_list.rect, m_style.item.r, m_style.item.g, m_style.item.b, 0.25f);
+    for (int i = 0; i < (int)m_view.size(); ++i) {
+        if (!m_list.RowVisible(i)) continue;
+        RECT rowRc = m_list.RowRect(i);
+        rowRc.right -= kScrollW + 1;   // スクロールバーに掛けない
+
+        // 見出し：持ち主の区切り。左に色の帯、右に件数。停止中は名前の横に薄く
+        if (m_view[(size_t)i].isHeader) {
+            const ViewRow& h = m_view[(size_t)i];
+            dc->FillRect(dc->impl, rowRc, m_style.item.r, m_style.item.g, m_style.item.b, 0.7f);
+            dc->FillRect(dc->impl, RECT{ rowRc.left, rowRc.top, rowRc.left + 4, rowRc.bottom },
+                m_style.accent.r, m_style.accent.g, m_style.accent.b, m_style.accent.a);
+            UiDrawTextClipped(dc, rowRc, h.title.c_str(), 12);
+            if (!h.running) {
+                const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, h.title.c_str()) : 80;
+                UiDrawTextColored(dc, "停止中", (int)rowRc.left + 12 + tw + 10, UiTextTop(dc, rowRc), m_style.dim);
+            }
+            sprintf_s(buf, "%d", h.count);
+            const int cw = dc->TextWidth ? dc->TextWidth(dc->impl, buf) : 20;
+            UiDrawTextColored(dc, buf, (int)rowRc.right - 8 - cw, UiTextTop(dc, rowRc), m_style.dim);
+            continue;
+        }
+
+        const int ri = m_view[(size_t)i].row;
+        const Row& row = m_rows[(size_t)ri];
+        const RowRects r = RowLayout(i);
+        if (ri == m_noteRow && i != m_list.hoveredRow)
+            dc->FillRect(dc->impl, rowRc, m_style.itemActive.r, m_style.itemActive.g, m_style.itemActive.b, 0.45f);
+        if (i == m_list.hoveredRow)
+            dc->FillRect(dc->impl, rowRc, m_style.itemHover.r, m_style.itemHover.g, m_style.itemHover.b, m_style.itemHover.a);
+
+        // 既定から変えている項目は、左端に目立つ色の帯（文字を足さずに、何を触ったか分かるように）
+        if (IsChanged(ri))
+            dc->FillRect(dc->impl, RECT{ rowRc.left, rowRc.top + 4, rowRc.left + 3, rowRc.bottom - 4 },
+                m_style.accent.r, m_style.accent.g, m_style.accent.b, m_style.accent.a);
+        UiDrawTextClipped(dc, RECT{ r.name.left + 4, r.name.top, r.name.right, r.name.bottom }, row.label.c_str(), 4);
+
+        // 押せない（帯の下に隠れた）行のボタンも、見た目は同じ所に描く
+        auto drawAt = [&](const UiButton& b, const RECT& at, const char* label) {
+            UiButton shown = b;
+            shown.rect = at;
+            UiDrawButton(dc, shown, label, m_style);
+        };
+
+        if (row.action) {
+            if (m_quitArmed) {
+                dc->FillRect(dc->impl, r.toggle, m_style.danger.r * 0.75f, m_style.danger.g * 0.6f, m_style.danger.b * 0.6f, 0.95f);
+                UiDrawTextCentered(dc, r.toggle, "もう一度押す");
+            }
+            else drawAt(m_btnToggle[i], r.toggle, "終了");
+            continue;
+        }
+
+        if (row.choice) {
+            if (row.key == "autoStart") {
+                UiButton shown = m_btnToggle[i]; shown.rect = r.toggle;
+                UiDrawToggle(dc, shown, m_host->autoStart, true, m_style);
+            }
+            else if (row.key == m_editingKey) {
+                // 位置を変えている間は、押せば終わることが分かる色に
+                dc->FillRect(dc->impl, r.toggle, m_style.accent.r, m_style.accent.g, m_style.accent.b, 0.35f);
+                UiDrawFrame(dc, r.toggle, m_style.accent);
+                UiDrawTextCentered(dc, r.toggle, ChoiceLabel(row.key).c_str());
+            }
+            else drawAt(m_btnToggle[i], r.toggle, ChoiceLabel(row.key).c_str());
+            if (!ChoiceIsDefault(row.key)) drawAt(m_btnReset[i], r.reset, "Default");
+            continue;
+        }
+
+        const Value v = ValueOf(ri);
+        {
+            UiButton shown = m_btnToggle[i]; shown.rect = r.toggle;
+            UiDrawToggle(dc, shown, v.value, v.ok && !v.locked, m_style);
+        }
+        // 既定のままなら Default は出さない（押しても何も起きないので）
+        if (!v.locked && v.ok && v.value != v.def) drawAt(m_btnReset[i], r.reset, "Default");
+    }
+    if (m_view.empty())
+        UiDrawTextColored(dc, m_search.text.empty() ? "変更した項目はありません" : "見つかりません",
+            (int)m_list.rect.left + 10, UiTextTop(dc, m_list.RowRect(0)), m_style.dim);
+
+    // 一覧のスクロール：はみ出している時だけ、つまみと目立つ枠と「▼」
+    UiDrawScrollbar(dc, RECT{ m_list.rect.left, m_list.rect.top + 1, m_list.rect.right - 1, m_list.rect.bottom - 1 },
+        kScrollW, m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
+    UiDrawScrollFrame(dc, m_list.rect, kScrollW + 1, m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
+
+    // 詳細欄
+    const RECT note = NoteRect();
+    dc->FillRect(dc->impl, note, m_style.item.r, m_style.item.g, m_style.item.b, 0.25f);
+    UiDrawFrame(dc, note, UiColor{ m_style.dim.r, m_style.dim.g, m_style.dim.b, 0.35f });
+    DrawDetail(dc, note);
 }
 
 //------------------------------------------------------------
@@ -515,10 +729,10 @@ std::string SettingsPanel::ChoiceLabel(const std::string& key) const
     if (key == "sleepSeconds") return HostSettings::SleepLabel(m_host->sleepSeconds);
     if (key == "renderLimit")  return HostSettings::RenderLimitLabel(m_host->renderLimit, m_refreshHz);
     if (key == "statusPos" || key == "notifyPos") {
-        if (key == m_editingKey) return "移動中（押して終了）";
-        if (!m_layout) return "既定";
+        if (key == m_editingKey) return "移動中";
+        if (!m_layout) return "Default";
         const PanelPosition& p = (key == "statusPos") ? m_layout->status : m_layout->notify;
-        return p.custom ? std::string(AnchorName(p.anchor)) + " 基準" : std::string("既定");
+        return p.custom ? std::string(AnchorName(p.anchor)) + " 基準" : std::string("Default");
     }
     return std::string();
 }

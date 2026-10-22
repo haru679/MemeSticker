@@ -7,7 +7,7 @@
     { "id": "interact",    "name": "マウスのクリック透過切替", "key": "Ctrl+Alt+E", "exclusive": true,
       "desc": "クリック透過を切り替えます。ONの間は、描かれている所のクリックも全部下のアプリへ通します。" },
     { "id": "reload",      "name": "プラグイン再読み込み",     "key": "", "exclusive": true,
-      "desc": "plugins フォルダを読み直し、増えた・消えたプラグインを反映します。動いているプラグインはそのままです。ランチャーの「再読み込み」と同じです。" },
+      "desc": "plugins フォルダを読み直し、増えた・消えたプラグインを反映します。動いているプラグインはそのままです。ランチャーの「Reload」と同じです。" },
     { "id": "launcher",    "name": "ランチャー表示切替",       "key": "Ctrl+Alt+A", "exclusive": true,
       "desc": "プラグインの一覧（ランチャー）を出す／しまいます。" },
     { "id": "settings",    "name": "設定を開く",               "key": "", "exclusive": true,
