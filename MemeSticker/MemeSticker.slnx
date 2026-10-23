@@ -20,6 +20,7 @@
   <Project Path="plugins/HelloSurface2/HelloSurface2.vcxproj" Id="05b1b921-ad54-4dea-83b5-2498295c4415" />
   <Project Path="plugins/SkeletonPlugin/SkeletonPlugin.vcxproj" Id="44e06449-8eb3-49de-8b7a-762aaa2e92f3" />
   <Project Path="plugins/DataDiver/DataDiver.vcxproj" Id="6f2b8c1e-3d47-4a9b-9e15-0c7a5d2e8b41" />
+  <Project Path="plugins/ShieldGuard/ShieldGuard.vcxproj" Id="f1c0f621-7f68-493f-9c2e-619df782b036" />
   <Project Path="plugins/SniperPlugin/SniperPlugin.vcxproj" Id="771cbee9-8434-46d8-9cd6-5168fd17c837" />
   <Project Path="plugins/StickerPlugin/StickerPlugin.vcxproj" Id="5d1c1e31-61e5-4679-815f-9a06a9140807" />
   <Project Path="plugins/TutorialPlugin/TutorialPlugin.vcxproj" Id="b7a44efc-3f49-4fc8-8c44-ce7234970cd1" />
