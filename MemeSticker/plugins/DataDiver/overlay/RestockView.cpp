@@ -51,9 +51,9 @@ namespace {
 
 	bool CursorIn(const DDState* st, int& x, int& y) {
 		const HostApi* h = st->host;
-		if (st->restockId < 0 || !h->GetCursorLocal) return false;
-		const bool in = h->GetCursorLocal(h->host, st->restockId, &x, &y) != 0;
-		return in && h->IsTopmostAt && h->IsTopmostAt(h->host, st->restockId);
+		if (st->restockId < 0 || !h->input->GetCursorLocal) return false;
+		const bool in = h->input->GetCursorLocal(h->host, st->restockId, &x, &y) != 0;
+		return in && h->surface->IsTopmostAt && h->surface->IsTopmostAt(h->host, st->restockId);
 	}
 
 	const GridItem* Selected(const DDState* st) {
@@ -168,7 +168,7 @@ namespace {
 
 	void PlaceBesideStorage(DDState* st, int w, int h) {
 		int sw = 1920, sh = 1080;
-		if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+		if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &sw, &sh);
 		if (StorageView::IsOpen(st)) {
 			st->restX = st->storX + st->storW + 2;   // ストレージの右にくっつける
 			st->restY = st->storY;
@@ -192,18 +192,18 @@ void RestockView::Open(DDState* st) {
 	if (st->restockId < 0) {
 		const Layout L = LayoutOf(st);
 		PlaceBesideStorage(st, L.w, L.h);
-		st->restockId = h->CreateSurface(h->host, kSurfRestock, Placement{ Anchor::TopLeft, st->restX, st->restY, L.w, L.h });
-		h->SetDraggable(h->host, st->restockId, 0);
+		st->restockId = h->surface->CreateSurface(h->host, kSurfRestock, Placement{ Anchor::TopLeft, st->restX, st->restY, L.w, L.h });
+		h->surface->SetDraggable(h->host, st->restockId, 0);
 		if (Selected(st) == nullptr) st->restSel = st->game.shopStock.items.empty() ? -1 : 0;
 	}
-	h->BringToFront(h->host, st->restockId);
-	h->RequestUpdateAfter(h->host, 0);
+	h->surface->BringToFront(h->host, st->restockId);
+	h->time->RequestUpdateAfter(h->host, 0);
 }
 
 void RestockView::Close(DDState* st) {
 	if (st->restockId < 0) return;
 	if (st->held.active) { GridDrag::Cancel(st); DDSaveGame(st); }
-	st->host->DestroySurface(st->host->host, st->restockId);
+	st->host->surface->DestroySurface(st->host->host, st->restockId);
 	st->restockId = -1;
 	st->restDragging = false;
 }
@@ -257,7 +257,7 @@ void RestockView::Draw(DDState* st, const DrawContext* dc) {
 	// 掴んでいる物（どの窓で掴んでも、この窓の上ならここにも描く）
 	if (st->held.active) {
 		int hx = 0, hy = 0;
-		if (st->host->GetCursorLocal) st->host->GetCursorLocal(st->host->host, st->restockId, &hx, &hy);
+		if (st->host->input->GetCursorLocal) st->host->input->GetCursorLocal(st->host->host, st->restockId, &hx, &hy);
 		if (mx >= 0 && L.grid.In(hx, hy)) {
 			int tx = 0, ty = 0;
 			GridPainter::DropCell(L.grid, hx, hy, st->held, tx, ty);
@@ -272,8 +272,8 @@ bool RestockView::OnMouseDown(DDState* st) {
 	int x = 0, y = 0;
 	if (!CursorIn(st, x, y)) return false;
 	const HostApi* h = st->host;
-	h->BringToFront(h->host, st->restockId);
-	h->RequestUpdateAfter(h->host, 0);
+	h->surface->BringToFront(h->host, st->restockId);
+	h->time->RequestUpdateAfter(h->host, 0);
 	if (st->held.active) return true;
 	const Layout L = LayoutOf(st);
 	if (L.close.In(x, y)) { Close(st); return true; }
@@ -298,7 +298,7 @@ bool RestockView::OnRightDown(DDState* st) {
 	if (st->restockId < 0) return false;
 	if (st->held.active) {
 		GridPainter::Rotate(st, st->held);
-		st->host->RequestUpdateAfter(st->host->host, 0);
+		st->host->time->RequestUpdateAfter(st->host->host, 0);
 		return true;
 	}
 	int x = 0, y = 0;
@@ -311,7 +311,7 @@ void RestockView::OnMouseUp(DDState* st) {
 }
 
 bool RestockView::TargetAt(const DDState* st, int sx, int sy, GridDrag::Target& t) {
-	if (st->restockId < 0 || !st->host->IsTopmostAt || !st->host->IsTopmostAt(st->host->host, st->restockId)) return false;
+	if (st->restockId < 0 || !st->host->surface->IsTopmostAt || !st->host->surface->IsTopmostAt(st->host->host, st->restockId)) return false;
 	const Layout L = LayoutOf(st);
 	const int x = sx - st->restX, y = sy - st->restY;
 	if (x < 0 || y < 0 || x >= L.w || y >= L.h) return false;
@@ -330,22 +330,22 @@ void RestockView::Update(DDState* st) {
 		OnMouseUp(st);
 		return;
 	}
-	if (st->held.active) h->RequestUpdateAfter(h->host, 0);
+	if (st->held.active) h->time->RequestUpdateAfter(h->host, 0);
 	if (st->restDragging) {
 		int x = 0, y = 0;
-		h->GetCursorLocal(h->host, st->restockId, &x, &y);
+		h->input->GetCursorLocal(h->host, st->restockId, &x, &y);
 		const int nx = st->restX + (x - st->restGrabX), ny = st->restY + (y - st->restGrabY);
 		if (nx != st->restX || ny != st->restY) {
 			const Layout L = LayoutOf(st);
 			st->restX = nx;
 			st->restY = ny;
-			h->MoveSurface(h->host, st->restockId, Placement{ Anchor::TopLeft, nx, ny, L.w, L.h });
+			h->surface->MoveSurface(h->host, st->restockId, Placement{ Anchor::TopLeft, nx, ny, L.w, L.h });
 		}
 	}
 	// ホイール：値札の位の上で回すと、その位で上げ下げ
 	int x = 0, y = 0;
-	if (h->GetWheel && CursorIn(st, x, y)) {
-		const int notches = h->GetWheel(h->host);
+	if (h->input->GetWheel && CursorIn(st, x, y)) {
+		const int notches = h->input->GetWheel(h->host);
 		int place = 0;
 		if (notches != 0 && Selected(st) && DigitStep(LayoutOf(st), x, y, place) != 0) ChangePrice(st, (long long)notches * place);
 	}

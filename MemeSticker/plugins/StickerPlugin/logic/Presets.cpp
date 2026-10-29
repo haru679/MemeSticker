@@ -144,9 +144,9 @@ void TogglePreset(StickerState* st, int index) {
 
 // ホットキーの文字（上から5つだけ。割り当てが無ければ空）
 std::string PresetHotkeyText(StickerState* st, int index) {
-	if (index < 0 || index >= kPresetHotkeys || !st->host->GetHotkeyText) return std::string();
+	if (index < 0 || index >= kPresetHotkeys || !st->host->system->GetHotkeyText) return std::string();
 	char id[16], buf[64] = {};
 	sprintf_s(id, "preset%d", index + 1);
-	if (!st->host->GetHotkeyText(st->host->host, "StickerPlugin", id, buf, (int)sizeof(buf))) return std::string();
+	if (!st->host->system->GetHotkeyText(st->host->host, "StickerPlugin", id, buf, (int)sizeof(buf))) return std::string();
 	return buf;
 }

@@ -77,7 +77,7 @@ struct DDState {
 	std::vector<SpawnPoint> spawnPoints;     // 出現場所（おまかせで作る）
 
 	std::wstring dir;                        // このプラグインのフォルダ（空ならセーブしない）
-	// 文字のフォント（data\fonts.json から読む。HostApi.LoadFont の番号。0 = 基盤の文字）
+	// 文字のフォント（data\fonts.json から読む。HostApi.asset->LoadFont の番号。0 = 基盤の文字）
 	int fontBody = 0;                        // 本文（端末・ウィジェットの細かい文字）
 	int fontHead = 0;                        // 見出し
 	int fontTiny = 0;                        // 一番小さい文字（マス目の中の値札。本文のフォントの 8px）

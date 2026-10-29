@@ -14,10 +14,10 @@ static bool ItemUnderCursor(StickerState* st, int& li, int& ii) {
 			const Item& it = L.items[i];
 			if (!it.hostId) continue;
 			int lx = 0, ly = 0;
-			const bool inside = st->host->GetCursorLocal
-				&& st->host->GetCursorLocal(st->host->host, it.hostId, &lx, &ly) != 0;
+			const bool inside = st->host->input->GetCursorLocal
+				&& st->host->input->GetCursorLocal(st->host->host, it.hostId, &lx, &ly) != 0;
 			if (!inside) continue;
-			if (st->host->IsTopmostAt && st->host->IsTopmostAt(st->host->host, it.hostId) == 0) continue;
+			if (st->host->surface->IsTopmostAt && st->host->surface->IsTopmostAt(st->host->host, it.hostId) == 0) continue;
 			li = l; ii = i;
 			return true;
 		}

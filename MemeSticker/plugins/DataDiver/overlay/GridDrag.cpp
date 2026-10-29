@@ -14,10 +14,10 @@ StashGrid& GridOf(DDState* st, int source) {
 
 bool CursorScreen(const DDState* st, int& sx, int& sy) {
 	const HostApi* h = st->host;
-	if (!h->GetCursorLocal) return false;
+	if (!h->input->GetCursorLocal) return false;
 	int x = 0, y = 0;
-	if (st->storageId >= 0) { h->GetCursorLocal(h->host, st->storageId, &x, &y); sx = st->storX + x; sy = st->storY + y; return true; }
-	if (st->restockId >= 0) { h->GetCursorLocal(h->host, st->restockId, &x, &y); sx = st->restX + x; sy = st->restY + y; return true; }
+	if (st->storageId >= 0) { h->input->GetCursorLocal(h->host, st->storageId, &x, &y); sx = st->storX + x; sy = st->storY + y; return true; }
+	if (st->restockId >= 0) { h->input->GetCursorLocal(h->host, st->restockId, &x, &y); sx = st->restX + x; sy = st->restY + y; return true; }
 	return false;
 }
 
@@ -75,7 +75,7 @@ void Release(DDState* st) {
 	if (!done) Cancel(st);
 	DDAdvanceTime(st);
 	DDSaveGame(st);
-	st->host->RequestUpdateAfter(st->host->host, 0);
+	st->host->time->RequestUpdateAfter(st->host->host, 0);
 }
 
 } // namespace GridDrag

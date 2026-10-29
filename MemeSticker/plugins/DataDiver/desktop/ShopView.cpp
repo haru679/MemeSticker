@@ -43,9 +43,9 @@ namespace {
 
 	bool CursorOnShop(const DDState* st, int& x, int& y) {
 		const HostApi* h = st->host;
-		if (st->shopId < 0 || !h->GetCursorLocal) return false;
-		if (!h->GetCursorLocal(h->host, st->shopId, &x, &y)) return false;
-		return !h->IsTopmostAt || h->IsTopmostAt(h->host, st->shopId);
+		if (st->shopId < 0 || !h->input->GetCursorLocal) return false;
+		if (!h->input->GetCursorLocal(h->host, st->shopId, &x, &y)) return false;
+		return !h->surface->IsTopmostAt || h->surface->IsTopmostAt(h->host, st->shopId);
 	}
 
 	float Smooth(float t) { t = (std::max)(0.0f, (std::min)(1.0f, t)); return t * t * (3.0f - 2.0f * t); }
@@ -274,17 +274,17 @@ void ShopView::Show(DDState* st, bool show) {
 	const HostApi* h = st->host;
 	if (show && st->shopId < 0) {
 		// オーバーレイ層（端末と同じく手前）。消していても、値札の付いた在庫があれば裏で売れる
-		st->shopId = h->CreateSurface(h->host, kSurfShop, SurfaceDrag::PlacementOf(st->settings.shop, DefaultOf(st)));
-		h->SetDraggable(h->host, st->shopId, 0);   // 動かすのは看板の帯だけ（ボタンを押して動かないように）
+		st->shopId = h->surface->CreateSurface(h->host, kSurfShop, SurfaceDrag::PlacementOf(st->settings.shop, DefaultOf(st)));
+		h->surface->SetDraggable(h->host, st->shopId, 0);   // 動かすのは看板の帯だけ（ボタンを押して動かないように）
 		st->shopAnim.active = false;
 	}
 	else if (!show && st->shopId >= 0) {
-		h->DestroySurface(h->host, st->shopId);
+		h->surface->DestroySurface(h->host, st->shopId);
 		st->shopId = -1;
 		st->shopDragging = false;
 		st->shopAnim.active = false;
 	}
-	h->RequestUpdateAfter(h->host, 0);
+	h->time->RequestUpdateAfter(h->host, 0);
 }
 
 void ShopView::Toggle(DDState* st) {
@@ -394,7 +394,7 @@ bool ShopView::OnMouseDown(DDState* st) {
 	else if (kSizeBtn.In(x, y)) {
 		// 小 ⇔ 中。置き場所の基準はそのまま、高さだけ変える
 		st->settings.shopMedium = !st->settings.shopMedium;
-		h->MoveSurface(h->host, st->shopId, SurfaceDrag::PlacementOf(st->settings.shop, DefaultOf(st)));
+		h->surface->MoveSurface(h->host, st->shopId, SurfaceDrag::PlacementOf(st->settings.shop, DefaultOf(st)));
 		DDSaveSettings(st);
 	}
 	else if (y < kSignB) {
@@ -402,7 +402,7 @@ bool ShopView::OnMouseDown(DDState* st) {
 		st->shopGrabX = x;
 		st->shopGrabY = y;
 	}
-	h->RequestUpdateAfter(h->host, 0);
+	h->time->RequestUpdateAfter(h->host, 0);
 	return true;
 }
 
@@ -410,7 +410,7 @@ void ShopView::OnMouseUp(DDState* st) {
 	if (st->shopId < 0 || !st->shopDragging) return;
 	st->shopDragging = false;
 	st->checkShopPos = true;   // 位置を読むのは次の OnUpdate（動かし終えた後）
-	st->host->RequestUpdateAfter(st->host->host, 0);
+	st->host->time->RequestUpdateAfter(st->host->host, 0);
 }
 
 void ShopView::Update(DDState* st) {
@@ -452,5 +452,5 @@ int ShopView::NextWakeMs(const DDState* st) {
 
 void ShopView::CustomerNow(DDState* st) {
 	st->shopRt.nextCustomerMs = st->game.playMs;
-	st->host->RequestUpdateAfter(st->host->host, 0);
+	st->host->time->RequestUpdateAfter(st->host->host, 0);
 }

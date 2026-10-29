@@ -131,8 +131,8 @@ static void Boss_OnInit(void* self, const HostApi* host) {
 
 	// 画面サイズは基盤に聞く。ベタ書きすると、ずらした分がサーフェスの外へ出てしまう
 	//（描画は切れるのに判定だけ残る、というズレの原因になっていた）。
-	if (st->host->GetScreenSize)
-		st->host->GetScreenSize(st->host->host, &st->screenW, &st->screenH);
+	if (st->host->surface->GetScreenSize)
+		st->host->surface->GetScreenSize(st->host->host, &st->screenW, &st->screenH);
 	if (st->screenW <= 0) st->screenW = 1920;
 	if (st->screenH <= 0) st->screenH = 1080;
 
@@ -145,19 +145,19 @@ static void Boss_OnInit(void* self, const HostApi* host) {
 	if (gOriginY < 0) gOriginY = 0;
 
 	// 全面透過サーフェス1枚。ずらした分まで含めて画面全体を覆う。
-	st->hostSurfaceId = st->host->CreateSurface(st->host->host, kStage,
+	st->hostSurfaceId = st->host->surface->CreateSurface(st->host->host, kStage,
 		Placement{ Anchor::TopLeft, 0, 0, st->screenW, st->screenH });
 	// 基盤のマウスで動かされないようにする（ゲーム座標はDLL内で完結）
-	if (st->host->SetDraggable) st->host->SetDraggable(st->host->host, st->hostSurfaceId, 0);
+	if (st->host->surface->SetDraggable) st->host->surface->SetDraggable(st->host->host, st->hostSurfaceId, 0);
 
 	// ボスはプレイエリア中央上部に棒立ち
 	st->bossX = ((kRightWall - kLeftWall) / 2 + kLeftWall) - kBossW / 2;
 	st->bossY = 300;
 
 	// 画像（assets はこのDLLのフォルダ基準）。読めなければ矩形で代替する。
-	if (st->host->LoadImage) {
-		st->bossTex = st->host->LoadImage(st->host->host, "assets\\syamojineko.png");
-		st->playerTex = st->host->LoadImage(st->host->host, "assets\\魔法使い32ドット.png");
+	if (st->host->asset->LoadImage) {
+		st->bossTex = st->host->asset->LoadImage(st->host->host, "assets\\syamojineko.png");
+		st->playerTex = st->host->asset->LoadImage(st->host->host, "assets\\魔法使い32ドット.png");
 	}
 
 	pickWord(st);
@@ -242,7 +242,7 @@ static void updateTyping(BossRushState* st) {
 				st->typed += c;
 				if (st->typed == st->targetRomaji) {   // 単語完成
 					st->bossHP--;
-					if (st->host->PlaySE) { /* 攻撃音があれば */ }
+					if (st->host->audio->PlaySE) { /* 攻撃音があれば */ }
 					pickWord(st);
 					if (st->bossHP <= 0) st->cleared = true;
 				}
@@ -417,4 +417,4 @@ int MemeStickerCreatePlugin(IPlugin* out) {
 
 // sdkのverを答える。ホストはこれを見て、合わないDLLは読み込まない。
 extern "C" __declspec(dllexport)
-const char* MemeStickerAbiVersion() { return MEMESTICKER_ABI_VERSION; }
+unsigned int MemeStickerSdkVersion() { return MEMESTICKER_SDK_VERSION; }

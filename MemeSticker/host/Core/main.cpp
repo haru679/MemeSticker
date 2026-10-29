@@ -46,6 +46,11 @@
 #include "AutoStart.h"
 #include "TrayIcon.h"
 #include <wtsapi32.h>
+
+// GetTickCount の代わりに GetTickCount64 を使え、という解析の警告（C28159）を止める。
+// フックの見張りは GetLastInputInfo の時刻（LASTINPUTINFO.dwTime、32bit の GetTickCount と同じ物差し）
+// と比べるので、こちらも32bitにそろえる。差は符号なしの引き算で取るので、約49日で一周しても正しく出る。
+#pragma warning(disable: 28159)
 #pragma comment(lib, "wtsapi32.lib")
 
 #pragma comment(lib, "user32.lib")

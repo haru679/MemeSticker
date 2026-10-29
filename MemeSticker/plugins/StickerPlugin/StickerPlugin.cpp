@@ -86,19 +86,19 @@ static void Sticker_OnInit(void* self, const HostApi* host) {
 	st->panelDrag[0] = st->panelDrag[1] = -1;
 
 	char buf[1024] = {};
-	if (host->GetPluginDir && host->GetPluginDir(host->host, buf, sizeof(buf))) st->dir = buf;
+	if (host->system->GetPluginDir && host->system->GetPluginDir(host->host, buf, sizeof(buf))) st->dir = buf;
 
-	st->managerHostId = host->CreateSurface(host->host, kManager, Placement{ Anchor::TopLeft, 60, 60, kManagerW, kManagerH });
-	st->editorHostId = host->CreateSurface(host->host, kEditor, Placement{ Anchor::TopLeft, 60 + kManagerW + 20, 60, kEditorW, kEditorH });
+	st->managerHostId = host->surface->CreateSurface(host->host, kManager, Placement{ Anchor::TopLeft, 60, 60, kManagerW, kManagerH });
+	st->editorHostId = host->surface->CreateSurface(host->host, kEditor, Placement{ Anchor::TopLeft, 60 + kManagerW + 20, 60, kEditorW, kEditorH });
 
 	LayoutManagerPanel(st);
 
 	LayoutEditorPanel(st);
 
 	// パネルは題の行を掴んだ時だけ動かす（中の一覧の並べ替え・欄の選択と取り合わないように）
-	if (host->SetDraggable) {
-		host->SetDraggable(host->host, st->managerHostId, 0);
-		host->SetDraggable(host->host, st->editorHostId, 0);
+	if (host->surface->SetDraggable) {
+		host->surface->SetDraggable(host->host, st->managerHostId, 0);
+		host->surface->SetDraggable(host->host, st->editorHostId, 0);
 		st->panelDrag[0] = st->panelDrag[1] = 0;
 	}
 
@@ -155,25 +155,25 @@ static void Sticker_OnKey(void* self, int vk, int down) {
 
 // パネルの上のカーソル（ローカル座標）。手前に別の物がある時は false
 static bool PanelCursor(StickerState* st, int hostId, int& mx, int& my) {
-	const bool inside = st->host->GetCursorLocal && st->host->GetCursorLocal(st->host->host, hostId, &mx, &my) != 0;
-	const bool mine = st->host->IsTopmostAt && st->host->IsTopmostAt(st->host->host, hostId) != 0;
+	const bool inside = st->host->input->GetCursorLocal && st->host->input->GetCursorLocal(st->host->host, hostId, &mx, &my) != 0;
+	const bool mine = st->host->surface->IsTopmostAt && st->host->surface->IsTopmostAt(st->host->host, hostId) != 0;
 	return inside && mine;
 }
 
 // パネルを基盤のマウスで動かせるのは、題の行（ボタンを除く）にカーソルがある時だけ。
 // 基盤は押した瞬間の設定を見て掴むので、押していない間に、カーソルの位置に合わせて切り替えておく
 static void UpdatePanelGrab(StickerState* st, int panel, bool down) {
-	if (down || !st->host->SetDraggable || !st->host->GetCursorLocal) return;
+	if (down || !st->host->surface->SetDraggable || !st->host->input->GetCursorLocal) return;
 	const int hostId = panel == kManager ? st->managerHostId : st->editorHostId;
 	int mx = -1, my = -1;
-	const bool inside = st->host->GetCursorLocal(st->host->host, hostId, &mx, &my) != 0;
+	const bool inside = st->host->input->GetCursorLocal(st->host->host, hostId, &mx, &my) != 0;
 	bool want = inside && my < kTitleBottom;
 	const RECT a = panel == kManager ? st->btnMgrClose.rect : st->btnCloseEditor.rect;
 	const RECT b = panel == kManager ? st->btnOpenEditor.rect : st->btnFold.rect;
 	if (UiHit(a, mx, my) || UiHit(b, mx, my)) want = false;   // 題の行のボタンは押せるように
 	if ((want ? 1 : 0) == st->panelDrag[panel]) return;
 	st->panelDrag[panel] = want ? 1 : 0;
-	st->host->SetDraggable(st->host->host, hostId, want ? 1 : 0);
+	st->host->surface->SetDraggable(st->host->host, hostId, want ? 1 : 0);
 }
 
 // GIF の再生位置を進め、次にコマが変わる時刻を返す（-1=動く物なし）
@@ -259,13 +259,13 @@ static void Sticker_OnUpdate(void* self, double deltaMs) {
 	// 貼った物を掴んで動かしている間は、パネルを薄くして素通しにする（下に置けるように）
 	const bool wasDragging = st->canvasDragging;
 	st->canvasDragging = false;
-	if (st->pressHostId && down && st->host->GetSurfaceRect) {
+	if (st->pressHostId && down && st->host->surface->GetSurfaceRect) {
 		Placement pl{};
-		if (st->host->GetSurfaceRect(st->host->host, st->pressHostId, &pl))
+		if (st->host->surface->GetSurfaceRect(st->host->host, st->pressHostId, &pl))
 			st->canvasDragging = pl.offX != st->pressPl.offX || pl.offY != st->pressPl.offY || pl.anchor != st->pressPl.anchor;
 		if (wakeMs < 0 || wakeMs > 16) wakeMs = 16;   // 離すまで見張る
 	}
-	if (wasDragging != st->canvasDragging && st->host->RequestRedraw) st->host->RequestRedraw(st->host->host);
+	if (wasDragging != st->canvasDragging && st->host->time->RequestRedraw) st->host->time->RequestRedraw(st->host->host);
 
 	EnsureListTextures(st);
 
@@ -307,7 +307,7 @@ static void Sticker_OnUpdate(void* self, double deltaMs) {
 		const int holdMs = r->WakeAfterMs();
 		if (holdMs >= 0 && (wakeMs < 0 || holdMs < wakeMs)) wakeMs = holdMs;
 	}
-	if (wakeMs >= 0 && st->host->RequestUpdateAfter) st->host->RequestUpdateAfter(st->host->host, wakeMs);
+	if (wakeMs >= 0 && st->host->time->RequestUpdateAfter) st->host->time->RequestUpdateAfter(st->host->host, wakeMs);
 
 	st->input.Update(deltaMs);
 }
@@ -370,4 +370,4 @@ int MemeStickerCreatePlugin(IPlugin* out) {
 
 // sdkのverを答える。ホストはこれを見て、合わないDLLは読み込まない。
 extern "C" __declspec(dllexport)
-const char* MemeStickerAbiVersion() { return MEMESTICKER_ABI_VERSION; }
+unsigned int MemeStickerSdkVersion() { return MEMESTICKER_SDK_VERSION; }

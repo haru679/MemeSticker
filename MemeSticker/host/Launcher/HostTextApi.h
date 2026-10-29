@@ -5,7 +5,7 @@
 //   基盤の画面（キー設定・設定の検索の欄）にはその窓口が無いので、基盤の文字入力（TextInput）を
 //   「基盤の持ち主」として呼ぶ関数を、同じ形で差した HostApi を作る。
 //   プラグインと同じ欄・同じ入力の仕組み（IME・クリップボード・点滅）をそのまま使うため。
-//   host には TextInput* を入れる。文字入力以外の関数は差さない（使わないので nullptr のまま）。
+//   host には TextInput* を入れる。差すのは文字入力の表（text）だけ。他の表は使わないので nullptr のまま。
 //============================================================
 #pragma once
 #include "Plugin.h"
@@ -37,18 +37,25 @@ inline void SetClip(void* host, const char* utf8) {
 }
 inline int Blink(void*) { return TextInput::CaretBlinkMs(); }
 
-// 窓口を作る（text が無ければ何も差さない）
+// 文字入力の表（基盤の画面で共通）
+inline const MsTextApi kTable = {
+	.size = sizeof(MsTextApi),
+	.BeginTextInput = &Begin,
+	.EndTextInput = &End,
+	.IsTextInputActive = &IsActive,
+	.PollTextEvent = &Poll,
+	.GetClipboardText = &GetClip,
+	.SetClipboardText = &SetClip,
+	.GetCaretBlinkMs = &Blink,
+};
+
+// 窓口を作る（text が無ければ何も差さない）。文字入力以外の表は nullptr のまま
 inline void Init(HostApi& api, TextInput* text) {
 	api = HostApi{};
 	if (!text) return;
+	api.size = sizeof(HostApi);
 	api.host = text;
-	api.BeginTextInput = &Begin;
-	api.EndTextInput = &End;
-	api.IsTextInputActive = &IsActive;
-	api.PollTextEvent = &Poll;
-	api.GetClipboardText = &GetClip;
-	api.SetClipboardText = &SetClip;
-	api.GetCaretBlinkMs = &Blink;
+	api.text = &kTable;
 }
 
 } // namespace HostTextApi

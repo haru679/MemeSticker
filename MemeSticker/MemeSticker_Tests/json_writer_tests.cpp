@@ -68,15 +68,16 @@ TEST(JsonWriter, EscapesSpecialCharacters) {
 }
 
 // UTF-8のマルチバイトはそのまま通す（日本語の説明文など）
+// 文字列は /utf-8 でUTF-8になる（C++20 の u8"" は char8_t になり std::string に入らないので付けない）
 TEST(JsonWriter, PassesUtf8Through) {
     JsonWriter w;
     w.BeginObject();
-    w.Str("desc", u8"\u306D\u3053");
+    w.Str("desc", "\u306D\u3053");
     w.EndObject();
 
     Json j;
     ASSERT_TRUE(j.Parse(w.Result()));
-    EXPECT_EQ(j.GetString("desc"), u8"\u306D\u3053");
+    EXPECT_EQ(j.GetString("desc"), "\u306D\u3053");
 }
 
 TEST(JsonWriter, HandlesNegativeAndZero) {

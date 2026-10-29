@@ -205,7 +205,7 @@ namespace {
 	float Rand01(ShieldState* st) { return (NextRand(st) & 0xFFFF) / 65535.0f; }
 
 	void Play(ShieldState* st, int se) {
-		if (se > 0 && st->host->PlaySE) st->host->PlaySE(st->host->host, se);
+		if (se > 0 && st->host->audio->PlaySE) st->host->audio->PlaySE(st->host->host, se);
 	}
 
 	// --- 一番長かった連続の保存 -----------------------------------------------
@@ -491,30 +491,30 @@ namespace {
 		*st = ShieldState();
 		st->host = host;
 		char buf[1024] = {};
-		if (host->GetPluginDir && host->GetPluginDir(host->host, buf, sizeof(buf))) st->dir = buf;
+		if (host->system->GetPluginDir && host->system->GetPluginDir(host->host, buf, sizeof(buf))) st->dir = buf;
 		st->rng = (unsigned)GetTickCount() | 1u;
 		LoadBest(st);
-		if (host->LoadFont) {
-			st->fontBig = host->LoadFont(host->host, "", 30);
-			st->fontHuge = host->LoadFont(host->host, "", 36);
-			st->fontTitle = host->LoadFont(host->host, "", 26);
+		if (host->asset->LoadFont) {
+			st->fontBig = host->asset->LoadFont(host->host, "", 30);
+			st->fontHuge = host->asset->LoadFont(host->host, "", 36);
+			st->fontTitle = host->asset->LoadFont(host->host, "", 26);
 		}
-		if (host->LoadSound) {
+		if (host->audio->LoadSound) {
 			for (int i = 0; i < kNotes; ++i) {
 				char path[64];
 				sprintf_s(path, "assets\\se\\block%d.wav", i);
-				st->seBlock[i] = host->LoadSound(host->host, path);
+				st->seBlock[i] = host->audio->LoadSound(host->host, path);
 			}
-			st->seCombo = host->LoadSound(host->host, "assets\\se\\combo.wav");
-			st->seMiss = host->LoadSound(host->host, "assets\\se\\miss.wav");
-			st->seTurn = host->LoadSound(host->host, "assets\\se\\turn.wav");
-			st->seStart = host->LoadSound(host->host, "assets\\se\\start.wav");
-			st->seBest = host->LoadSound(host->host, "assets\\se\\best.wav");
+			st->seCombo = host->audio->LoadSound(host->host, "assets\\se\\combo.wav");
+			st->seMiss = host->audio->LoadSound(host->host, "assets\\se\\miss.wav");
+			st->seTurn = host->audio->LoadSound(host->host, "assets\\se\\turn.wav");
+			st->seStart = host->audio->LoadSound(host->host, "assets\\se\\start.wav");
+			st->seBest = host->audio->LoadSound(host->host, "assets\\se\\best.wav");
 		}
 		// 画面の真ん中に小さな窓。基盤のマウスで動かせる（邪魔な所から退かせる）
-		st->surfaceId = host->CreateSurface(host->host, kWin, Placement{ Anchor::Center, 0, 0, kW, kH });
+		st->surfaceId = host->surface->CreateSurface(host->host, kWin, Placement{ Anchor::Center, 0, 0, kW, kH });
 		// 起動したらすぐ打てるように前面にする（ホットキー・ランチャーで起動した直後なので許されることが多い）
-		if (host->TakeKeyboardFocus) host->TakeKeyboardFocus(host->host, st->surfaceId);
+		if (host->input->TakeKeyboardFocus) host->input->TakeKeyboardFocus(host->host, st->surfaceId);
 	}
 
 	void Shield_OnShutdown(void* self) {
@@ -525,7 +525,7 @@ namespace {
 	// ホットキー：止まっている時は基盤が起動する（whileStopped）。動いている時に押したら閉じる
 	void Shield_OnHotkey(void* self, const char*) {
 		ShieldState* st = (ShieldState*)self;
-		if (st->host && st->host->RequestStop) st->host->RequestStop(st->host->host);
+		if (st->host && st->host->system->RequestStop) st->host->system->RequestStop(st->host->host);
 	}
 
 	void Shield_OnKey(void* self, int vk, int down) {
@@ -542,19 +542,19 @@ namespace {
 		st->realTime += dt;
 
 		// 窓の × とクリック：× で閉じる。窓のどこかを押したら前面にする（止まっていたら再開）
-		if (st->input.IsPressed(VK_LBUTTON) && st->host->GetCursorLocal) {
+		if (st->input.IsPressed(VK_LBUTTON) && st->host->input->GetCursorLocal) {
 			int mx = 0, my = 0;
-			if (st->host->GetCursorLocal(st->host->host, st->surfaceId, &mx, &my)) {
-				if (mx >= kW - 30 && my < kHeadH) { if (st->host->RequestStop) st->host->RequestStop(st->host->host); }
-				else if (st->host->TakeKeyboardFocus) st->host->TakeKeyboardFocus(st->host->host, st->surfaceId);
+			if (st->host->input->GetCursorLocal(st->host->host, st->surfaceId, &mx, &my)) {
+				if (mx >= kW - 30 && my < kHeadH) { if (st->host->system->RequestStop) st->host->system->RequestStop(st->host->host); }
+				else if (st->host->input->TakeKeyboardFocus) st->host->input->TakeKeyboardFocus(st->host->host, st->surfaceId);
 			}
 		}
-		const bool focused = !st->host->IsKeyboardFocused || st->host->IsKeyboardFocused(st->host->host) != 0;
+		const bool focused = !st->host->input->IsKeyboardFocused || st->host->input->IsKeyboardFocused(st->host->host) != 0;
 		st->paused = !focused && st->started;
 		if (st->paused) SaveBest(st);   // 離れた間に閉じられても残るように
 
 		if (st->input.IsPressed(VK_ESCAPE)) {
-			if (st->host->RequestStop) st->host->RequestStop(st->host->host);
+			if (st->host->system->RequestStop) st->host->system->RequestStop(st->host->host);
 		}
 		else if (!st->started) {
 			if (Pressed(st, VK_SPACE, VK_RETURN)) {
@@ -792,4 +792,4 @@ int MemeStickerCreatePlugin(IPlugin* out) {
 
 // sdkのverを答える。ホストはこれを見て、合わないDLLは読み込まない。
 extern "C" __declspec(dllexport)
-const char* MemeStickerAbiVersion() { return MEMESTICKER_ABI_VERSION; }
+unsigned int MemeStickerSdkVersion() { return MEMESTICKER_SDK_VERSION; }

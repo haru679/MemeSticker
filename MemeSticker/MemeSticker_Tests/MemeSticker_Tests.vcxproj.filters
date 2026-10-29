@@ -61,6 +61,16 @@
     <ClCompile Include="ShellUiTest.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="datadiver_crack_tests.cpp" />
+    <ClCompile Include="datadiver_dive_tests.cpp" />
+    <ClCompile Include="datadiver_items_tests.cpp" />
+    <ClCompile Include="datadiver_stall_tests.cpp" />
+    <ClCompile Include="datadiver_grid_tests.cpp" />
+    <ClCompile Include="datadiver_shop_tests.cpp" />
+    <ClCompile Include="datadiver_save_tests.cpp" />
+    <ClCompile Include="sdk_version_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />

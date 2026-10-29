@@ -104,9 +104,9 @@ static void SetFolded(StickerState* st, bool folded) {
 	st->folded = folded;
 	st->anchorDrop.Close();
 	Placement pl{};
-	if (!st->host->GetSurfaceRect || !st->host->GetSurfaceRect(st->host->host, st->editorHostId, &pl)) return;
+	if (!st->host->surface->GetSurfaceRect || !st->host->surface->GetSurfaceRect(st->host->host, st->editorHostId, &pl)) return;
 	pl.h = folded ? kEditorFoldH : kEditorH;
-	if (st->host->MoveSurface) st->host->MoveSurface(st->host->host, st->editorHostId, pl);
+	if (st->host->surface->MoveSurface) st->host->surface->MoveSurface(st->host->host, st->editorHostId, pl);
 }
 
 // 作るタブの一覧：自分のステッカーを検索で絞り、並べる

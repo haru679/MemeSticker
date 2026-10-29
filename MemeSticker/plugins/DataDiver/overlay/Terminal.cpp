@@ -780,7 +780,7 @@ namespace {
 
 	void PlaceDefault(DDState* st) {
 		int sw = 1920, sh = 1080;
-		if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+		if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &sw, &sh);
 		if (st->termX < 0 || st->termY < 0 || st->termX > sw - 40 || st->termY > sh - 40) {
 			st->termX = (sw - kW) / 2;
 			st->termY = (std::max)(0, (sh - kH) / 2);
@@ -789,9 +789,9 @@ namespace {
 
 	bool CursorInTerminal(DDState* st, int& x, int& y) {
 		const HostApi* h = st->host;
-		if (st->terminalId < 0 || !h->GetCursorLocal) return false;
-		const bool in = h->GetCursorLocal(h->host, st->terminalId, &x, &y) != 0;
-		return in && h->IsTopmostAt && h->IsTopmostAt(h->host, st->terminalId);
+		if (st->terminalId < 0 || !h->input->GetCursorLocal) return false;
+		const bool in = h->input->GetCursorLocal(h->host, st->terminalId, &x, &y) != 0;
+		return in && h->surface->IsTopmostAt && h->surface->IsTopmostAt(h->host, st->terminalId);
 	}
 }
 
@@ -805,16 +805,16 @@ void Terminal::Open(DDState* st) {
 	const HostApi* h = st->host;
 	if (st->terminalId < 0) {
 		PlaceDefault(st);
-		st->terminalId = h->CreateSurface(h->host, kSurfTerminal, Placement{ Anchor::TopLeft, st->termX, st->termY, kW, kH });
-		h->SetDraggable(h->host, st->terminalId, 0);   // 動かすのは上と下の縁だけ（ボタンを押して動かないように）
+		st->terminalId = h->surface->CreateSurface(h->host, kSurfTerminal, Placement{ Anchor::TopLeft, st->termX, st->termY, kW, kH });
+		h->surface->SetDraggable(h->host, st->terminalId, 0);   // 動かすのは上と下の縁だけ（ボタンを押して動かないように）
 	}
-	h->BringToFront(h->host, st->terminalId);   // 既にある物の奥に隠れないように
-	h->RequestUpdateAfter(h->host, 0);
+	h->surface->BringToFront(h->host, st->terminalId);   // 既にある物の奥に隠れないように
+	h->time->RequestUpdateAfter(h->host, 0);
 }
 
 void Terminal::Close(DDState* st) {
 	if (st->terminalId < 0) return;
-	st->host->DestroySurface(st->host->host, st->terminalId);
+	st->host->surface->DestroySurface(st->host->host, st->terminalId);
 	st->terminalId = -1;
 	st->termDragging = false;
 	st->termThumbDragging = false;
@@ -882,7 +882,7 @@ bool Terminal::OnMouseDown(DDState* st) {
 	int x = 0, y = 0;
 	if (!CursorInTerminal(st, x, y)) return false;
 	const HostApi* h = st->host;
-	h->BringToFront(h->host, st->terminalId);
+	h->surface->BringToFront(h->host, st->terminalId);
 	for (const Hot& hot : Hots()) {
 		if (!hot.rc.In(x, y)) continue;
 		if (hot.act == Act::Thumb) {
@@ -891,7 +891,7 @@ bool Terminal::OnMouseDown(DDState* st) {
 			st->termThumbGrabScroll = ScrollOf(st);
 		}
 		else Do(st, hot);
-		h->RequestUpdateAfter(h->host, 0);
+		h->time->RequestUpdateAfter(h->host, 0);
 		return true;
 	}
 	// 上の縁・一番下の縁を掴んだら動かす
@@ -899,7 +899,7 @@ bool Terminal::OnMouseDown(DDState* st) {
 		st->termDragging = true;
 		st->termGrabX = x;
 		st->termGrabY = y;
-		h->RequestUpdateAfter(h->host, 0);
+		h->time->RequestUpdateAfter(h->host, 0);
 	}
 	return true;
 }
@@ -915,14 +915,14 @@ bool Terminal::Update(DDState* st) {
 
 	// ホイール（カーソルが端末の上にある時だけ）
 	int cx = 0, cy = 0;
-	if (h->GetWheel && CursorInTerminal(st, cx, cy)) {
-		const int notches = h->GetWheel(h->host);
+	if (h->input->GetWheel && CursorInTerminal(st, cx, cy)) {
+		const int notches = h->input->GetWheel(h->host);
 		if (notches != 0) ScrollBy(st, -notches * kScrollStep);
 	}
 
 	if (st->termThumbDragging) {
 		int x = 0, y = 0;
-		h->GetCursorLocal(h->host, st->terminalId, &x, &y);
+		h->input->GetCursorLocal(h->host, st->terminalId, &x, &y);
 		const Rc tr = TrackRc();
 		const Rc th = ThumbRc(st);
 		const int room = (std::max)(1, (tr.b - tr.t) - (th.b - th.t));
@@ -932,12 +932,12 @@ bool Terminal::Update(DDState* st) {
 	}
 	if (!st->termDragging) return false;
 	int x = 0, y = 0;
-	h->GetCursorLocal(h->host, st->terminalId, &x, &y);   // 外にいても座標は返る
+	h->input->GetCursorLocal(h->host, st->terminalId, &x, &y);   // 外にいても座標は返る
 	const int nx = st->termX + (x - st->termGrabX), ny = st->termY + (y - st->termGrabY);
 	if (nx != st->termX || ny != st->termY) {
 		st->termX = nx;
 		st->termY = ny;
-		h->MoveSurface(h->host, st->terminalId, Placement{ Anchor::TopLeft, nx, ny, kW, kH });
+		h->surface->MoveSurface(h->host, st->terminalId, Placement{ Anchor::TopLeft, nx, ny, kW, kH });
 	}
 	return true;
 }

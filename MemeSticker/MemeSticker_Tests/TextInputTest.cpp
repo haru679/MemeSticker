@@ -207,16 +207,25 @@ namespace {
 
 	HostApi MakeFakeApi() {
 		g_fake = FakeHost();
+		static const MsTextApi text = {
+			.size = sizeof(MsTextApi),
+			.BeginTextInput = FakeBegin,
+			.EndTextInput = FakeEnd,
+			.IsTextInputActive = FakeIsActive,
+			.PollTextEvent = FakePoll,
+			.GetClipboardText = FakeGetClip,
+			.SetClipboardText = FakeSetClip,
+			.GetCaretBlinkMs = FakeBlink,
+		};
+		static const MsTimeApi time = {
+			.size = sizeof(MsTimeApi),
+			.RequestUpdateAfter = FakeWake,
+			.RequestRedraw = FakeRedraw,
+		};
 		HostApi api = {};
-		api.BeginTextInput = FakeBegin;
-		api.EndTextInput = FakeEnd;
-		api.IsTextInputActive = FakeIsActive;
-		api.PollTextEvent = FakePoll;
-		api.GetClipboardText = FakeGetClip;
-		api.SetClipboardText = FakeSetClip;
-		api.GetCaretBlinkMs = FakeBlink;
-		api.RequestUpdateAfter = FakeWake;
-		api.RequestRedraw = FakeRedraw;
+		api.size = sizeof(HostApi);
+		api.text = &text;
+		api.time = &time;
 		return api;
 	}
 }

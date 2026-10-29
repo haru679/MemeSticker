@@ -149,6 +149,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			// ホスト自身のサーフェス内描画（DLLのOnDrawと同じDrawContextを渡す）
 			DrawBridge bridge{ &renderer, abs, font, font, fonts };
 			DrawContext dc{};
+			dc.size = sizeof(DrawContext);
 			dc.impl = &bridge;
 			dc.width = abs.right - abs.left;
 			dc.height = abs.bottom - abs.top;
@@ -166,6 +167,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			// プラグインに委譲。ローカル→絶対の橋渡しを impl に載せる
 			DrawBridge bridge{ &renderer, abs, font, font, fonts };
 			DrawContext dc{};
+			dc.size = sizeof(DrawContext);
 			dc.impl = &bridge;
 			dc.width = abs.right - abs.left;
 			dc.height = abs.bottom - abs.top;

@@ -60,7 +60,7 @@ namespace {
 		DDState::Dive& d = st->dive;
 		if (d.cursorHidden == !visible) return;
 		d.cursorHidden = !visible;
-		if (st->host->SetCursorVisible) st->host->SetCursorVisible(st->host->host, visible ? 1 : 0);
+		if (st->host->input->SetCursorVisible) st->host->input->SetCursorVisible(st->host->host, visible ? 1 : 0);
 	}
 
 	// 遊んでいる画面のサーフェス（疑似フルスクリーンが使えればそちら）
@@ -75,7 +75,7 @@ namespace {
 		const DDState::Dive& d = st->dive;
 		const int id = PlayId(st);
 		const bool play = d.mode == Mode::Room && !d.paused && !d.memOpen && id >= 0;
-		const bool over = play && st->host->IsTopmostAt && st->host->IsTopmostAt(st->host->host, id);
+		const bool over = play && st->host->surface->IsTopmostAt && st->host->surface->IsTopmostAt(st->host->host, id);
 		SetCursor(st, !over);
 	}
 
@@ -87,7 +87,7 @@ namespace {
 	//--------------------------------------------------------
 	Placement FullScreenPlacement(const DDState* st) {
 		int sw = 1920, sh = 1080;
-		if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+		if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &sw, &sh);
 		return Placement{ Anchor::TopLeft, 0, 0, sw, sh };
 	}
 
@@ -95,14 +95,14 @@ namespace {
 		DDState::Dive& d = st->dive;
 		if (d.surfId >= 0) return;
 		const HostApi* h = st->host;
-		d.surfId = h->CreateSurface(h->host, kSurfDive, FullScreenPlacement(st));
-		h->SetDraggable(h->host, d.surfId, 0);
-		h->BringToFront(h->host, d.surfId);
+		d.surfId = h->surface->CreateSurface(h->host, kSurfDive, FullScreenPlacement(st));
+		h->surface->SetDraggable(h->host, d.surfId, 0);
+		h->surface->BringToFront(h->host, d.surfId);
 	}
 	void DestroyOver(DDState* st) {
 		DDState::Dive& d = st->dive;
 		if (d.surfId < 0) return;
-		st->host->DestroySurface(st->host->host, d.surfId);
+		st->host->surface->DestroySurface(st->host->host, d.surfId);
 		d.surfId = -1;
 	}
 
@@ -112,22 +112,22 @@ namespace {
 		if (d.fullId >= 0) return true;
 		if (!d.useFull) return false;
 		const HostApi* h = st->host;
-		const int id = h->CreateSurface(h->host, kSurfDiveFull, FullScreenPlacement(st));
-		h->SetDraggable(h->host, id, 0);
-		if (!h->SetSurfaceLayer(h->host, id, MS_LAYER_FULLSCREEN)) {
-			h->DestroySurface(h->host, id);
+		const int id = h->surface->CreateSurface(h->host, kSurfDiveFull, FullScreenPlacement(st));
+		h->surface->SetDraggable(h->host, id, 0);
+		if (!h->surface->SetSurfaceLayer(h->host, id, MS_LAYER_FULLSCREEN)) {
+			h->surface->DestroySurface(h->host, id);
 			d.useFull = false;
 			DDLog(L"dive", L"疑似フルスクリーンの層が無い基盤。オーバーレイで続ける");
 			return false;
 		}
 		d.fullId = id;
-		if (h->TakeKeyboardFocus) h->TakeKeyboardFocus(h->host, id);
+		if (h->input->TakeKeyboardFocus) h->input->TakeKeyboardFocus(h->host, id);
 		return true;
 	}
 	void DestroyFull(DDState* st) {
 		DDState::Dive& d = st->dive;
 		if (d.fullId < 0) return;
-		st->host->DestroySurface(st->host->host, d.fullId);   // 層が空になると、基盤がウィンドウをしまう
+		st->host->surface->DestroySurface(st->host->host, d.fullId);   // 層が空になると、基盤がウィンドウをしまう
 		d.fullId = -1;
 	}
 
@@ -136,7 +136,7 @@ namespace {
 		DDState::Dive& d = st->dive;
 		if (d.fullId >= 0 || d.behind || d.surfId < 0) return;
 		d.behind = true;
-		st->host->SetSurfaceLayer(st->host->host, d.surfId, MS_LAYER_DESKTOP);
+		st->host->surface->SetSurfaceLayer(st->host->host, d.surfId, MS_LAYER_DESKTOP);
 	}
 	// 遊ぶ画面を手前に戻して前面を取る
 	void ComeFront(DDState* st) {
@@ -145,12 +145,12 @@ namespace {
 		if (d.fullId < 0 && d.surfId >= 0) {
 			if (d.behind) {
 				d.behind = false;
-				h->SetSurfaceLayer(h->host, d.surfId, MS_LAYER_OVERLAY);
+				h->surface->SetSurfaceLayer(h->host, d.surfId, MS_LAYER_OVERLAY);
 			}
-			h->BringToFront(h->host, d.surfId);
+			h->surface->BringToFront(h->host, d.surfId);
 		}
 		const int id = PlayId(st);
-		if (id >= 0 && h->TakeKeyboardFocus) h->TakeKeyboardFocus(h->host, id);
+		if (id >= 0 && h->input->TakeKeyboardFocus) h->input->TakeKeyboardFocus(h->host, id);
 	}
 
 	// lostFocus：別のアプリへ移った（Esc で止めた時は false）
@@ -160,7 +160,7 @@ namespace {
 		d.input.Clear();                              // 押しっぱなしのキーを残さない
 		if (lostFocus) GoBehind(st);                  // 疑似フルスクリーンなら、ウィンドウが普通に奥へ回る
 		UpdateCursor(st);
-		st->host->SetContinuous(st->host->host, 0);   // 止まっている間は回さない（クリックかキーで起きる）
+		st->host->time->SetContinuous(st->host->host, 0);   // 止まっている間は回さない（クリックかキーで起きる）
 		DDLog(L"dive", lostFocus ? L"ポーズ（前面から外れた）" : L"ポーズ");
 	}
 
@@ -170,7 +170,7 @@ namespace {
 		d.paused = false;
 		d.input.Clear();
 		UpdateCursor(st);
-		st->host->SetContinuous(st->host->host, 1);
+		st->host->time->SetContinuous(st->host->host, 1);
 		DDLog(L"dive", L"再開");
 	}
 
@@ -205,7 +205,7 @@ namespace {
 
 	MemLayout MemLayoutNow(const DDState* st) {
 		int sw = 1920, sh = 1080;
-		if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+		if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &sw, &sh);
 		return MemLayoutOf(st, sw, sh);
 	}
 
@@ -218,7 +218,7 @@ namespace {
 	void MemCursor(const DDState* st, int& x, int& y) {
 		x = y = -1;
 		const int id = PlayId(st);
-		if (id >= 0 && st->host->GetCursorLocal) st->host->GetCursorLocal(st->host->host, id, &x, &y);
+		if (id >= 0 && st->host->input->GetCursorLocal) st->host->input->GetCursorLocal(st->host->host, id, &x, &y);
 	}
 
 	void OpenMemory(DDState* st) {
@@ -317,7 +317,7 @@ namespace {
 		d.input.Clear();
 		if (d.behind) ComeFront(st);   // 戻る演出は手前で見せる
 		SetCursor(st, true);
-		st->host->SetContinuous(st->host->host, 1);
+		st->host->time->SetContinuous(st->host->host, 1);
 	}
 
 	void Finish(DDState* st) {
@@ -327,7 +327,7 @@ namespace {
 		d.mode = Mode::None;
 		d.behind = false;
 		SetCursor(st, true);
-		st->host->SetContinuous(st->host->host, 0);
+		st->host->time->SetContinuous(st->host->host, 0);
 
 		// 入った亀裂は、戻ったら塞がる（演出の確認の時は消さない）
 		st->hideCrack = false;
@@ -966,7 +966,7 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 	if (d.mode != Mode::None) return;
 	const HostApi* h = st->host;
 	int sw = 1920, sh = 1080;
-	if (h->GetScreenSize) h->GetScreenSize(h->host, &sw, &sh);
+	if (h->surface->GetScreenSize) h->surface->GetScreenSize(h->host, &sw, &sh);
 
 	d.preview = preview;
 	d.hasCrack = (crack != nullptr);
@@ -1014,7 +1014,7 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 	CreateOver(st);
 	// クリック（キー）の直後のうちに前面を取る。この後で遊ぶ画面へ前面を移せるのも、これがあるから。
 	// 断られたら部屋に入った時にポーズで待つ
-	if (h->TakeKeyboardFocus) h->TakeKeyboardFocus(h->host, d.surfId);
+	if (h->input->TakeKeyboardFocus) h->input->TakeKeyboardFocus(h->host, d.surfId);
 
 	d.room = BonusRoom{};
 	d.room.memory = st->game.memory;   // 携帯メモリの写しを持って潜る（戻るまでセーブには書かない）
@@ -1033,7 +1033,7 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 	d.behind = false;
 	d.elapsedMs = 0;
 	d.mode = Mode::Entering;
-	h->SetContinuous(h->host, 1);
+	h->time->SetContinuous(h->host, 1);
 	DDLog(L"dive", preview ? L"入る（演出の確認）" : L"亀裂に入る");
 }
 
@@ -1051,13 +1051,13 @@ void DiveView::Update(DDState* st, double deltaMs) {
 		if (Transition::EnterAt(d.timings, d.elapsedMs).phase == Transition::Enter::Done) {
 			d.mode = Mode::Room;
 			d.elapsedMs = 0;
-			if (d.fullId < 0 && st->host->IsKeyboardFocused && !st->host->IsKeyboardFocused(st->host->host)) Pause(st, true);
+			if (d.fullId < 0 && st->host->input->IsKeyboardFocused && !st->host->input->IsKeyboardFocused(st->host->host)) Pause(st, true);
 			UpdateCursor(st);
 		}
 		return;
 
 	case Mode::Room: {
-		const bool focused = !st->host->IsKeyboardFocused || st->host->IsKeyboardFocused(st->host->host);
+		const bool focused = !st->host->input->IsKeyboardFocused || st->host->input->IsKeyboardFocused(st->host->host);
 		d.focused = focused;
 		if (!focused) {
 			if (d.fullId < 0 && !d.paused) Pause(st, true);   // オーバーレイ1枚の時は、止めて後ろへ下がる

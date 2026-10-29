@@ -628,13 +628,18 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         return;
     }
 
-    // 入口を引く前に版を確かめる。並びがずれたDLLを呼ぶと、別の関数を
+    // 入口を引く前に SDK の版を確かめる。並びがずれたDLLを呼ぶと、別の関数を
     // 実行して落ちる（原因が追いにくい壊れ方をする）ので、読まずに見送る。
-    auto abi = (GetAbiVersionFn)GetProcAddress(dll, MEMESTICKER_ABI_NAME);
-    if (!abi || strcmp(abi(), MEMESTICKER_ABI_VERSION) != 0) {
-        OutputDebugStringW((L"[MemeSticker] ABI mismatch, skipped: " + path + L"\n").c_str());
+    // 読むのは「大きい版が同じで、小さい版が基盤以下」のDLLだけ（MsSdkIsCompatible）。
+    auto sdkVersion = (GetSdkVersionFn)GetProcAddress(dll, MEMESTICKER_SDK_NAME);
+    const unsigned int dllSdk = sdkVersion ? sdkVersion() : 0;
+    if (!sdkVersion || !MsSdkIsCompatible(dllSdk)) {
+        OutputDebugStringW((L"[MemeSticker] SDK version mismatch, skipped: " + path + L"\n").c_str());
         FreeLibrary(dll);
-        AddRejected(path, meta, "SDKの版が違います（作り直しが要ります）");
+        const char* why = !sdkVersion ? "SDK 1.0 より前の作りです（作り直しが要ります）"
+            : MsSdkMajor(dllSdk) != MEMESTICKER_SDK_MAJOR ? "SDK の大きい版が違います（作り直しが要ります）"
+            : "基盤より新しい SDK で作られています（基盤の更新が要ります）";
+        AddRejected(path, meta, why);
         return;
     }
 
@@ -723,50 +728,82 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         FreeLibrary(dll); delete ld; return;
     }
 
-    // このプラグイン専用の HostApi を組む。host トークン = ld 自身。
+    // このプラグイン専用の HostApi（根っこ）を組む。host トークン = ld 自身。
+    // 表は全プラグインで共通なので1つずつ。並びは Plugin.h と同じ順で書く
+    //（名前付きで書くので、順番を間違えるとビルドが止まる）。
+    static const MsSurfaceApi kSurfaceApi = {
+        .size = sizeof(MsSurfaceApi),
+        .CreateSurface = &PluginManager::ApiCreateSurface,
+        .MoveSurface = &PluginManager::ApiMoveSurface,
+        .GetSurfaceRect = &PluginManager::ApiGetSurfaceRect,
+        .SetDraggable = &PluginManager::ApiSetDraggable,
+        .BringToFront = &PluginManager::ApiBringToFront,
+        .DestroySurface = &PluginManager::ApiDestroySurface,
+        .GetScreenSize = &PluginManager::ApiGetScreenSize,
+        .IsTopmostAt = &PluginManager::ApiIsTopmostAt,
+        .SnapPlacement = &PluginManager::ApiSnapPlacement,
+        .SetSurfaceLayer = &PluginManager::ApiSetSurfaceLayer,
+        .GetSurfaceLayer = &PluginManager::ApiGetSurfaceLayer,
+    };
+    static const MsInputApi kInputApi = {
+        .size = sizeof(MsInputApi),
+        .GetCursorLocal = &PluginManager::ApiGetCursorLocal,
+        .GetWheel = &PluginManager::ApiGetWheel,
+        .SetCursorVisible = &PluginManager::ApiSetCursorVisible,
+        .ClaimMouseButton = &PluginManager::ApiClaimMouseButton,
+        .TakeKeyboardFocus = &PluginManager::ApiTakeKeyboardFocus,
+        .IsKeyboardFocused = &PluginManager::ApiIsKeyboardFocused,
+    };
+    static const MsTextApi kTextApi = {
+        .size = sizeof(MsTextApi),
+        .BeginTextInput = &PluginManager::ApiBeginTextInput,
+        .EndTextInput = &PluginManager::ApiEndTextInput,
+        .IsTextInputActive = &PluginManager::ApiIsTextInputActive,
+        .PollTextEvent = &PluginManager::ApiPollTextEvent,
+        .GetClipboardText = &PluginManager::ApiGetClipboardText,
+        .SetClipboardText = &PluginManager::ApiSetClipboardText,
+        .GetCaretBlinkMs = &PluginManager::ApiGetCaretBlinkMs,
+    };
+    static const MsAssetApi kAssetApi = {
+        .size = sizeof(MsAssetApi),
+        .GetImageSize = &PluginManager::ApiGetImageSize,
+        .GetImageFrames = &PluginManager::ApiGetImageFrames,
+        .GetImageFileInfo = &PluginManager::ApiGetImageFileInfo,
+        .LoadImage = &PluginManager::ApiLoadImage,
+        .LoadSprite = &PluginManager::ApiLoadSprite,
+        .LoadFont = &PluginManager::ApiLoadFont,
+    };
+    static const MsAudioApi kAudioApi = {
+        .size = sizeof(MsAudioApi),
+        .LoadSound = &PluginManager::ApiLoadSound,
+        .PlayBGM = &PluginManager::ApiPlayBGM,
+        .StopBGM = &PluginManager::ApiStopBGM,
+        .PlaySE = &PluginManager::ApiPlaySE,
+    };
+    static const MsTimeApi kTimeApi = {
+        .size = sizeof(MsTimeApi),
+        .RequestUpdateAfter = &PluginManager::ApiRequestUpdateAfter,
+        .RequestRedraw = &PluginManager::ApiRequestRedraw,
+        .SetContinuous = &PluginManager::ApiSetContinuous,
+        .GetUpdateAlpha = &PluginManager::ApiGetUpdateAlpha,
+    };
+    static const MsSystemApi kSystemApi = {
+        .size = sizeof(MsSystemApi),
+        .RequestStop = &PluginManager::ApiRequestStop,
+        .OpenFileDialog = &PluginManager::ApiOpenFileDialog,
+        .GetPluginDir = &PluginManager::ApiGetPluginDir,
+        .GetHotkeyText = &PluginManager::ApiGetHotkeyText,
+    };
+    ld->api = HostApi{};
+    ld->api.size = sizeof(HostApi);
     ld->api.host = ld;
-    ld->api.CreateSurface = &PluginManager::ApiCreateSurface;
-    ld->api.MoveSurface = &PluginManager::ApiMoveSurface;
-    ld->api.GetSurfaceRect = &PluginManager::ApiGetSurfaceRect;
-    ld->api.SetDraggable = &PluginManager::ApiSetDraggable;
-    ld->api.BringToFront = &PluginManager::ApiBringToFront;
-    ld->api.GetCursorLocal = &PluginManager::ApiGetCursorLocal;
-    ld->api.IsTopmostAt = &PluginManager::ApiIsTopmostAt;
-    ld->api.GetWheel = &PluginManager::ApiGetWheel;
-    ld->api.GetScreenSize = &PluginManager::ApiGetScreenSize;
-    ld->api.RequestStop = &PluginManager::ApiRequestStop;
-    ld->api.SetCursorVisible = &PluginManager::ApiSetCursorVisible;
-    ld->api.OpenFileDialog = &PluginManager::ApiOpenFileDialog;
-    ld->api.GetPluginDir = &PluginManager::ApiGetPluginDir;
-    ld->api.GetImageSize = &PluginManager::ApiGetImageSize;
-    ld->api.GetImageFileInfo = &PluginManager::ApiGetImageFileInfo;
-    ld->api.GetImageFrames = &PluginManager::ApiGetImageFrames;
-    ld->api.DestroySurface = &PluginManager::ApiDestroySurface;
-    ld->api.LoadImage = &PluginManager::ApiLoadImage;
-    ld->api.LoadSprite = &PluginManager::ApiLoadSprite;
-    ld->api.LoadSound = &PluginManager::ApiLoadSound;
-    ld->api.PlayBGM = &PluginManager::ApiPlayBGM;
-    ld->api.StopBGM = &PluginManager::ApiStopBGM;
-    ld->api.PlaySE = &PluginManager::ApiPlaySE;
-    ld->api.BeginTextInput = &PluginManager::ApiBeginTextInput;
-    ld->api.EndTextInput = &PluginManager::ApiEndTextInput;
-    ld->api.IsTextInputActive = &PluginManager::ApiIsTextInputActive;
-    ld->api.PollTextEvent = &PluginManager::ApiPollTextEvent;
-    ld->api.GetClipboardText = &PluginManager::ApiGetClipboardText;
-    ld->api.SetClipboardText = &PluginManager::ApiSetClipboardText;
-    ld->api.GetCaretBlinkMs = &PluginManager::ApiGetCaretBlinkMs;
-    ld->api.RequestUpdateAfter = &PluginManager::ApiRequestUpdateAfter;
-    ld->api.RequestRedraw = &PluginManager::ApiRequestRedraw;
-    ld->api.SetContinuous = &PluginManager::ApiSetContinuous;
-    ld->api.GetHotkeyText = &PluginManager::ApiGetHotkeyText;
-    ld->api.GetUpdateAlpha = &PluginManager::ApiGetUpdateAlpha;
-    ld->api.SnapPlacement = &PluginManager::ApiSnapPlacement;
-    ld->api.SetSurfaceLayer = &PluginManager::ApiSetSurfaceLayer;
-    ld->api.GetSurfaceLayer = &PluginManager::ApiGetSurfaceLayer;
-    ld->api.ClaimMouseButton = &PluginManager::ApiClaimMouseButton;
-    ld->api.TakeKeyboardFocus = &PluginManager::ApiTakeKeyboardFocus;
-    ld->api.IsKeyboardFocused = &PluginManager::ApiIsKeyboardFocused;
-    ld->api.LoadFont = &PluginManager::ApiLoadFont;
+    ld->api.surface = &kSurfaceApi;
+    ld->api.input = &kInputApi;
+    ld->api.text = &kTextApi;
+    ld->api.asset = &kAssetApi;
+    ld->api.audio = &kAudioApi;
+    ld->api.time = &kTimeApi;
+    ld->api.system = &kSystemApi;
 
     // ホットキーを申告しているプラグインだけ hotkey.json を読む。
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない

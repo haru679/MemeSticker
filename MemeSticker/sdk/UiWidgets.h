@@ -759,14 +759,14 @@ struct UiTextInput {
 		const bool changed = PumpImpl(api, surfaceId, fields, count, deltaMs);
 		// ダーティ制御に参加しているDLL（段階2）のために、変わったら描き直しを頼む。
 		// 段階0・1では頼まなくても描かれるので、呼んでも害は無い（作者は意識しなくてよい）
-		if (changed && api && api->RequestRedraw) api->RequestRedraw(api->host);
+		if (changed && api && api->time && api->time->RequestRedraw) api->time->RequestRedraw(api->host);
 		return changed;
 	}
 
 private:
 	bool PumpImpl(const HostApi* api, int surfaceId, UiTextField* const* fields, int count,
 	              double deltaMs) {
-		if (!api || !api->BeginTextInput || !fields) return false;
+		if (!api || !api->text || !api->text->BeginTextInput || !fields) return false;
 		bool changed = false;
 		for (int i = 0; i < count; ++i) fields[i]->Tick(deltaMs);
 
@@ -780,13 +780,13 @@ private:
 
 		// 2) フォーカスのある欄が無ければ、頼んでいた入力を終える
 		if (!f) {
-			if (active) { api->EndTextInput(api->host); active = false; }
+			if (active) { api->text->EndTextInput(api->host); active = false; }
 			m_current = nullptr;
 			return changed;
 		}
 
 		// 3) ホストが先に終わらせていたら確定（取り消しは Esc だけ）
-		if (active && f == m_current && !api->IsTextInputActive(api->host, surfaceId)) {
+		if (active && f == m_current && !api->text->IsTextInputActive(api->host, surfaceId)) {
 			f->Commit();
 			active = false;
 			m_current = nullptr;
@@ -797,35 +797,35 @@ private:
 		const int h = f->caretH > 0 ? f->caretH : (int)(f->rect.bottom - f->rect.top);
 		const int x = f->caretH > 0 ? f->caretX : (int)f->rect.left;
 		const int y = f->caretH > 0 ? f->caretY : (int)f->rect.top;
-		api->BeginTextInput(api->host, surfaceId, x, y, h, f->allowIme ? 1 : 0);
+		api->text->BeginTextInput(api->host, surfaceId, x, y, h, f->allowIme ? 1 : 0);
 		active = true;
 		m_current = f;
 
 		// 5) 届いた文字・キーを流し込む。欄が抜けたら残りは捨てる
 		MsTextEvent e;
-		while (api->PollTextEvent(api->host, &e)) {
+		while (api->text->PollTextEvent(api->host, &e)) {
 			if (HandleClipboard(api, *f, e)) changed = true;
 			else if (f->OnTextEvent(e)) changed = true;
 			if (!f->focused) break;
 		}
 		if (!f->focused) {
-			api->EndTextInput(api->host);
+			api->text->EndTextInput(api->host);
 			active = false;
 			m_current = nullptr;
 			return true;
 		}
 
 		// 6) 点滅。見え方が変わった時だけ再描画を頼む
-		if (m_blinkMs < 0) m_blinkMs = api->GetCaretBlinkMs ? api->GetCaretBlinkMs(api->host) : 0;
+		if (m_blinkMs < 0) m_blinkMs = api->text->GetCaretBlinkMs ? api->text->GetCaretBlinkMs(api->host) : 0;
 		const bool on = (m_blinkMs <= 0)
 			|| (((f->ClockMs() - f->LastActivityMs()) / m_blinkMs) % 2 == 0);
 		if (on != f->caretVisible) { f->caretVisible = on; changed = true; }
 
 		// 次に点滅が切り替わる時刻に起こしてもらう（段階1以上のDLLは、これが無いと
 		// 触らない限り起きず、点滅が止まって見える）。作者は意識しなくてよい
-		if (m_blinkMs > 0 && api->RequestUpdateAfter) {
+		if (m_blinkMs > 0 && api->time && api->time->RequestUpdateAfter) {
 			const long long e = f->ClockMs() - f->LastActivityMs();
-			api->RequestUpdateAfter(api->host, (int)(m_blinkMs - (e % m_blinkMs)));
+			api->time->RequestUpdateAfter(api->host, (int)(m_blinkMs - (e % m_blinkMs)));
 		}
 		return changed;
 	}
@@ -835,19 +835,19 @@ private:
 		if (e.type != MS_TEXT_KEY || !(e.mods & MS_MOD_CTRL)) return false;
 		switch (e.key) {
 		case MS_KEY_C:
-			if (f.HasSelection() && api->SetClipboardText)
-				api->SetClipboardText(api->host, f.SelectedText().c_str());
+			if (f.HasSelection() && api->text->SetClipboardText)
+				api->text->SetClipboardText(api->host, f.SelectedText().c_str());
 			return true;
 		case MS_KEY_X:
-			if (f.HasSelection() && api->SetClipboardText) {
-				api->SetClipboardText(api->host, f.SelectedText().c_str());
+			if (f.HasSelection() && api->text->SetClipboardText) {
+				api->text->SetClipboardText(api->host, f.SelectedText().c_str());
 				f.DeleteSelection();
 			}
 			return true;
 		case MS_KEY_V: {
-			if (!api->GetClipboardText) return true;
+			if (!api->text->GetClipboardText) return true;
 			char buf[1024];   // 1行の欄に貼る分としては十分（超えた分は文字の切れ目で切られる）
-			if (api->GetClipboardText(api->host, buf, (int)sizeof(buf)) > 0) f.InsertText(buf);
+			if (api->text->GetClipboardText(api->host, buf, (int)sizeof(buf)) > 0) f.InsertText(buf);
 			return true;
 		}
 		default:

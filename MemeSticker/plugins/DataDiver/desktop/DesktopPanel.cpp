@@ -30,9 +30,9 @@ namespace {
 
 	bool CursorOnPanel(DDState* st, int& x, int& y) {
 		const HostApi* h = st->host;
-		if (st->panelId < 0 || !h->GetCursorLocal) return false;
-		if (!h->GetCursorLocal(h->host, st->panelId, &x, &y)) return false;
-		return !h->IsTopmostAt || h->IsTopmostAt(h->host, st->panelId);
+		if (st->panelId < 0 || !h->input->GetCursorLocal) return false;
+		if (!h->input->GetCursorLocal(h->host, st->panelId, &x, &y)) return false;
+		return !h->surface->IsTopmostAt || h->surface->IsTopmostAt(h->host, st->panelId);
 	}
 
 	// 枠1つ：入っていれば小さな亀裂（上下が細く真ん中が太い、縁の2色のギザギザ）、空きは点線
@@ -86,12 +86,12 @@ namespace {
 void DesktopPanel::Show(DDState* st, bool show) {
 	const HostApi* h = st->host;
 	if (show && st->panelId < 0) {
-		st->panelId = h->CreateSurface(h->host, kSurfDesktopPanel, SurfaceDrag::PlacementOf(st->settings.desktopPanel, kDefault));
-		h->SetSurfaceLayer(h->host, st->panelId, MS_LAYER_DESKTOP);
-		h->SetDraggable(h->host, st->panelId, 0);   // 動かすのは自分で（ボタンを押した時に動かないように）
+		st->panelId = h->surface->CreateSurface(h->host, kSurfDesktopPanel, SurfaceDrag::PlacementOf(st->settings.desktopPanel, kDefault));
+		h->surface->SetSurfaceLayer(h->host, st->panelId, MS_LAYER_DESKTOP);
+		h->surface->SetDraggable(h->host, st->panelId, 0);   // 動かすのは自分で（ボタンを押した時に動かないように）
 	}
 	else if (!show && st->panelId >= 0) {
-		h->DestroySurface(h->host, st->panelId);
+		h->surface->DestroySurface(h->host, st->panelId);
 		st->panelId = -1;
 		st->panelDragging = false;
 	}
@@ -177,7 +177,7 @@ bool DesktopPanel::OnMouseDown(DDState* st) {
 		st->panelGrabX = x;
 		st->panelGrabY = y;
 	}
-	st->host->RequestUpdateAfter(st->host->host, 0);
+	st->host->time->RequestUpdateAfter(st->host->host, 0);
 	return true;
 }
 
@@ -186,7 +186,7 @@ void DesktopPanel::OnMouseUp(DDState* st) {
 	st->panelDragging = false;
 	// 位置を読むのは次の OnUpdate
 	st->checkPanelPos = true;
-	st->host->RequestUpdateAfter(st->host->host, 0);
+	st->host->time->RequestUpdateAfter(st->host->host, 0);
 }
 
 void DesktopPanel::Update(DDState* st) {

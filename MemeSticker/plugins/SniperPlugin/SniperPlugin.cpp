@@ -96,8 +96,8 @@ static void Sniper_SetAim(SniperState* st, bool on) {
 
 	// 覗いている間はシステムのカーソルを消す（自前の照準と二重に出さない）。
 	// 消したまま止まっても基盤が戻してくれる。
-	if (st->host->SetCursorVisible)
-		st->host->SetCursorVisible(st->host->host, on ? 0 : 1);
+	if (st->host->input->SetCursorVisible)
+		st->host->input->SetCursorVisible(st->host->host, on ? 0 : 1);
 
 	if (!on) { st->recoilX = st->recoilY = 0.0f; }
 }
@@ -122,8 +122,8 @@ static void Sniper_Shoot(SniperState* st) {
 	st->recoilY -= kKickUp;
 	st->recoilX += kKickSide * Rand11();
 
-	if (st->seShot > 0 && st->host->PlaySE)
-		st->host->PlaySE(st->host->host, st->seShot);
+	if (st->seShot > 0 && st->host->audio->PlaySE)
+		st->host->audio->PlaySE(st->host->host, st->seShot);
 	st->pendingShells.push_back(kShellDelayMs);   // 薬莢は少し遅れて落ちる
 }
 
@@ -131,8 +131,8 @@ static void Sniper_Shoot(SniperState* st) {
 static void Sniper_BeginReload(SniperState* st) {
 	if (st->ammo >= kMagSize || st->reloadMs > 0.0) return;
 	st->reloadMs = kReloadMs;
-	if (st->seReload > 0 && st->host->PlaySE)
-		st->host->PlaySE(st->host->host, st->seReload);
+	if (st->seReload > 0 && st->host->audio->PlaySE)
+		st->host->audio->PlaySE(st->host->host, st->seReload);
 }
 
 static void Sniper_UpdateReload(SniperState* st, double deltaMs) {
@@ -156,47 +156,47 @@ static void Sniper_OnInit(void* self, const HostApi* host) {
 	st->recoilX = st->recoilY = 0.0f;
 
 	// 画面サイズは基盤に聞く（ベタ書きすると覆えない帯が出る）
-	if (host->GetScreenSize)
-		host->GetScreenSize(host->host, &st->screenW, &st->screenH);
+	if (host->surface->GetScreenSize)
+		host->surface->GetScreenSize(host->host, &st->screenW, &st->screenH);
 	if (st->screenW <= 0) st->screenW = 1920;
 	if (st->screenH <= 0) st->screenH = 1080;
 
-	st->hostSurfaceId = host->CreateSurface(host->host, kSurface,
+	st->hostSurfaceId = host->surface->CreateSurface(host->host, kSurface,
 		Placement{ Anchor::TopLeft, 0, 0, st->screenW, st->screenH });
 
 	// 基盤のドラッグで動かされると画面とずれる。位置は固定。
-	if (host->SetDraggable)
-		host->SetDraggable(host->host, st->hostSurfaceId, 0);
+	if (host->surface->SetDraggable)
+		host->surface->SetDraggable(host->host, st->hostSurfaceId, 0);
 
 	// 素材はこのDLLのフォルダ基準。無ければ 0 のままで、描く側が図形で代替する。
-	if (host->LoadSprite)
-		st->holeSprite = host->LoadSprite(host->host, "assets\\bullet_holes.png",
+	if (host->asset->LoadSprite)
+		st->holeSprite = host->asset->LoadSprite(host->host, "assets\\bullet_holes.png",
 			kSpriteCols, kSpriteRows);
-	if (host->LoadSound) {
-		st->seShot = host->LoadSound(host->host, "assets\\shot.wav");
-		st->seReload = host->LoadSound(host->host, "assets\\reload.wav");
-		st->seShell = host->LoadSound(host->host, "assets\\shell.wav");
+	if (host->audio->LoadSound) {
+		st->seShot = host->audio->LoadSound(host->host, "assets\\shot.wav");
+		st->seReload = host->audio->LoadSound(host->host, "assets\\reload.wav");
+		st->seShell = host->audio->LoadSound(host->host, "assets\\shell.wav");
 	}
 
 	// 右クリックは覗き、中クリックはリロード専用にする（覗いていない間もクリックを素通しにできるように）
-	if (host->ClaimMouseButton) {
-		host->ClaimMouseButton(host->host, VK_RBUTTON, 1);
-		host->ClaimMouseButton(host->host, VK_MBUTTON, 1);
+	if (host->input->ClaimMouseButton) {
+		host->input->ClaimMouseButton(host->host, VK_RBUTTON, 1);
+		host->input->ClaimMouseButton(host->host, VK_MBUTTON, 1);
 	}
 
 	// 構えた合図
-	if (st->seReload > 0 && host->PlaySE) host->PlaySE(host->host, st->seReload);
+	if (st->seReload > 0 && host->audio->PlaySE) host->audio->PlaySE(host->host, st->seReload);
 }
 
 // 停止された。サーフェスは基盤が片付けるので、持っている物を捨てるだけ。
 // カーソルも戻す（基盤側にも保険はあるが、消した本人が戻すのが筋）。
 static void Sniper_OnShutdown(void* self) {
 	SniperState* st = (SniperState*)self;
-	if (st->aiming && st->host->SetCursorVisible)
-		st->host->SetCursorVisible(st->host->host, 1);
-	if (st->host->ClaimMouseButton) {
-		st->host->ClaimMouseButton(st->host->host, VK_RBUTTON, 0);
-		st->host->ClaimMouseButton(st->host->host, VK_MBUTTON, 0);
+	if (st->aiming && st->host->input->SetCursorVisible)
+		st->host->input->SetCursorVisible(st->host->host, 1);
+	if (st->host->input->ClaimMouseButton) {
+		st->host->input->ClaimMouseButton(st->host->host, VK_RBUTTON, 0);
+		st->host->input->ClaimMouseButton(st->host->host, VK_MBUTTON, 0);
 	}
 	st->aiming = false;
 	st->holes.clear();
@@ -209,7 +209,7 @@ static void Sniper_OnShutdown(void* self) {
 static void Sniper_OnHotkey(void* self, const char* id) {
 	SniperState* st = (SniperState*)self;
 	if (!id) return;
-	if (st->host->RequestStop) st->host->RequestStop(st->host->host);
+	if (st->host->system->RequestStop) st->host->system->RequestStop(st->host->host);
 }
 
 static void Sniper_OnKey(void* self, int vk, int down) {
@@ -221,8 +221,8 @@ static void Sniper_OnUpdate(void* self, double deltaMs) {
 	SniperState* st = (SniperState*)self;
 
 	// カーソル位置は基盤に聞く。全画面サーフェスなのでローカル座標＝画面座標。
-	if (st->host->GetCursorLocal)
-		st->host->GetCursorLocal(st->host->host, st->hostSurfaceId,
+	if (st->host->input->GetCursorLocal)
+		st->host->input->GetCursorLocal(st->host->host, st->hostSurfaceId,
 			&st->cursorX, &st->cursorY);
 
 	// 覗き（右クリック押しっぱなし）
@@ -238,7 +238,7 @@ static void Sniper_OnUpdate(void* self, double deltaMs) {
 	}
 	Sniper_UpdateReload(st, deltaMs);
 	// リロードの進み具合を描くため、終わるまで起こしてもらう
-	if (st->reloadMs > 0.0 && st->host->RequestUpdateAfter) st->host->RequestUpdateAfter(st->host->host, 16);
+	if (st->reloadMs > 0.0 && st->host->time->RequestUpdateAfter) st->host->time->RequestUpdateAfter(st->host->host, 16);
 
 	// 反動の戻り。1フレームぶんの割合で0へ寄せる（フレーム落ちしても破綻しない）。
 	{
@@ -252,8 +252,8 @@ static void Sniper_OnUpdate(void* self, double deltaMs) {
 	for (size_t i = 0; i < st->pendingShells.size(); ) {
 		st->pendingShells[i] -= deltaMs;
 		if (st->pendingShells[i] <= 0.0) {
-			if (st->seShell > 0 && st->host->PlaySE)
-				st->host->PlaySE(st->host->host, st->seShell);
+			if (st->seShell > 0 && st->host->audio->PlaySE)
+				st->host->audio->PlaySE(st->host->host, st->seShell);
 			st->pendingShells.erase(st->pendingShells.begin() + i);
 		}
 		else ++i;
@@ -443,4 +443,4 @@ int MemeStickerCreatePlugin(IPlugin* out) {
 
 // sdkのverを答える。ホストはこれを見て、合わないDLLは読み込まない。
 extern "C" __declspec(dllexport)
-const char* MemeStickerAbiVersion() { return MEMESTICKER_ABI_VERSION; }
+unsigned int MemeStickerSdkVersion() { return MEMESTICKER_SDK_VERSION; }

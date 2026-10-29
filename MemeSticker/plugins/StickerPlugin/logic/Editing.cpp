@@ -194,7 +194,7 @@ static void MoveSelected(StickerState* st, const Placement& pl) {
 	Item* it = Selected(st);
 	if (!L || !it) return;
 	it->pl = pl;
-	if (it->hostId && st->host->MoveSurface) st->host->MoveSurface(st->host->host, it->hostId, pl);
+	if (it->hostId && st->host->surface->MoveSurface) st->host->surface->MoveSurface(st->host->host, it->hostId, pl);
 	st->shownValid = false;
 	L->dirty = true;
 }
@@ -205,7 +205,7 @@ void ChangeAnchor(StickerState* st, Anchor a) {
 	if (!it) return;
 	SyncItem(st, *it);
 	int sw = 0, sh = 0;
-	if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+	if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &sw, &sh);
 	const int oldIdx = AnchorIndex(it->pl.anchor), newIdx = AnchorIndex(a);
 	const int left = AbsFromOff(oldIdx % 3, it->pl.offX, sw, it->pl.w);
 	const int top  = AbsFromOff(oldIdx / 3, it->pl.offY, sh, it->pl.h);
@@ -219,10 +219,10 @@ void ChangeAnchor(StickerState* st, Anchor a) {
 // 近い基準に付け替える（基盤の SnapPlacement。画面座標の計算は基盤の仕事）
 void SnapSelected(StickerState* st) {
 	Item* it = Selected(st);
-	if (!it || !st->host->SnapPlacement) return;
+	if (!it || !st->host->surface->SnapPlacement) return;
 	SyncItem(st, *it);
 	Placement out{};
-	if (st->host->SnapPlacement(st->host->host, it->pl, &out)) MoveSelected(st, out);
+	if (st->host->surface->SnapPlacement(st->host->host, it->pl, &out)) MoveSelected(st, out);
 }
 
 void ApplyItemScale(StickerState* st) {

@@ -139,7 +139,7 @@ void SettingsPanel::SetVisible(bool v)
     if (!v && m_search.focused) {
         // 打っている途中で閉じたら確定して、文字入力を返す
         m_search.Commit();
-        if (m_textApi.EndTextInput) m_textApi.EndTextInput(m_textApi.host);
+        if (m_textApi.text && m_textApi.text->EndTextInput) m_textApi.text->EndTextInput(m_textApi.host);
         m_searchInput.active = false;
     }
     m_visible = v;

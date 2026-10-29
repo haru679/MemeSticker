@@ -81,7 +81,7 @@ namespace {
 	Placement PlacementFor(const DDState* st, const Crack& c) {
 		const Look& lk = LookOf(st, c);
 		int sw = 1920, sh = 1080;
-		if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+		if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &sw, &sh);
 		SpawnPoint pt{ SpawnLayout::kScale / 2, SpawnLayout::kScale / 2 };
 		if (!st->spawnPoints.empty())
 			pt = st->spawnPoints[(size_t)c.spawnIndex % st->spawnPoints.size()];
@@ -335,7 +335,7 @@ namespace {
 	POINT StoreTarget(const DDState* st, int sw, int sh) {
 		const HostApi* h = st->host;
 		Placement pl{};
-		if (st->panelId >= 0 && h->GetSurfaceRect && h->GetSurfaceRect(h->host, st->panelId, &pl)) {
+		if (st->panelId >= 0 && h->surface->GetSurfaceRect && h->surface->GetSurfaceRect(h->host, st->panelId, &pl)) {
 			const RECT r = Resolve(pl, sw, sh);
 			return POINT{ (r.left + r.right) / 2, (r.top + r.bottom) / 2 };
 		}
@@ -347,7 +347,7 @@ namespace {
 	void StartFade(DDState* st, const CrackSurface& s, CrackFade::Kind kind) {
 		const HostApi* h = st->host;
 		int sw = 1920, sh = 1080;
-		if (h->GetScreenSize) h->GetScreenSize(h->host, &sw, &sh);
+		if (h->surface->GetScreenSize) h->surface->GetScreenSize(h->host, &sw, &sh);
 		CrackFade f;
 		f.kind = kind;
 		f.crack = s.crack;
@@ -365,12 +365,12 @@ namespace {
 		}
 		f.localId = kSurfCrackFadeBase + (st->nextFadeLocal++ & 0x0FFFFFFF);
 		// 今のサーフェスはそのまま消し、演出用に作り直す（大きさと番号が変わるため）
-		h->DestroySurface(h->host, s.hostId);
-		f.hostId = h->CreateSurface(h->host, f.localId,
+		h->surface->DestroySurface(h->host, s.hostId);
+		f.hostId = h->surface->CreateSurface(h->host, f.localId,
 			Placement{ Anchor::TopLeft, (int)f.area.left, (int)f.area.top,
 			           (int)(f.area.right - f.area.left), (int)(f.area.bottom - f.area.top) });
-		h->SetDraggable(h->host, f.hostId, 0);
-		h->SetSurfaceLayer(h->host, f.hostId, MS_LAYER_DESKTOP);
+		h->surface->SetDraggable(h->host, f.hostId, 0);
+		h->surface->SetSurfaceLayer(h->host, f.hostId, MS_LAYER_DESKTOP);
 		st->crackFades.push_back(f);
 	}
 
@@ -399,7 +399,7 @@ void CrackView::Sync(DDState* st) {
 			if (gone && st->settings.cracksVisible && !st->quietSync)
 				StartFade(st, s, s.crackId == st->storeFadeId ? CrackFade::Kind::Store : CrackFade::Kind::Close);
 			else
-				h->DestroySurface(h->host, s.hostId);
+				h->surface->DestroySurface(h->host, s.hostId);
 			st->crackSurfs.erase(st->crackSurfs.begin() + i);
 		}
 		else ++i;
@@ -417,17 +417,17 @@ void CrackView::Sync(DDState* st) {
 		s.crackId = id;
 		s.crack = *c;
 		s.shownMs = st->quietSync ? -1 : st->game.playMs;   // 生まれた・戻ってきた亀裂は開いて見せる
-		s.hostId = h->CreateSurface(h->host, kSurfCrackBase + (int)id, PlacementFor(st, *c));
-		h->SetDraggable(h->host, s.hostId, 0);                  // 亀裂は動かせない
-		h->SetSurfaceLayer(h->host, s.hostId, MS_LAYER_DESKTOP);
+		s.hostId = h->surface->CreateSurface(h->host, kSurfCrackBase + (int)id, PlacementFor(st, *c));
+		h->surface->SetDraggable(h->host, s.hostId, 0);                  // 亀裂は動かせない
+		h->surface->SetSurfaceLayer(h->host, s.hostId, MS_LAYER_DESKTOP);
 		st->crackSurfs.push_back(s);
 	}
 }
 
 void CrackView::Clear(DDState* st) {
-	for (const CrackSurface& s : st->crackSurfs) st->host->DestroySurface(st->host->host, s.hostId);
+	for (const CrackSurface& s : st->crackSurfs) st->host->surface->DestroySurface(st->host->host, s.hostId);
 	st->crackSurfs.clear();
-	for (const CrackFade& f : st->crackFades) st->host->DestroySurface(st->host->host, f.hostId);
+	for (const CrackFade& f : st->crackFades) st->host->surface->DestroySurface(st->host->host, f.hostId);
 	st->crackFades.clear();
 }
 
@@ -436,7 +436,7 @@ void CrackView::UpdateFades(DDState* st) {
 		const CrackFade& f = st->crackFades[i];
 		const int len = f.kind == CrackFade::Kind::Store ? kStoreMs : kCloseMs;
 		if (st->game.playMs - f.startMs >= len) {
-			st->host->DestroySurface(st->host->host, f.hostId);
+			st->host->surface->DestroySurface(st->host->host, f.hostId);
 			st->crackFades.erase(st->crackFades.begin() + i);
 		}
 		else ++i;
@@ -611,8 +611,8 @@ void CrackView::Select(DDState* st, uint32_t id) {
 	for (const CrackSurface& s : st->crackSurfs) {
 		if (s.crackId != id) continue;
 		if (const Crack* c = CrackSystem::Find(st->game.cracks, id)) {
-			st->host->MoveSurface(st->host->host, s.hostId, PlacementFor(st, *c));
-			st->host->BringToFront(st->host->host, s.hostId);
+			st->host->surface->MoveSurface(st->host->host, s.hostId, PlacementFor(st, *c));
+			st->host->surface->BringToFront(st->host->host, s.hostId);
 		}
 	}
 	CrackCard::Show(st, id);
@@ -627,7 +627,7 @@ void CrackView::Deselect(DDState* st) {
 	for (const CrackSurface& s : st->crackSurfs) {
 		if (s.crackId != id) continue;
 		if (const Crack* c = CrackSystem::Find(st->game.cracks, id))
-			st->host->MoveSurface(st->host->host, s.hostId, PlacementFor(st, *c));
+			st->host->surface->MoveSurface(st->host->host, s.hostId, PlacementFor(st, *c));
 	}
 }
 
@@ -701,7 +701,7 @@ bool CrackView::OnMouseDown(DDState* st, uint32_t& doubleClicked) {
 	uint32_t hit = 0;
 	bool any = false;
 	for (const CrackSurface& s : st->crackSurfs) {
-		if (st->host->IsTopmostAt(st->host->host, s.hostId)) { hit = s.crackId; any = true; break; }
+		if (st->host->surface->IsTopmostAt(st->host->host, s.hostId)) { hit = s.crackId; any = true; break; }
 	}
 	if (!any) { st->lastClickCrack = 0; st->hasLastClick = false; return false; }
 

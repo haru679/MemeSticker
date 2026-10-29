@@ -49,7 +49,7 @@ namespace Look {
 	struct Pen {
 		const DrawContext* dc;
 		int mx = -1, my = -1;       // カーソル（サーフェスの中。外なら -1）
-		int bodyFont = 0, headFont = 0;   // 本文・見出しの文字（HostApi.LoadFont の番号。0 = 基盤の文字）
+		int bodyFont = 0, headFont = 0;   // 本文・見出しの文字（HostApi.asset->LoadFont の番号。0 = 基盤の文字）
 		int clipT = 0, clipB = 1 << 30;
 
 		void Fill(Rc r, const float* c, float a = 1.0f) const {

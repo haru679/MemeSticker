@@ -96,8 +96,8 @@ void DeleteLayout(StickerState* st) {
 // 一番手前（並びの最後）に入る
 void ImportLayout(StickerState* st) {
 	char path[1024] = {};
-	if (!st->host->OpenFileDialog) return;
-	if (!st->host->OpenFileDialog(st->host->host, "レイアウト|layout.json", path, sizeof(path))) return;
+	if (!st->host->system->OpenFileDialog) return;
+	if (!st->host->system->OpenFileDialog(st->host->host, "レイアウト|layout.json", path, sizeof(path))) return;
 	const std::string src = DirOf(path);
 	std::string text;
 	Json j;

@@ -50,8 +50,8 @@ void DDAdvanceTime(DDState* st) {
 
 std::string DDKeyText(const DDState* st, const char* id) {
 	char buf[64] = {};
-	if (!st->host->GetHotkeyText) return std::string();
-	if (!st->host->GetHotkeyText(st->host->host, kOwnerName, id, buf, (int)sizeof(buf))) return std::string();
+	if (!st->host->system->GetHotkeyText) return std::string();
+	if (!st->host->system->GetHotkeyText(st->host->host, kOwnerName, id, buf, (int)sizeof(buf))) return std::string();
 	return buf;
 }
 
@@ -94,20 +94,20 @@ namespace {
 	void LoadFonts(DDState* st) {
 		const HostApi* h = st->host;
 		st->fontBody = st->fontHead = 0;
-		if (!h->LoadFont) return;
+		if (!h->asset->LoadFont) return;
 		Json j;
 		std::string text;
 		if (!st->dir.empty() && SaveFile::ReadAll(FontsPath(st), text)) j.Parse(text);
 		auto load = [&](const char* key, int defPx) {
 			const std::string file = j.GetString(std::string(key) + ".file", "");
 			const int px = j.GetInt(std::string(key) + ".px", defPx);
-			int id = file.empty() ? 0 : h->LoadFont(h->host, file.c_str(), px);
+			int id = file.empty() ? 0 : h->asset->LoadFont(h->host, file.c_str(), px);
 			if (!file.empty() && id == 0) {
 				// 置き場所の間違いに気付けるように出しておく（パスは DLL のフォルダ基準）
 				DDLog(L"font", (L"フォントが読めない。基盤の文字で代わりに描く: " + SaveFile::Widen(file)).c_str());
 			}
-			if (id == 0) id = h->LoadFont(h->host, "", px);   // 読めなければ基盤の文字をその大きさで
-			if (id == 0) id = h->LoadFont(h->host, "", defPx);
+			if (id == 0) id = h->asset->LoadFont(h->host, "", px);   // 読めなければ基盤の文字をその大きさで
+			if (id == 0) id = h->asset->LoadFont(h->host, "", defPx);
 			return id;
 		};
 		st->fontBody = load("body", 14);
@@ -117,12 +117,12 @@ namespace {
 			std::string file = j.GetString("tiny.file", "");
 			if (file.empty()) file = j.GetString("body.file", "");
 			const int px = j.GetInt("tiny.px", 8);
-			st->fontTiny = file.empty() ? 0 : h->LoadFont(h->host, file.c_str(), px);
+			st->fontTiny = file.empty() ? 0 : h->asset->LoadFont(h->host, file.c_str(), px);
 			if (st->fontTiny == 0) st->fontTiny = st->fontBody;
 		}
 		// お店は端末の機能ではないので、基盤の文字を大きさ違いで
-		st->fontShopSmall = h->LoadFont(h->host, "", 12);
-		st->fontShopSign = h->LoadFont(h->host, "", 17);
+		st->fontShopSmall = h->asset->LoadFont(h->host, "", 12);
+		st->fontShopSign = h->asset->LoadFont(h->host, "", 17);
 	}
 
 	// お店の客の来る間隔・反応の境目を data\stall.json から読む（無い・壊れている所は既定）
@@ -169,7 +169,7 @@ namespace {
 	// 出現場所を作り直す（おまかせ。種と枠の数で決まる）。作業領域の外（タスクバー）は避ける
 	void RebuildSpawnPoints(DDState* st) {
 		int sw = 1920, sh = 1080;
-		if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+		if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &sw, &sh);
 		const RECT wa = WorkArea::Get(sw, sh);
 		auto nx = [&](LONG x) { return (int)((long long)x * SpawnLayout::kScale / (sw > 0 ? sw : 1)); };
 		auto ny = [&](LONG y) { return (int)((long long)y * SpawnLayout::kScale / (sh > 0 ? sh : 1)); };
@@ -298,11 +298,11 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	st->dir.clear();
 
 	char dir[1024] = {};
-	if (host->GetPluginDir && host->GetPluginDir(host->host, dir, (int)sizeof(dir)))
+	if (host->system->GetPluginDir && host->system->GetPluginDir(host->host, dir, (int)sizeof(dir)))
 		st->dir = SaveFile::Widen(dir);
 
 	// モヤに使う白い光の玉（色は描く時に掛ける）
-	st->glowTex = host->LoadImage ? host->LoadImage(host->host, "assets\\glow.png") : 0;
+	st->glowTex = host->asset->LoadImage ? host->asset->LoadImage(host->host, "assets\\glow.png") : 0;
 
 	LoadCrackRules(st);
 	LoadItems(st);
@@ -322,7 +322,7 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	st->quietSync = true;    // 起動した時に出す亀裂は、開く演出をしない
 	CrackView::Sync(st);
 	st->quietSync = false;
-	host->RequestUpdateAfter(host->host, 0);
+	host->time->RequestUpdateAfter(host->host, 0);
 	DDLog(L"main", L"起動した");
 }
 
@@ -370,7 +370,7 @@ static void DD_OnUpdate(void* self, double deltaMs) {
 	if (st->game.playMs - st->lastSaveMs >= kAutoSaveMs) DDSaveGame(st);
 
 	const int ms = NextWakeMs(st);
-	if (ms >= 0) st->host->RequestUpdateAfter(st->host->host, ms);
+	if (ms >= 0) st->host->time->RequestUpdateAfter(st->host->host, ms);
 }
 
 static void DD_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
@@ -495,7 +495,7 @@ static void DD_OnHotkey(void* self, const char* id) {
 		DiveView::Begin(st, c, true);
 	}
 	// ホットキーで起こされた後に描き直される（onEvent）。次に起きる時刻は OnUpdate で決め直す
-	st->host->RequestUpdateAfter(st->host->host, 0);
+	st->host->time->RequestUpdateAfter(st->host->host, 0);
 }
 
 extern "C" __declspec(dllexport)
@@ -515,4 +515,4 @@ int MemeStickerCreatePlugin(IPlugin* out) {
 
 // sdkのverを答える。ホストはこれを見て、合わないDLLは読み込まない。
 extern "C" __declspec(dllexport)
-const char* MemeStickerAbiVersion() { return MEMESTICKER_ABI_VERSION; }
+unsigned int MemeStickerSdkVersion() { return MEMESTICKER_SDK_VERSION; }

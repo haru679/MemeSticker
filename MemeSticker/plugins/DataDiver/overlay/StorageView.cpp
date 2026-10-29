@@ -54,9 +54,9 @@ namespace {
 
 	bool CursorIn(const DDState* st, int& x, int& y) {
 		const HostApi* h = st->host;
-		if (st->storageId < 0 || !h->GetCursorLocal) return false;
-		const bool in = h->GetCursorLocal(h->host, st->storageId, &x, &y) != 0;
-		return in && h->IsTopmostAt && h->IsTopmostAt(h->host, st->storageId);
+		if (st->storageId < 0 || !h->input->GetCursorLocal) return false;
+		const bool in = h->input->GetCursorLocal(h->host, st->storageId, &x, &y) != 0;
+		return in && h->surface->IsTopmostAt && h->surface->IsTopmostAt(h->host, st->storageId);
 	}
 
 	// 窓の大きさを今のマス目の大きさに合わせる（stash.json・強化で変わった時）
@@ -66,7 +66,7 @@ namespace {
 		if (L.w == st->storW && L.h == st->storH) return;
 		st->storW = L.w;
 		st->storH = L.h;
-		st->host->MoveSurface(st->host->host, st->storageId, Placement{ Anchor::TopLeft, st->storX, st->storY, L.w, L.h });
+		st->host->surface->MoveSurface(st->host->host, st->storageId, Placement{ Anchor::TopLeft, st->storX, st->storY, L.w, L.h });
 	}
 
 	void Say(DDState* st, const char* text) {
@@ -87,7 +87,7 @@ namespace {
 
 	void PlaceDefault(DDState* st, int w, int h) {
 		int sw = 1920, sh = 1080;
-		if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+		if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &sw, &sh);
 		if (st->storX >= 0 && st->storY >= 0 && st->storX <= sw - 40 && st->storY <= sh - 40) return;
 		if (Terminal::IsOpen(st) && st->termX >= 0) {   // 端末の右に映し出す
 			st->storX = (std::min)(st->termX + 340 + 12, (std::max)(0, sw - w));
@@ -111,11 +111,11 @@ void StorageView::Open(DDState* st) {
 		PlaceDefault(st, L.w, L.h);
 		st->storW = L.w;
 		st->storH = L.h;
-		st->storageId = h->CreateSurface(h->host, kSurfStorage, Placement{ Anchor::TopLeft, st->storX, st->storY, L.w, L.h });
-		h->SetDraggable(h->host, st->storageId, 0);   // 動かすのは題名の帯だけ（素材を掴んだ時に窓ごと動かないように）
+		st->storageId = h->surface->CreateSurface(h->host, kSurfStorage, Placement{ Anchor::TopLeft, st->storX, st->storY, L.w, L.h });
+		h->surface->SetDraggable(h->host, st->storageId, 0);   // 動かすのは題名の帯だけ（素材を掴んだ時に窓ごと動かないように）
 	}
-	h->BringToFront(h->host, st->storageId);
-	h->RequestUpdateAfter(h->host, 0);
+	h->surface->BringToFront(h->host, st->storageId);
+	h->time->RequestUpdateAfter(h->host, 0);
 }
 
 void StorageView::Close(DDState* st) {
@@ -124,7 +124,7 @@ void StorageView::Close(DDState* st) {
 		GridDrag::Cancel(st);
 		DDSaveGame(st);
 	}
-	st->host->DestroySurface(st->host->host, st->storageId);
+	st->host->surface->DestroySurface(st->host->host, st->storageId);
 	st->storageId = -1;
 	st->storDragging = false;
 }
@@ -198,7 +198,7 @@ void StorageView::Draw(DDState* st, const DrawContext* dc) {
 	if (st->held.active) {
 		int cx = 0, cy = 0;
 		const HostApi* h = st->host;
-		if (h->GetCursorLocal) h->GetCursorLocal(h->host, st->storageId, &cx, &cy);   // 外にいても座標は返る
+		if (h->input->GetCursorLocal) h->input->GetCursorLocal(h->host, st->storageId, &cx, &cy);   // 外にいても座標は返る
 		const int src = mx >= 0 ? SourceAt(L, cx, cy) : -1;   // この窓が一番手前の時だけ、置く先を示す
 		if (src >= 0) {
 			int tx = 0, ty = 0;
@@ -215,8 +215,8 @@ bool StorageView::OnMouseDown(DDState* st) {
 	int x = 0, y = 0;
 	if (!CursorIn(st, x, y)) return false;
 	const HostApi* h = st->host;
-	h->BringToFront(h->host, st->storageId);
-	h->RequestUpdateAfter(h->host, 0);
+	h->surface->BringToFront(h->host, st->storageId);
+	h->time->RequestUpdateAfter(h->host, 0);
 	if (st->held.active) return true;   // 掴んでいる間の押し直しは無視（離した時に置く）
 	const Layout L = LayoutOf(st);
 	DDAdvanceTime(st);
@@ -259,7 +259,7 @@ bool StorageView::OnRightDown(DDState* st) {
 	const HostApi* h = st->host;
 	if (st->held.active) {
 		GridPainter::Rotate(st, st->held);
-		h->RequestUpdateAfter(h->host, 0);
+		h->time->RequestUpdateAfter(h->host, 0);
 		return true;
 	}
 	int x = 0, y = 0;
@@ -273,7 +273,7 @@ bool StorageView::OnRightDown(DDState* st) {
 			DDSaveGame(st);
 		}
 	}
-	h->RequestUpdateAfter(h->host, 0);
+	h->time->RequestUpdateAfter(h->host, 0);
 	return true;
 }
 
@@ -283,7 +283,7 @@ void StorageView::OnMouseUp(DDState* st) {
 }
 
 bool StorageView::TargetAt(const DDState* st, int sx, int sy, GridDrag::Target& t) {
-	if (st->storageId < 0 || !st->host->IsTopmostAt || !st->host->IsTopmostAt(st->host->host, st->storageId)) return false;
+	if (st->storageId < 0 || !st->host->surface->IsTopmostAt || !st->host->surface->IsTopmostAt(st->host->host, st->storageId)) return false;
 	const int x = sx - st->storX, y = sy - st->storY;
 	if (x < 0 || y < 0 || x >= st->storW || y >= st->storH) return false;
 	const Layout L = LayoutOf(st);
@@ -306,15 +306,15 @@ void StorageView::Update(DDState* st) {
 		OnMouseUp(st);
 		return;
 	}
-	if (st->held.active) h->RequestUpdateAfter(h->host, 0);   // 掴んでいる間はカーソルに付いて描き直す
+	if (st->held.active) h->time->RequestUpdateAfter(h->host, 0);   // 掴んでいる間はカーソルに付いて描き直す
 	if (st->storDragging) {
 		int x = 0, y = 0;
-		h->GetCursorLocal(h->host, st->storageId, &x, &y);
+		h->input->GetCursorLocal(h->host, st->storageId, &x, &y);
 		const int nx = st->storX + (x - st->storGrabX), ny = st->storY + (y - st->storGrabY);
 		if (nx != st->storX || ny != st->storY) {
 			st->storX = nx;
 			st->storY = ny;
-			h->MoveSurface(h->host, st->storageId, Placement{ Anchor::TopLeft, nx, ny, st->storW, st->storH });
+			h->surface->MoveSurface(h->host, st->storageId, Placement{ Anchor::TopLeft, nx, ny, st->storW, st->storH });
 		}
 	}
 	Relayout(st);

@@ -51,7 +51,7 @@ namespace {
 		RECT cr{};
 		CrackView::ScreenRect(st, c, cr);
 		int sw = 1920, sh = 1080;
-		if (st->host->GetScreenSize) st->host->GetScreenSize(st->host->host, &sw, &sh);
+		if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &sw, &sh);
 		const RECT wa = WorkArea::Get(sw, sh);
 		const int cx = (cr.left + cr.right) / 2, cy = (cr.top + cr.bottom) / 2;
 		const int half = (int)((cr.right - cr.left) * 0.8f);   // 選んだ時のサーフェスの半分（1.6倍）
@@ -76,18 +76,18 @@ void CrackCard::Show(DDState* st, uint32_t crackId) {
 	st->cardCrackId = crackId;
 	st->deleteArmedUntilMs = -1;
 	if (st->cardId < 0) {
-		st->cardId = h->CreateSurface(h->host, kSurfCrackCard, PlacementFor(st, *c));
-		h->SetDraggable(h->host, st->cardId, 0);   // 小窓は操作の画面なのでオーバーレイ層（設計メモ 1章）
+		st->cardId = h->surface->CreateSurface(h->host, kSurfCrackCard, PlacementFor(st, *c));
+		h->surface->SetDraggable(h->host, st->cardId, 0);   // 小窓は操作の画面なのでオーバーレイ層（設計メモ 1章）
 	}
 	else {
-		h->MoveSurface(h->host, st->cardId, PlacementFor(st, *c));
+		h->surface->MoveSurface(h->host, st->cardId, PlacementFor(st, *c));
 	}
-	h->BringToFront(h->host, st->cardId);
+	h->surface->BringToFront(h->host, st->cardId);
 }
 
 void CrackCard::Hide(DDState* st) {
 	if (st->cardId < 0) return;
-	st->host->DestroySurface(st->host->host, st->cardId);
+	st->host->surface->DestroySurface(st->host->host, st->cardId);
 	st->cardId = -1;
 	st->deleteArmedUntilMs = -1;
 }
@@ -101,8 +101,8 @@ void CrackCard::Draw(DDState* st, const DrawContext* dc) {
 
 	int mx = -1, my = -1;
 	const HostApi* h = st->host;
-	const bool over = h->GetCursorLocal && h->GetCursorLocal(h->host, st->cardId, &mx, &my)
-		&& h->IsTopmostAt && h->IsTopmostAt(h->host, st->cardId);
+	const bool over = h->input->GetCursorLocal && h->input->GetCursorLocal(h->host, st->cardId, &mx, &my)
+		&& h->surface->IsTopmostAt && h->surface->IsTopmostAt(h->host, st->cardId);
 	const Button hover = over ? HitButton(mx, my) : Button::None;
 
 	// 地と縁（縁は亀裂の2色）
@@ -150,9 +150,9 @@ void CrackCard::Draw(DDState* st, const DrawContext* dc) {
 bool CrackCard::OnMouseDown(DDState* st) {
 	if (st->cardId < 0) return false;
 	const HostApi* h = st->host;
-	if (!h->IsTopmostAt || !h->IsTopmostAt(h->host, st->cardId)) return false;
+	if (!h->surface->IsTopmostAt || !h->surface->IsTopmostAt(h->host, st->cardId)) return false;
 	int x = 0, y = 0;
-	if (!h->GetCursorLocal || !h->GetCursorLocal(h->host, st->cardId, &x, &y)) return true;
+	if (!h->input->GetCursorLocal || !h->input->GetCursorLocal(h->host, st->cardId, &x, &y)) return true;
 
 	const Crack* c = CrackSystem::Find(st->game.cracks, st->cardCrackId);
 	if (!c) { CrackView::Deselect(st); return true; }
@@ -195,7 +195,7 @@ bool CrackCard::OnMouseDown(DDState* st) {
 	default:
 		break;
 	}
-	h->RequestUpdateAfter(h->host, 0);
+	h->time->RequestUpdateAfter(h->host, 0);
 	return true;
 }
 

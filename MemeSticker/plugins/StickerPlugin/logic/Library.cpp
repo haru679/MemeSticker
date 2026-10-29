@@ -25,21 +25,21 @@ void RunAction(StickerState* st, const Sticker& s) {
 
 void PickImage(StickerState* st) {
 	char path[1024] = {};
-	if (!st->host->OpenFileDialog) return;
-	if (!st->host->OpenFileDialog(st->host->host, "画像|*.png;*.jpg;*.jpeg;*.gif;*.bmp", path, sizeof(path))) return;
+	if (!st->host->system->OpenFileDialog) return;
+	if (!st->host->system->OpenFileDialog(st->host->host, "画像|*.png;*.jpg;*.jpeg;*.gif;*.bmp", path, sizeof(path))) return;
 	st->pickedPath = path;
 	st->nameField.text = BaseName(st->pickedPath);   // 前のが残っていると取り違える
 	st->nameField.caret = st->nameField.text.size();
 	st->pickedW = st->pickedH = 0;
-	if (st->host->GetImageFileInfo)
-		st->host->GetImageFileInfo(st->host->host, st->pickedPath.c_str(), &st->pickedW, &st->pickedH);
+	if (st->host->asset->GetImageFileInfo)
+		st->host->asset->GetImageFileInfo(st->host->host, st->pickedPath.c_str(), &st->pickedW, &st->pickedH);
 	st->message = st->pickedW > 0 ? "読み込みました" : "画像を読めませんでした";
 }
 
 void BrowseAction(StickerState* st) {
 	char path[1024] = {};
-	if (!st->host->OpenFileDialog) return;
-	if (!st->host->OpenFileDialog(st->host->host, "すべて|*.*", path, sizeof(path))) return;
+	if (!st->host->system->OpenFileDialog) return;
+	if (!st->host->system->OpenFileDialog(st->host->host, "すべて|*.*", path, sizeof(path))) return;
 	st->actionField.text = path;
 	st->actionField.caret = st->actionField.text.size();
 }
@@ -91,8 +91,8 @@ std::vector<int> OwnStickers(StickerState* st) {
 // ステッカー単体の取り込み。自分の stickers/ に混ぜる（他の人の物として印を付ける）
 void ImportSticker(StickerState* st) {
 	char path[1024] = {};
-	if (!st->host->OpenFileDialog) return;
-	if (!st->host->OpenFileDialog(st->host->host, "ステッカー|sticker.json", path, sizeof(path))) return;
+	if (!st->host->system->OpenFileDialog) return;
+	if (!st->host->system->OpenFileDialog(st->host->host, "ステッカー|sticker.json", path, sizeof(path))) return;
 	const std::string src = DirOf(path);
 	const std::string name = BaseName(src);
 	if (FindSticker(st, "", name) >= 0) { st->message = "同じ名前があります（既にある方を使います）"; return; }

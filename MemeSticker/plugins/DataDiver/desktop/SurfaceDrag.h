@@ -22,18 +22,18 @@ inline Placement MovedBy(Placement p, int dx, int dy) {
 // 掴んでいる間：カーソルに付いて動かす（OnUpdate から）
 inline void Follow(const HostApi* h, int surfaceId, int grabX, int grabY) {
 	int x = 0, y = 0;
-	h->GetCursorLocal(h->host, surfaceId, &x, &y);   // 外にいても座標は返る
+	h->input->GetCursorLocal(h->host, surfaceId, &x, &y);   // 外にいても座標は返る
 	Placement now{};
-	if ((x != grabX || y != grabY) && h->GetSurfaceRect(h->host, surfaceId, &now))
-		h->MoveSurface(h->host, surfaceId, MovedBy(now, x - grabX, y - grabY));
+	if ((x != grabX || y != grabY) && h->surface->GetSurfaceRect(h->host, surfaceId, &now))
+		h->surface->MoveSurface(h->host, surfaceId, MovedBy(now, x - grabX, y - grabY));
 }
 
 // 今の場所を、近い基準へ付け替えて pos に記録する。記録が変わったら true（呼び出し側で設定を保存する）
 inline bool Record(const HostApi* h, int surfaceId, PanelPosition& pos, const Placement& def) {
-	if (surfaceId < 0 || !h->GetSurfaceRect || !h->SnapPlacement) return false;
+	if (surfaceId < 0 || !h->surface->GetSurfaceRect || !h->surface->SnapPlacement) return false;
 	Placement now{}, snapped{};
-	if (!h->GetSurfaceRect(h->host, surfaceId, &now)) return false;
-	if (!h->SnapPlacement(h->host, now, &snapped)) return false;
+	if (!h->surface->GetSurfaceRect(h->host, surfaceId, &now)) return false;
+	if (!h->surface->SnapPlacement(h->host, now, &snapped)) return false;
 	const Placement cur = pos.custom
 		? Placement{ (Anchor)pos.anchor, pos.offX, pos.offY, now.w, now.h }
 		: def;
@@ -42,7 +42,7 @@ inline bool Record(const HostApi* h, int surfaceId, PanelPosition& pos, const Pl
 	pos.anchor = (int)snapped.anchor;
 	pos.offX = snapped.offX;
 	pos.offY = snapped.offY;
-	h->MoveSurface(h->host, surfaceId, snapped);   // 付け替えた基準で持ち直す（見た目は同じ）
+	h->surface->MoveSurface(h->host, surfaceId, snapped);   // 付け替えた基準で持ち直す（見た目は同じ）
 	return true;
 }
 

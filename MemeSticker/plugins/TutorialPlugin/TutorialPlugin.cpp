@@ -98,9 +98,9 @@ static std::string ExpandKeys(TutorialState* st, const std::string& text)
 {
 	return TutorialExpandKeys(text, [st](const std::string& owner, const std::string& id,
 	                                     std::string& out) {
-		if (!st->host->GetHotkeyText) return false;
+		if (!st->host->system->GetHotkeyText) return false;
 		char buf[64] = {};
-		if (!st->host->GetHotkeyText(st->host->host, owner.c_str(), id.c_str(), buf, (int)sizeof(buf)))
+		if (!st->host->system->GetHotkeyText(st->host->host, owner.c_str(), id.c_str(), buf, (int)sizeof(buf)))
 			return false;
 		out = buf;
 		return true;
@@ -125,10 +125,10 @@ static void BuildPage(TutorialState* st)
 	st->summary = ExpandKeys(st, p.summary);
 	st->detail = ExpandKeys(st, p.detail);
 
-	if (!p.image.empty() && st->host->LoadImage) {
-		st->imageTex = st->host->LoadImage(st->host->host, p.image.c_str());   // 同じ画像は二重に読まれない
-		if (st->imageTex > 0 && st->host->GetImageSize)
-			st->host->GetImageSize(st->host->host, st->imageTex, &st->imageW, &st->imageH);
+	if (!p.image.empty() && st->host->asset->LoadImage) {
+		st->imageTex = st->host->asset->LoadImage(st->host->host, p.image.c_str());   // 同じ画像は二重に読まれない
+		if (st->imageTex > 0 && st->host->asset->GetImageSize)
+			st->host->asset->GetImageSize(st->host->host, st->imageTex, &st->imageW, &st->imageH);
 	}
 	// 図が無いページは、最初から本文を出す（空の枠を残さない）
 	st->showDetail = !HasImage(st);
@@ -147,7 +147,7 @@ static void LoadPages(TutorialState* st)
 {
 	st->pages.clear();
 	char buf[MAX_PATH * 3] = {};
-	if (!st->host->GetPluginDir || !st->host->GetPluginDir(st->host->host, buf, (int)sizeof(buf))) return;
+	if (!st->host->system->GetPluginDir || !st->host->system->GetPluginDir(st->host->host, buf, (int)sizeof(buf))) return;
 	st->dir = buf;
 
 	std::ifstream f(Wide(st->dir + "\\pages.json"), std::ios::binary);
@@ -166,7 +166,7 @@ static void Tutorial_OnInit(void* self, const HostApi* host)
 	LoadPages(st);
 
 	// 画面の中央に1枚。ドラッグで動かせる（基盤の既定）
-	st->panelId = host->CreateSurface(host->host, 0, Placement{ Anchor::Center, 0, 0, kPanelW, kPanelH });
+	st->panelId = host->surface->CreateSurface(host->host, 0, Placement{ Anchor::Center, 0, 0, kPanelW, kPanelH });
 
 	st->btnClose.rect  = CloseRect();
 	st->btnPrev.rect   = PrevRect();
@@ -192,7 +192,7 @@ static void Tutorial_OnHotkey(void* self, const char* id)
 		st->justStarted = false;
 		return;
 	}
-	if (st->host->RequestStop) st->host->RequestStop(st->host->host);
+	if (st->host->system->RequestStop) st->host->system->RequestStop(st->host->host);
 }
 
 static void Tutorial_OnKey(void* self, int vk, int down)
@@ -207,10 +207,10 @@ static void Tutorial_OnUpdate(void* self, double deltaMs)
 	st->justStarted = false;
 
 	int mx = 0, my = 0;
-	const bool inside = st->host->GetCursorLocal
-		&& st->host->GetCursorLocal(st->host->host, st->panelId, &mx, &my) != 0;
-	const bool mine = inside && st->host->IsTopmostAt
-		&& st->host->IsTopmostAt(st->host->host, st->panelId) != 0;
+	const bool inside = st->host->input->GetCursorLocal
+		&& st->host->input->GetCursorLocal(st->host->host, st->panelId, &mx, &my) != 0;
+	const bool mine = inside && st->host->surface->IsTopmostAt
+		&& st->host->surface->IsTopmostAt(st->host->host, st->panelId) != 0;
 
 	const bool down = st->input.IsDown(VK_LBUTTON);
 	const bool pressed = st->input.IsPressed(VK_LBUTTON);
@@ -224,8 +224,8 @@ static void Tutorial_OnUpdate(void* self, double deltaMs)
 	}
 
 	// 本文はホイールでスクロール
-	if (st->showDetail && st->host->GetWheel) {
-		const int w = st->host->GetWheel(st->host->host);
+	if (st->showDetail && st->host->input->GetWheel) {
+		const int w = st->host->input->GetWheel(st->host->host);
 		if (w != 0) {
 			const int maxScroll = (int)st->detailLines.size() - st->detailVisible;
 			st->detailScroll -= w;
@@ -236,13 +236,13 @@ static void Tutorial_OnUpdate(void* self, double deltaMs)
 
 	// ✕：最後のページ以外では、閉じずに最後のページへ（次から出さない方法を見てもらう）
 	if (st->btnClose.Update(mx, my, down, pressed, released)) {
-		if (IsLastPage(st)) { if (st->host->RequestStop) st->host->RequestStop(st->host->host); }
+		if (IsLastPage(st)) { if (st->host->system->RequestStop) st->host->system->RequestStop(st->host->host); }
 		else GoTo(st, (int)st->pages.size() - 1);
 	}
 	if (st->page > 0 && st->btnPrev.Update(mx, my, down, pressed, released))
 		GoTo(st, st->page - 1);
 	if (st->btnNext.Update(mx, my, down, pressed, released)) {
-		if (IsLastPage(st)) { if (st->host->RequestStop) st->host->RequestStop(st->host->host); }
+		if (IsLastPage(st)) { if (st->host->system->RequestStop) st->host->system->RequestStop(st->host->host); }
 		else GoTo(st, st->page + 1);
 	}
 	if (HasImage(st) && st->btnDetail.Update(mx, my, down, pressed, released)) {
@@ -345,4 +345,4 @@ int MemeStickerCreatePlugin(IPlugin* out)
 
 // sdkのverを答える。ホストはこれを見て、合わないDLLは読み込まない。
 extern "C" __declspec(dllexport)
-const char* MemeStickerAbiVersion() { return MEMESTICKER_ABI_VERSION; }
+unsigned int MemeStickerSdkVersion() { return MEMESTICKER_SDK_VERSION; }

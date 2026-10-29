@@ -33,8 +33,8 @@ void ArmReorder(UiListReorder& r, const UiList& l, int mx, int my) {
 void Hint(std::string& out, const UiButton& b, const char* text) { if (b.hovered) out = text; }
 
 void WheelList(StickerState* st, UiList& l, int mx, int my) {
-	if (!st->host->GetWheel || !UiHit(l.rect, mx, my)) return;
-	const int n = st->host->GetWheel(st->host->host);
+	if (!st->host->input->GetWheel || !UiHit(l.rect, mx, my)) return;
+	const int n = st->host->input->GetWheel(st->host->host);
 	if (n != 0) l.ScrollBy(-n);
 }
 

@@ -78,15 +78,15 @@ int LoadStickersIn(StickerState* st, const std::string& root, const std::string&
 
 // 画像は貼る時・一覧に出す時に初めて読む（起動時に全部読むと固まる）。二重ロードはホストが防ぐ
 void EnsureTexture(StickerState* st, Sticker& s) {
-	if (s.tex != 0 || !st->host->LoadImage) return;
+	if (s.tex != 0 || !st->host->asset->LoadImage) return;
 	const std::string rel = StickerRelDir(s) + "\\" + s.image;
-	s.tex = st->host->LoadImage(st->host->host, rel.c_str());
-	if (s.tex > 0 && (s.srcW <= 0 || s.srcH <= 0) && st->host->GetImageSize)
-		st->host->GetImageSize(st->host->host, s.tex, &s.srcW, &s.srcH);
-	if (s.tex > 0 && st->host->GetImageFrames) {
+	s.tex = st->host->asset->LoadImage(st->host->host, rel.c_str());
+	if (s.tex > 0 && (s.srcW <= 0 || s.srcH <= 0) && st->host->asset->GetImageSize)
+		st->host->asset->GetImageSize(st->host->host, s.tex, &s.srcW, &s.srcH);
+	if (s.tex > 0 && st->host->asset->GetImageFrames) {
 		int n = 1;
 		int buf[kMaxFrames] = {};
-		if (st->host->GetImageFrames(st->host->host, s.tex, &n, buf, kMaxFrames)) {
+		if (st->host->asset->GetImageFrames(st->host->host, s.tex, &n, buf, kMaxFrames)) {
 			s.frameCount = n;
 			s.delays.clear();
 			const int take = (n < kMaxFrames) ? n : kMaxFrames;

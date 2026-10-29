@@ -6,22 +6,34 @@
 #include <windows.h>     // RECT
 #include "Placement.h"   // Anchor / Placement（型だけ。変換はホスト内部）
 
+// SDK の版（大きい版.小さい版）。基盤の版（MemeSticker 1.x.x）と大きい版をそろえる。
+//   大きい版：表の並べ替え・削除・引数の変更（＝古いDLLが壊れる変更）をしたら上げ、小さい版を0に戻す。
+//             基盤の大きい版も一緒に上がる。
+//   小さい版：表の後ろに関数を足す・根っこ（HostApi）の後ろに新しい表を足す・IPlugin の後ろに
+//             口を足す（＝古いDLLがそのまま動く変更）をしたら上げる。
+// 基盤は「大きい版が同じで、DLLの小さい版が基盤以下」のDLLだけを読む（MsSdkIsCompatible）。
+// なのでDLLは、自分がビルドした SDK にある関数を、確かめずにそのまま使ってよい。
+#define MEMESTICKER_SDK_MAJOR 1
+#define MEMESTICKER_SDK_MINOR 0
+#define MEMESTICKER_SDK_VERSION ((unsigned int)((MEMESTICKER_SDK_MAJOR << 16) | MEMESTICKER_SDK_MINOR))
+
+// DLLが自分の SDK の版を答える関数。実体は各DLLの.cppが dllexport で定義する
+//（MEMESTICKER_SDK_VERSION を返すだけ）。表の並びとは無関係に名前で引くので、版そのものはずれない。
+typedef unsigned int (*GetSdkVersionFn)();
+#define MEMESTICKER_SDK_NAME "MemeStickerSdkVersion"
+
+inline constexpr unsigned int MsSdkMajor(unsigned int v) { return v >> 16; }
+inline constexpr unsigned int MsSdkMinor(unsigned int v) { return v & 0xFFFFu; }
+// このDLLを読んでよいか（基盤が使う）
+inline constexpr bool MsSdkIsCompatible(unsigned int dllVersion, unsigned int hostVersion = MEMESTICKER_SDK_VERSION) {
+    return MsSdkMajor(dllVersion) == MsSdkMajor(hostVersion) && MsSdkMinor(dllVersion) <= MsSdkMinor(hostVersion);
+}
+
 // プラグイン識別ID。フォーカスの宛先や台帳で使う。将来JSONで半角英数の
 // 名前と紐づけ、ログや内部参照に転用する（IDの直接扱いによる事故を防ぐ）。
 //   0   = フォーカス無し（どこも触っていない）
 //   1   = 基盤（固定。基盤はDLLでないのでダミーID）
 //   2〜 = 各DLL（読み込んだ順の連番）
-// Plugin.hのver。HostApi / IPlugin の並びや引数を変えたらここを上げる。
-// 関数テーブルは「何番目か」で位置が決まるので、並びが変わった古いDLLは
-// 別の関数を呼んで落ちる。合わない版のDLLはホストが読み込まない。
-// 窓口を精査している間は変更が多いため、prealpha のうちは互換を取らない。
-#define MEMESTICKER_ABI_VERSION "v0.9-prealpha"   // v0.9: 色と濃さの掛け算・光を足す重ね方・色付き文字・キーボードの受け取り
-
-// DLLが自分のPlugin.hのverを答える関数。実体は各DLLの.cppがdllexportで定義する。
-// HostApiの並びとは無関係に名前で引くので、varそのものはずれない。
-typedef const char* (*GetAbiVersionFn)();
-#define MEMESTICKER_ABI_NAME "MemeStickerAbiVersion"
-
 #define MEMESTICKER_NO_FOCUS      0
 #define MEMESTICKER_HOST_PLUGINID 1
 #define MEMESTICKER_FIRST_DLL_ID  2
@@ -43,6 +55,7 @@ extern "C" {
     //     サーフェスサイズが変わっても Anchor で追従する。
     //     texIndex はホストが発行した画像番号、frame はコマ番号（静止画は0）。
     struct DrawContext {
+        unsigned int size;   // sizeof(DrawContext)。基盤が入れる
         void* impl;
         int   width, height;
         void (*FillRect)(void* impl, RECT localRect, float r, float g, float b, float a);
@@ -125,18 +138,29 @@ extern "C" {
     };
 
     //------------------------------------------------------------
-    // HostApi：プラグイン→ホストへの窓口（「頼む」方向）。
+    // HostApi：プラグイン→基盤への窓口（「頼む」方向）。役割ごとの表に分けてある。
     //   OnInit で渡され、プラグインは self に保存して実行中いつでも使う。
-    //   起動時の初期サーフェスも、実行中の動的増減も、すべてこれ経由。
-    //   ※これは「お願い」だけ。強制的な移動/削除/表示切替はホストの専権で、
-    //     ここには含めない（管理権限はホスト側に閉じる）。
+    //   呼び方：host->surface->CreateSurface(host->host, ...)
+    //   ※これは「お願い」だけ。強制的な移動/削除/表示切替は基盤の専権で、
+    //     ここには含めない（管理権限は基盤側に閉じる）。
+    //
+    //   【表を守る決まり】
+    //   ・表の中は後ろに足すだけ。並べ替え・削除・引数の変更はしない（するなら大きい版を上げる）。
+    //     要らなくなった関数も、中身を空にして残す。
+    //   ・新しい役割は、HostApi の後ろに新しい表を足す。
+    //   ・各表の先頭の size は sizeof(その表)。基盤が入れる。版の照合があるので、
+    //     DLLは普段これを見なくてよい（将来、照合をゆるめた時の手がかり）。
+    //   ・並びはこのヘッダの最後の static_assert で固定している。
     //------------------------------------------------------------
-    struct HostApi {
-        void* host;   // ホスト実体＋呼び出し元プラグインを束ねた不透明トークン
+
+    // MsSurfaceApi：サーフェス（窓）：作る・消す・動かす・層・重なり
+    struct MsSurfaceApi {
+        unsigned int size;
 
         // pluginSurfaceId：プラグインが自分で決める番号（OnDraw/OnHitTestで返る）。
         // 位置・サイズを指定してサーフェスを1枚もらう。戻り値=ホスト内部のサーフェスID。
         int  (*CreateSurface)(void* host, int pluginSurfaceId, Placement placement);
+
         // サーフェスの位置・大きさを更新する（プログラムでの移動：AI・キー操作等）。
         // ユーザーのドラッグ移動はホストが行うが、DLL自身が動かしたい時はこれを呼ぶ。
         // 判定（掴める範囲）もこの矩形に追従する＝描画とクリック判定が一致する。
@@ -165,10 +189,34 @@ extern "C" {
         // 画面サイズを各DLLがベタ書きすると、環境が変わった時に覆えない帯が出る。
         void (*GetScreenSize)(void* host, int* w, int* h);
 
-        // 自分から停止を申し出る。単発で終わる種類のDLLが、仕事を終えたら
-        // 常駐から降りるための窓口。実際に止まるのはフレームの切れ目
-        //（呼び出しの最中に OnShutdown と FreeLibrary を走らせないため）。
-        void (*RequestStop)(void* host);
+        // カーソル下の最前面が自分か。手前に重なっている間は操作を受けないために使う。
+        int  (*IsTopmostAt)(void* host, int surfaceId);
+
+        //--- 置き場所の基準 --------------------------------------------------
+        // 置き場所を、見た目の位置は変えずに「近い方向（9方向）の基準」に付け替えて返す。
+        // 画面を縦横3つずつに区切り、中心がある区画の基準を選ぶ。右下に置いたものは
+        // 右下基準になるので、解像度が違う環境で読み込んでも右下に残る（プリセットの保存など）。
+        // サーフェスの基準は変えない。付け替えた値をどう使うかはDLLが決める
+        //（ずらし量で物を動かしているDLLは、基準が変わると向きが逆になるため）。
+        // 画面座標への変換は基盤の仕事なので、DLLは計算を基盤に頼む。
+        // 戻り値：1=返した / 0=失敗（out は変えない）
+        int  (*SnapPlacement)(void* host, Placement in, Placement* out);
+
+        //--- サーフェスの層 --------------------------------------------------
+        // サーフェスを別の層（MsSurfaceLayer）へ移す。IDも位置も中身もそのままで、
+        // 移った層の一番手前に置く。作った直後はオーバーレイ層。自分のサーフェスだけ移せる。
+        // デスクトップ層・疑似フルスクリーン層の物は、他のアプリに隠れている所ではクリックを拾わず、
+        // IsTopmostAt も 0 になる（隠れている所を触らせないため）。
+        // 戻り値：1=移した（既にその層なら何もせず 1）/ 0=他人の・無効なID、知らない層
+        int  (*SetSurfaceLayer)(void* host, int surfaceId, int layer);
+
+        // 今いる層（MsSurfaceLayer）。他人の・無効なIDは -1
+        int  (*GetSurfaceLayer)(void* host, int surfaceId);
+    };
+
+    // MsInputApi：入力：カーソル・ホイール・ボタンの専有・キーボードの受け取り
+    struct MsInputApi {
+        unsigned int size;
 
         // カーソル位置をサーフェスのローカル座標で返す。押下状態は OnKey→InputState 側。
         // 戻り値：1=矩形の内側 / 0=外側または無効ID（lx,ly は外側でも書き込む）
@@ -178,24 +226,76 @@ extern "C" {
         // カーソル位置と同様に、DLLは必要な時に取りに来る。
         int (*GetWheel)(void* host);
 
-        // カーソル下の最前面が自分か。手前に重なっている間は操作を受けないために使う。
-        int  (*IsTopmostAt)(void* host, int surfaceId);
-
         // カーソルの表示／非表示を申請する。全画面を覆って自前の照準を描くDLL向け。
         // 申請したプラグインが止まったら基盤が自動で戻す（消したまま行方不明にしない）。
         void (*SetCursorVisible)(void* host, int visible);
 
-        // ファイルを選ばせる。選ばれたパスを out にUTF-8で書く。
-        // filter は "説明|*.png;*.jpg" の形（複数なら | で続ける）。
-        // ダイアログを出すのはホストの仕事。オーバーレイより手前に出し、
-        // 開いている間はクリックの横取りを止めるため。
-        // 戻り値：1=選ばれた / 0=取り消し
-        int (*OpenFileDialog)(void* host, const char* filter, char* out, int outSize);
+        //--- マウスボタンの専有 ----------------------------------------------
+        // 右・中ボタン（VK_RBUTTON / VK_MBUTTON）を自分だけが受け取る（claim=1 始める / 0 やめる）。
+        // 専有している間、そのボタンは画面のどこで押しても他のアプリへは届かず、
+        // フォーカスに関係なく自分の OnKey に届く。サーフェスを素通しにしたまま、
+        // ボタンで道具を構えるDLL（スナイパーの覗き）向け。
+        // 左ボタンは専有できない（クリックの逃げ道を残すため）。
+        // 同じボタンは後から頼んだDLLが専有する。止まった・隠れた（退避）DLLの専有は効かない。
+        // 戻り値：1=受け付けた / 0=専有できないボタン
+        int  (*ClaimMouseButton)(void* host, int vk, int claim);
 
-        // このプラグインのフォルダ（plugin.json がある場所）をUTF-8で得る。
-        // DLLが自前のデータを読み書きするのに使う。末尾に \ は付かない。
-        // 戻り値：1=取れた / 0=入りきらない
-        int (*GetPluginDir)(void* host, char* out, int outSize);
+        //--- キーボードの受け取り ----------------------------------------------
+        // オーバーレイを前面にして、キーボードの入力が他のアプリへ行かないようにする。
+        // 疑似フルスクリーン層のサーフェスを渡すと、そのウィンドウを前面にする。
+        // 基盤はふだんキーを横取りせず、前面のアプリにも流している。全画面で遊ぶ時など、
+        // キーを打つ間だけこれを呼ぶ。キーの宛先（フォーカス）もこのサーフェスの持ち主に移す。
+        // クリック等でユーザーが操作した直後に呼ぶこと（Windows は、操作の直後でないと前面にさせない）。
+        // 戻り値：1=前面にした / 0=できなかった（他人の・無効なサーフェス、Windows に断られた）
+        int  (*TakeKeyboardFocus)(void* host, int surfaceId);
+
+        // オーバーレイか疑似フルスクリーンのウィンドウが今前面か（キーボードを受け取っているか）。
+        // Alt+Tab などで離れたら 0。
+        // 全画面で遊ぶDLLは、これが 0 になったらポーズする（毎フレーム聞いてよい。軽い）。
+        int  (*IsKeyboardFocused)(void* host);
+    };
+
+    // MsTextApi：文字入力：IME・編集キー・クリップボード・カーソルの点滅
+    struct MsTextApi {
+        unsigned int size;
+
+        //--- 文字入力 ----------------------------------------------------
+        // 文字入力を始める（または位置を更新する）。何度呼んでもよい。
+        //   caretX/Y/H はサーフェス内ローカル座標のキャレット（Yは上端）。
+        //   ホストが画面座標に直し、IMEの変換窓・候補窓をそこへ寄せる。
+        //   allowIme=0 なら IME を使わない（数値欄など）。
+        // 文字入力は同時に1つだけ。別のプラグインが始めたら前の持ち主は終わる。
+        // キー入力の宛先（フォーカス）が自分でない時、自分のサーフェスでない時は何もしない。
+        void (*BeginTextInput)(void* host, int surfaceId, int caretX, int caretY,
+                               int caretH, int allowIme);
+
+        // 文字入力を終える（自分が持ち主の時だけ効く）。
+        void (*EndTextInput)(void* host);
+
+        // 自分がこのサーフェスで文字入力中か。
+        // ホストが勝手に終わらせた時（ホットキー・別の物を触った・別アプリへ
+        // 移った・停止/退避など）に0になる。欄はそれを見て取り消しにする。
+        int  (*IsTextInputActive)(void* host, int surfaceId);
+
+        // 届いた文字・編集キーを1件取り出す。1=取り出した / 0=空。
+        // 持ち主以外が呼んでも何も返らない。
+        int  (*PollTextEvent)(void* host, MsTextEvent* out);
+
+        // クリップボードの文字列をUTF-8で得る。入りきらない分は文字の切れ目で切る。
+        // 文字入力の持ち主の時だけ読める（常駐DLLが勝手に覗けないように）。
+        // 戻り値：書いたバイト数（0=無い／読めない）
+        int  (*GetClipboardText)(void* host, char* out, int outSize);
+
+        // クリップボードへUTF-8の文字列を書く。文字入力の持ち主の時だけ効く。
+        void (*SetClipboardText)(void* host, const char* utf8);
+
+        // キャレットの点滅の半周期(ms)。OSの設定に従う。0=点滅しない設定。
+        int  (*GetCaretBlinkMs)(void* host);
+    };
+
+    // MsAssetApi：素材：画像・スプライト・フォント
+    struct MsAssetApi {
+        unsigned int size;
 
         // 読み込んだ画像の元の大きさ。倍率の基準にする。
         // 戻り値：1=取れた / 0=無効なテクスチャ
@@ -225,118 +325,6 @@ extern "C" {
         // dc->DrawImage の frame にコマ番号を渡して描く。
         int  (*LoadSprite)(void* host, const char* utf8Path, int cols, int rows);
 
-        // 音をロードして再生用のハンドルをもらう（0=失敗）。パスはDLLフォルダ基準。
-        // 得たハンドルを PlayBGM / PlaySE に渡して鳴らす（同じパスは二重ロードしない）。
-        int  (*LoadSound)(void* host, const char* utf8Path);
-        void (*PlayBGM)(void* host, int soundHandle);   // ループ再生（切り替え式）
-        void (*StopBGM)(void* host);
-        void (*PlaySE)(void* host, int soundHandle);     // 多重再生（撃ちっぱなし）
-
-        //--- 文字入力 ----------------------------------------------------
-        // 文字入力を始める（または位置を更新する）。何度呼んでもよい。
-        //   caretX/Y/H はサーフェス内ローカル座標のキャレット（Yは上端）。
-        //   ホストが画面座標に直し、IMEの変換窓・候補窓をそこへ寄せる。
-        //   allowIme=0 なら IME を使わない（数値欄など）。
-        // 文字入力は同時に1つだけ。別のプラグインが始めたら前の持ち主は終わる。
-        // キー入力の宛先（フォーカス）が自分でない時、自分のサーフェスでない時は何もしない。
-        void (*BeginTextInput)(void* host, int surfaceId, int caretX, int caretY,
-                               int caretH, int allowIme);
-        // 文字入力を終える（自分が持ち主の時だけ効く）。
-        void (*EndTextInput)(void* host);
-        // 自分がこのサーフェスで文字入力中か。
-        // ホストが勝手に終わらせた時（ホットキー・別の物を触った・別アプリへ
-        // 移った・停止/退避など）に0になる。欄はそれを見て取り消しにする。
-        int  (*IsTextInputActive)(void* host, int surfaceId);
-        // 届いた文字・編集キーを1件取り出す。1=取り出した / 0=空。
-        // 持ち主以外が呼んでも何も返らない。
-        int  (*PollTextEvent)(void* host, MsTextEvent* out);
-        // クリップボードの文字列をUTF-8で得る。入りきらない分は文字の切れ目で切る。
-        // 文字入力の持ち主の時だけ読める（常駐DLLが勝手に覗けないように）。
-        // 戻り値：書いたバイト数（0=無い／読めない）
-        int  (*GetClipboardText)(void* host, char* out, int outSize);
-        // クリップボードへUTF-8の文字列を書く。文字入力の持ち主の時だけ効く。
-        void (*SetClipboardText)(void* host, const char* utf8);
-        // キャレットの点滅の半周期(ms)。OSの設定に従う。0=点滅しない設定。
-        int  (*GetCaretBlinkMs)(void* host);
-
-        //--- 更新と描画の申請（ダーティ制御への参加。すべて任意）------------
-        // plugin.json の "updatePolicy" で参加の段階を決める。書かなければ段階0
-        // （表示中は毎フレーム更新・描画）で、以下を呼ぶ必要は無い。
-        //   "onEvent" … 起こされた時だけ OnUpdate、呼んだら描き直す
-        //   "manual"  … 起こされた時だけ OnUpdate、描き直すのは RequestRedraw の時だけ
-        // 起こされる時：自分のサーフェスにカーソルが乗った・離れた・動いた・押した、
-        //   自分にキーやホットキーが来た、文字入力が届いた、RequestUpdateAfter の時刻が来た。
-
-        // ms 後に1回 OnUpdate を呼んでほしい（0 = 次のフレーム）。
-        // 申請は1回で消費される。時間で変わるもの（GIFのコマ・点滅・演出）は、
-        // OnUpdate の中で次の時刻を申請し直す。複数回申請したら一番早いものが有効。
-        void (*RequestUpdateAfter)(void* host, int ms);
-        // 描き直してほしい（段階2で見た目が変わった時に呼ぶ。段階0・1では不要）。
-        void (*RequestRedraw)(void* host);
-        // 一時的に毎フレーム回す（1）／やめる（0）。段階1以上のDLLが、
-        // ゲームのプレイ中だけ普通のゲームループとして動きたい時に使う。
-        void (*SetContinuous)(void* host, int on);
-
-        //--- ホットキーの問い合わせ ------------------------------------------
-        // 持ち主と id から、今の割り当てを表示用の文字（"Ctrl+Alt+A" など。記号キーは
-        // 今のキーボード配列の刻印）で得る。ユーザーがキー設定で変えていても、
-        // 正しいキーを案内できる（チュートリアルや操作説明に使う）。
-        //   owner … "_host"（基盤）か、プラグインの plugin.json の name
-        //   id    … hotkey.json の id
-        // 戻り値：1=割り当てあり / 0=割り当て無し・見つからない・入りきらない（out は空）
-        int  (*GetHotkeyText)(void* host, const char* owner, const char* id, char* out, int outSize);
-
-        //--- 描画の補間（任意。既定は参加しない）------------------------------
-        // 固定型（plugin.json の "updateRate"）で "interpolate": true を書いたプラグインは、
-        // 計算は刻みごとのまま、描画は描画の枠ごとに行われる。OnDraw の中でこれを読み、
-        // 1つ前の刻みの状態と今の状態の間を、この割合の位置に描けば滑らかになる。
-        // 前の状態を覚えておくのはプラグインの仕事。基盤は「どこまで進んだか」を答えるだけ。
-        // 戻り値：0.0〜1.0（前の刻み→次の刻み）。参加していなければ常に 1.0。
-        float (*GetUpdateAlpha)(void* host);
-
-        //--- 置き場所の基準 --------------------------------------------------
-        // 置き場所を、見た目の位置は変えずに「近い方向（9方向）の基準」に付け替えて返す。
-        // 画面を縦横3つずつに区切り、中心がある区画の基準を選ぶ。右下に置いたものは
-        // 右下基準になるので、解像度が違う環境で読み込んでも右下に残る（プリセットの保存など）。
-        // サーフェスの基準は変えない。付け替えた値をどう使うかはDLLが決める
-        //（ずらし量で物を動かしているDLLは、基準が変わると向きが逆になるため）。
-        // 画面座標への変換は基盤の仕事なので、DLLは計算を基盤に頼む。
-        // 戻り値：1=返した / 0=失敗（out は変えない）
-        int  (*SnapPlacement)(void* host, Placement in, Placement* out);
-
-        //--- サーフェスの層 --------------------------------------------------
-        // サーフェスを別の層（MsSurfaceLayer）へ移す。IDも位置も中身もそのままで、
-        // 移った層の一番手前に置く。作った直後はオーバーレイ層。自分のサーフェスだけ移せる。
-        // デスクトップ層・疑似フルスクリーン層の物は、他のアプリに隠れている所ではクリックを拾わず、
-        // IsTopmostAt も 0 になる（隠れている所を触らせないため）。
-        // 戻り値：1=移した（既にその層なら何もせず 1）/ 0=他人の・無効なID、知らない層
-        int  (*SetSurfaceLayer)(void* host, int surfaceId, int layer);
-        // 今いる層（MsSurfaceLayer）。他人の・無効なIDは -1
-        int  (*GetSurfaceLayer)(void* host, int surfaceId);
-
-        //--- マウスボタンの専有 ----------------------------------------------
-        // 右・中ボタン（VK_RBUTTON / VK_MBUTTON）を自分だけが受け取る（claim=1 始める / 0 やめる）。
-        // 専有している間、そのボタンは画面のどこで押しても他のアプリへは届かず、
-        // フォーカスに関係なく自分の OnKey に届く。サーフェスを素通しにしたまま、
-        // ボタンで道具を構えるDLL（スナイパーの覗き）向け。
-        // 左ボタンは専有できない（クリックの逃げ道を残すため）。
-        // 同じボタンは後から頼んだDLLが専有する。止まった・隠れた（退避）DLLの専有は効かない。
-        // 戻り値：1=受け付けた / 0=専有できないボタン
-        int  (*ClaimMouseButton)(void* host, int vk, int claim);
-
-        //--- キーボードの受け取り ----------------------------------------------
-        // オーバーレイを前面にして、キーボードの入力が他のアプリへ行かないようにする。
-        // 疑似フルスクリーン層のサーフェスを渡すと、そのウィンドウを前面にする。
-        // 基盤はふだんキーを横取りせず、前面のアプリにも流している。全画面で遊ぶ時など、
-        // キーを打つ間だけこれを呼ぶ。キーの宛先（フォーカス）もこのサーフェスの持ち主に移す。
-        // クリック等でユーザーが操作した直後に呼ぶこと（Windows は、操作の直後でないと前面にさせない）。
-        // 戻り値：1=前面にした / 0=できなかった（他人の・無効なサーフェス、Windows に断られた）
-        int  (*TakeKeyboardFocus)(void* host, int surfaceId);
-        // オーバーレイか疑似フルスクリーンのウィンドウが今前面か（キーボードを受け取っているか）。
-        // Alt+Tab などで離れたら 0。
-        // 全画面で遊ぶDLLは、これが 0 になったらポーズする（毎フレーム聞いてよい。軽い）。
-        int  (*IsKeyboardFocused)(void* host);
-
         //--- フォント ----------------------------------------------------------
         // フォントファイル（.ttf / .otf）を、この大きさ（px。6〜128）で読んで番号を返す。
         // 描く時は DrawContext.SetFont(番号) で選ぶ。1つのDLLがいくつ読んでもよい
@@ -351,9 +339,103 @@ extern "C" {
         int  (*LoadFont)(void* host, const char* utf8Path, int px);
     };
 
+    // MsAudioApi：音：読み込み・BGM・効果音
+    struct MsAudioApi {
+        unsigned int size;
+
+        // 音をロードして再生用のハンドルをもらう（0=失敗）。パスはDLLフォルダ基準。
+        // 得たハンドルを PlayBGM / PlaySE に渡して鳴らす（同じパスは二重ロードしない）。
+        int  (*LoadSound)(void* host, const char* utf8Path);
+
+        void (*PlayBGM)(void* host, int soundHandle);   // ループ再生（切り替え式）
+
+        void (*StopBGM)(void* host);
+
+        void (*PlaySE)(void* host, int soundHandle);     // 多重再生（撃ちっぱなし）
+    };
+
+    // MsTimeApi：時間と描き直し：予約・描き直し・常時更新・補間
+    struct MsTimeApi {
+        unsigned int size;
+
+        //--- 更新と描画の申請（ダーティ制御への参加。すべて任意）------------
+        // plugin.json の "updatePolicy" で参加の段階を決める。書かなければ段階0
+        // （表示中は毎フレーム更新・描画）で、以下を呼ぶ必要は無い。
+        //   "onEvent" … 起こされた時だけ OnUpdate、呼んだら描き直す
+        //   "manual"  … 起こされた時だけ OnUpdate、描き直すのは RequestRedraw の時だけ
+        // 起こされる時：自分のサーフェスにカーソルが乗った・離れた・動いた・押した、
+        //   自分にキーやホットキーが来た、文字入力が届いた、RequestUpdateAfter の時刻が来た。
+
+        // ms 後に1回 OnUpdate を呼んでほしい（0 = 次のフレーム）。
+        // 申請は1回で消費される。時間で変わるもの（GIFのコマ・点滅・演出）は、
+        // OnUpdate の中で次の時刻を申請し直す。複数回申請したら一番早いものが有効。
+        void (*RequestUpdateAfter)(void* host, int ms);
+
+        // 描き直してほしい（段階2で見た目が変わった時に呼ぶ。段階0・1では不要）。
+        void (*RequestRedraw)(void* host);
+
+        // 一時的に毎フレーム回す（1）／やめる（0）。段階1以上のDLLが、
+        // ゲームのプレイ中だけ普通のゲームループとして動きたい時に使う。
+        void (*SetContinuous)(void* host, int on);
+
+        //--- 描画の補間（任意。既定は参加しない）------------------------------
+        // 固定型（plugin.json の "updateRate"）で "interpolate": true を書いたプラグインは、
+        // 計算は刻みごとのまま、描画は描画の枠ごとに行われる。OnDraw の中でこれを読み、
+        // 1つ前の刻みの状態と今の状態の間を、この割合の位置に描けば滑らかになる。
+        // 前の状態を覚えておくのはプラグインの仕事。基盤は「どこまで進んだか」を答えるだけ。
+        // 戻り値：0.0〜1.0（前の刻み→次の刻み）。参加していなければ常に 1.0。
+        float (*GetUpdateAlpha)(void* host);
+    };
+
+    // MsSystemApi：その他：停止のお願い・フォルダ・ファイル選択・ホットキーの文字
+    struct MsSystemApi {
+        unsigned int size;
+
+        // 自分から停止を申し出る。単発で終わる種類のDLLが、仕事を終えたら
+        // 常駐から降りるための窓口。実際に止まるのはフレームの切れ目
+        //（呼び出しの最中に OnShutdown と FreeLibrary を走らせないため）。
+        void (*RequestStop)(void* host);
+
+        // ファイルを選ばせる。選ばれたパスを out にUTF-8で書く。
+        // filter は "説明|*.png;*.jpg" の形（複数なら | で続ける）。
+        // ダイアログを出すのはホストの仕事。オーバーレイより手前に出し、
+        // 開いている間はクリックの横取りを止めるため。
+        // 戻り値：1=選ばれた / 0=取り消し
+        int (*OpenFileDialog)(void* host, const char* filter, char* out, int outSize);
+
+        // このプラグインのフォルダ（plugin.json がある場所）をUTF-8で得る。
+        // DLLが自前のデータを読み書きするのに使う。末尾に \ は付かない。
+        // 戻り値：1=取れた / 0=入りきらない
+        int (*GetPluginDir)(void* host, char* out, int outSize);
+
+        //--- ホットキーの問い合わせ ------------------------------------------
+        // 持ち主と id から、今の割り当てを表示用の文字（"Ctrl+Alt+A" など。記号キーは
+        // 今のキーボード配列の刻印）で得る。ユーザーがキー設定で変えていても、
+        // 正しいキーを案内できる（チュートリアルや操作説明に使う）。
+        //   owner … "_host"（基盤）か、プラグインの plugin.json の name
+        //   id    … hotkey.json の id
+        // 戻り値：1=割り当てあり / 0=割り当て無し・見つからない・入りきらない（out は空）
+        int  (*GetHotkeyText)(void* host, const char* owner, const char* id, char* out, int outSize);
+    };
+
+    // 根っこ。プラグインごとに1つ。表は全プラグインで共通。
+    struct HostApi {
+        unsigned int size;   // sizeof(HostApi)。基盤が入れる
+        void* host;          // 基盤の実体＋呼び出し元プラグインを束ねた札。どの関数にも第1引数で渡す
+        const MsSurfaceApi* surface;
+        const MsInputApi* input;
+        const MsTextApi* text;
+        const MsAssetApi* asset;
+        const MsAudioApi* audio;
+        const MsTimeApi* time;
+        const MsSystemApi* system;
+    };
+
     //------------------------------------------------------------
     // IPlugin：ホスト→プラグインへの窓口（「呼ぶ」方向）。住所録。
     //------------------------------------------------------------
+    //   基盤は IPlugin を0で埋めてから CreatePlugin に渡す。後ろに足した口は、古いDLLでは
+    //   nullptr のまま残るので、基盤は nullptr の口を呼ばない（DLLは使わない口を nullptr にしてよい）。
     struct IPlugin {
         void* self;
 
@@ -409,3 +491,87 @@ extern "C" {
 #define MEMESTICKER_ENTRY_NAME "MemeStickerCreatePlugin"
 
 } // extern "C"
+
+//------------------------------------------------------------
+// 表の並びの固定。並べ替えや途中への追加をすると、ここでビルドが止まる。
+// 後ろに足した時は、ここにも1行足す。
+//------------------------------------------------------------
+#include <cstddef>
+#define MS_SLOT(T, first, field, n) \
+    static_assert(offsetof(T, field) - offsetof(T, first) == (n) * sizeof(void*), #T "::" #field " の位置が変わった")
+// MsSurfaceApi
+MS_SLOT(MsSurfaceApi, CreateSurface, CreateSurface, 0);
+MS_SLOT(MsSurfaceApi, CreateSurface, MoveSurface, 1);
+MS_SLOT(MsSurfaceApi, CreateSurface, GetSurfaceRect, 2);
+MS_SLOT(MsSurfaceApi, CreateSurface, SetDraggable, 3);
+MS_SLOT(MsSurfaceApi, CreateSurface, BringToFront, 4);
+MS_SLOT(MsSurfaceApi, CreateSurface, DestroySurface, 5);
+MS_SLOT(MsSurfaceApi, CreateSurface, GetScreenSize, 6);
+MS_SLOT(MsSurfaceApi, CreateSurface, IsTopmostAt, 7);
+MS_SLOT(MsSurfaceApi, CreateSurface, SnapPlacement, 8);
+MS_SLOT(MsSurfaceApi, CreateSurface, SetSurfaceLayer, 9);
+MS_SLOT(MsSurfaceApi, CreateSurface, GetSurfaceLayer, 10);
+// MsInputApi
+MS_SLOT(MsInputApi, GetCursorLocal, GetCursorLocal, 0);
+MS_SLOT(MsInputApi, GetCursorLocal, GetWheel, 1);
+MS_SLOT(MsInputApi, GetCursorLocal, SetCursorVisible, 2);
+MS_SLOT(MsInputApi, GetCursorLocal, ClaimMouseButton, 3);
+MS_SLOT(MsInputApi, GetCursorLocal, TakeKeyboardFocus, 4);
+MS_SLOT(MsInputApi, GetCursorLocal, IsKeyboardFocused, 5);
+// MsTextApi
+MS_SLOT(MsTextApi, BeginTextInput, BeginTextInput, 0);
+MS_SLOT(MsTextApi, BeginTextInput, EndTextInput, 1);
+MS_SLOT(MsTextApi, BeginTextInput, IsTextInputActive, 2);
+MS_SLOT(MsTextApi, BeginTextInput, PollTextEvent, 3);
+MS_SLOT(MsTextApi, BeginTextInput, GetClipboardText, 4);
+MS_SLOT(MsTextApi, BeginTextInput, SetClipboardText, 5);
+MS_SLOT(MsTextApi, BeginTextInput, GetCaretBlinkMs, 6);
+// MsAssetApi
+MS_SLOT(MsAssetApi, GetImageSize, GetImageSize, 0);
+MS_SLOT(MsAssetApi, GetImageSize, GetImageFrames, 1);
+MS_SLOT(MsAssetApi, GetImageSize, GetImageFileInfo, 2);
+MS_SLOT(MsAssetApi, GetImageSize, LoadImage, 3);
+MS_SLOT(MsAssetApi, GetImageSize, LoadSprite, 4);
+MS_SLOT(MsAssetApi, GetImageSize, LoadFont, 5);
+// MsAudioApi
+MS_SLOT(MsAudioApi, LoadSound, LoadSound, 0);
+MS_SLOT(MsAudioApi, LoadSound, PlayBGM, 1);
+MS_SLOT(MsAudioApi, LoadSound, StopBGM, 2);
+MS_SLOT(MsAudioApi, LoadSound, PlaySE, 3);
+// MsTimeApi
+MS_SLOT(MsTimeApi, RequestUpdateAfter, RequestUpdateAfter, 0);
+MS_SLOT(MsTimeApi, RequestUpdateAfter, RequestRedraw, 1);
+MS_SLOT(MsTimeApi, RequestUpdateAfter, SetContinuous, 2);
+MS_SLOT(MsTimeApi, RequestUpdateAfter, GetUpdateAlpha, 3);
+// MsSystemApi
+MS_SLOT(MsSystemApi, RequestStop, RequestStop, 0);
+MS_SLOT(MsSystemApi, RequestStop, OpenFileDialog, 1);
+MS_SLOT(MsSystemApi, RequestStop, GetPluginDir, 2);
+MS_SLOT(MsSystemApi, RequestStop, GetHotkeyText, 3);
+// HostApi
+MS_SLOT(HostApi, surface, surface, 0);
+MS_SLOT(HostApi, surface, input, 1);
+MS_SLOT(HostApi, surface, text, 2);
+MS_SLOT(HostApi, surface, asset, 3);
+MS_SLOT(HostApi, surface, audio, 4);
+MS_SLOT(HostApi, surface, time, 5);
+MS_SLOT(HostApi, surface, system, 6);
+// DrawContext
+MS_SLOT(DrawContext, FillRect, FillRect, 0);
+MS_SLOT(DrawContext, FillRect, DrawImage, 1);
+MS_SLOT(DrawContext, FillRect, DrawText, 2);
+MS_SLOT(DrawContext, FillRect, TextHeight, 3);
+MS_SLOT(DrawContext, FillRect, TextWidth, 4);
+MS_SLOT(DrawContext, FillRect, DrawImageEx, 5);
+MS_SLOT(DrawContext, FillRect, DrawTextColor, 6);
+MS_SLOT(DrawContext, FillRect, SetFont, 7);
+// IPlugin
+MS_SLOT(IPlugin, OnInit, OnInit, 0);
+MS_SLOT(IPlugin, OnInit, OnShutdown, 1);
+MS_SLOT(IPlugin, OnInit, OnUpdate, 2);
+MS_SLOT(IPlugin, OnInit, OnDraw, 3);
+MS_SLOT(IPlugin, OnInit, OnHitTest, 4);
+MS_SLOT(IPlugin, OnInit, OnKey, 5);
+MS_SLOT(IPlugin, OnInit, OnHotkey, 6);
+MS_SLOT(IPlugin, OnInit, QueryInterface, 7);
+#undef MS_SLOT
