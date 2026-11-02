@@ -1,6 +1,7 @@
 #include "DiveView.h"
 #include "../DeviceLook.h"
 #include "../desktop/CrackView.h"
+#include "../desktop/CrackCard.h"
 #include "../platform/SaveFile.h"
 #include "../logic/dive/Loot.h"
 #include "../overlay/Terminal.h"
@@ -961,6 +962,32 @@ void DiveView::LoadTimings(DDState* st) {
 		st->dive.timings = Transition::Decode(text);
 }
 
+//------------------------------------------------------------
+// オーバーレイに出す操作の窓の一覧。潜る時は、ここに並べた窓を閉じる。
+//   デスクトップ層の物（亀裂・ウィジェット・お店）は全画面の後ろに隠れるので、ここには入れない。
+//   オーバーレイに窓を足したら、ここに1行足す。潜っている間も出しておく窓なら keepWhileDiving を true に。
+//   窓ごとに閉じ忘れを防ぐのではなく、潜る時の扱いをこの1か所で決める。
+//------------------------------------------------------------
+namespace {
+	struct OverlayWindow {
+		const char* name;
+		bool (*isOpen)(const DDState*);
+		void (*close)(DDState*);
+		bool keepWhileDiving;
+	};
+	const OverlayWindow kOverlayWindows[] = {
+		{ "端末",       &Terminal::IsOpen,    &Terminal::Close,    false },
+		{ "ストレージ", &StorageView::IsOpen, &StorageView::Close, false },
+		{ "補充",       &RestockView::IsOpen, &RestockView::Close, false },
+		{ "亀裂の小窓", &CrackCard::IsOpen,   &CrackCard::Hide,    false },
+	};
+
+	void CloseOverlayWindows(DDState* st) {
+		for (const OverlayWindow& w : kOverlayWindows)
+			if (!w.keepWhileDiving && w.isOpen(st)) w.close(st);
+	}
+}
+
 void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 	DDState::Dive& d = st->dive;
 	if (d.mode != Mode::None) return;
@@ -996,9 +1023,7 @@ void DiveView::Begin(DDState* st, const Crack* crack, bool preview) {
 		d.crackRect = RECT{ sw / 2 - 60, sh / 2 - 80, sw / 2 + 60, sh / 2 + 80 };
 	}
 	CrackView::LookColors(st, d.crack, d.colA, d.colB);
-	Terminal::Close(st);   // 潜っている間に見せる物は別（設計メモ 1章）。閉じておく
-	StorageView::Close(st);
-	RestockView::Close(st);
+	CloseOverlayWindows(st);   // 潜っている間に見せる物は別（設計メモ 1章）。閉じておく
 	st->prepCrackId = 0;
 
 	// 入る亀裂はデスクトップから外し、演出の側で同じ場所に描く（二重に見えないように）

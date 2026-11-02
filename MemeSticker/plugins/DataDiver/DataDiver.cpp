@@ -318,7 +318,7 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	RebuildSpawnPoints(st);
 
 	DesktopPanel::Show(st, st->settings.desktopVisible);
-	ShopView::Show(st, st->settings.shopVisible);   // お店はオーバーレイ。ウィジェットとは別に出し入れする
+	ShopView::Show(st, st->settings.shopVisible);   // お店はデスクトップ層。ウィジェットとは別に出し入れする（端末の「お店」から）
 	st->quietSync = true;    // 起動した時に出す亀裂は、開く演出をしない
 	CrackView::Sync(st);
 	st->quietSync = false;
@@ -441,8 +441,8 @@ static void DD_OnHotkey(void* self, const char* id) {
 		CrackView::Sync(st);
 		DDSaveSettings(st);
 	}
-	else if (s == "shop") {
-		ShopView::Toggle(st);   // 作業中でも、デスクトップに戻らずにお店を出し入れする
+	else if (s == "restock") {
+		RestockView::Open(st);  // 補充の窓（ストレージの窓も一緒に開く）。既定ではキーを割り当てない
 	}
 	else if (s == "dive_front") {
 		DiveView::BringBack(st);

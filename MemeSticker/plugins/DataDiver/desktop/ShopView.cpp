@@ -273,8 +273,10 @@ bool ShopView::IsShown(const DDState* st) { return st->shopId >= 0; }
 void ShopView::Show(DDState* st, bool show) {
 	const HostApi* h = st->host;
 	if (show && st->shopId < 0) {
-		// オーバーレイ層（端末と同じく手前）。消していても、値札の付いた在庫があれば裏で売れる
+		// デスクトップ層（亀裂・ウィジェットと同じくアプリの奥）。潜っている間は全画面の後ろに隠れるので、
+		// 潜る時に消さなくてよい。消していても、値札の付いた在庫があれば裏で売れる
 		st->shopId = h->surface->CreateSurface(h->host, kSurfShop, SurfaceDrag::PlacementOf(st->settings.shop, DefaultOf(st)));
+		h->surface->SetSurfaceLayer(h->host, st->shopId, MS_LAYER_DESKTOP);
 		h->surface->SetDraggable(h->host, st->shopId, 0);   // 動かすのは看板の帯だけ（ボタンを押して動かないように）
 		st->shopAnim.active = false;
 	}
