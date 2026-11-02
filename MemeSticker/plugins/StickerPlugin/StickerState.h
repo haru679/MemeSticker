@@ -114,6 +114,7 @@ struct StickerState {
 
 	// プリセットのタブ
 	int      selPreset = -1;
+	std::string activePreset;      // 今出しているプリセットの名前（1つだけ。空＝どれでもない）
 	UiTextField presetNameField;     // 選んだプリセットの名前（打って確定すると変わる）
 	UiButton btnPresetAdd, btnPresetSave, btnPresetDelete;
 

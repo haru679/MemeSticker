@@ -5,24 +5,30 @@
 #include "Layouts.h"
 #include <cstdio>
 
-//   プリセットは「どのレイアウトを出すか」に名前を付けた物。● で出す／しまう。
-//   同時にいくつでも出せる（組み合わせて飾る）。出ているかは、中のレイアウトが全部出ているかで決まる
-//   （プリセット自身は出ている印を持たない。レイアウトの ● と食い違わないように）。
+//   プリセットは「どのレイアウトを出すか」に名前を付けた物。1つずつ切り替える。
+//   ● を押すと、そのプリセットのレイアウトだけを出し、ほかのレイアウトはしまう。
+//   今のプリセットは名前で1つだけ持つ（activePreset）。表示から逆算はしない
+//   （中身が重なる2つのプリセットが、両方「出ている」に見えないように）。
 static bool PresetHas(const Preset& p, const std::string& layoutName) {
 	for (const PresetEntry& e : p.layouts) if (e.name == layoutName) return true;
 	return false;
 }
 
-// 出ているか：見つかる中身が1つ以上あり、それが全部出ている
+// 今のプリセットか
 bool PresetOn(StickerState* st, const Preset& p) {
-	bool any = false;
+	return !st->activePreset.empty() && p.name == st->activePreset;
+}
+
+// 今のプリセットを出した後に、レイアウトを手で出し入れしたか（一覧で名前に「*」を付ける）
+bool PresetChanged(StickerState* st, const Preset& p) {
+	if (!PresetOn(st, p)) return false;
 	for (const PresetEntry& e : p.layouts) {
 		const int li = FindLayout(st, e.name);
-		if (li < 0) continue;
-		any = true;
-		if (!st->layouts[li].shown) return false;
+		if (li >= 0 && !st->layouts[li].shown) return true;
 	}
-	return any;
+	for (const Layout& L : st->layouts)
+		if (!L.draft && L.shown && !PresetHas(p, L.name)) return true;
+	return false;
 }
 
 static Preset CaptureShown(StickerState* st) {
@@ -55,7 +61,9 @@ void AddPreset(StickerState* st) {
 	st->presets.push_back(p);
 	st->selPreset = (int)st->presets.size() - 1;
 	st->presetNameField.text = p.name;
+	st->activePreset = p.name;   // 今の表示そのものなので、今のプリセットになる
 	SavePresets(st);
+	SaveState(st);
 	st->message = "今の表示を「" + p.name + "」に残しました。名前は上の欄で変えられます";
 }
 
@@ -65,7 +73,9 @@ void OverwritePreset(StickerState* st) {
 	Preset now = CaptureShown(st);
 	if (now.layouts.empty()) { st->message = "出ているレイアウトがありません"; return; }
 	p->layouts = now.layouts;
+	st->activePreset = p->name;  // 今の表示で上書きしたので、今のプリセットになる
 	SavePresets(st);
+	SaveState(st);
 	st->message = "今の表示で「" + p->name + "」を上書きしました";
 }
 
@@ -80,7 +90,9 @@ void DeletePreset(StickerState* st) {
 	st->presets.erase(st->presets.begin() + st->selPreset);
 	st->selPreset = -1;
 	st->presetNameField.text.clear();
+	if (st->activePreset == name) st->activePreset.clear();   // 出ているレイアウトはそのまま
 	SavePresets(st);
+	SaveState(st);
 	st->message = "消しました：" + name;
 }
 
@@ -89,8 +101,10 @@ void RenamePreset(StickerState* st) {
 	if (!p) return;
 	const std::string name = Trim(st->presetNameField.text);
 	if (name.empty() || name == p->name) { st->presetNameField.text = p->name; return; }
+	if (st->activePreset == p->name) st->activePreset = name;
 	p->name = name;
 	SavePresets(st);
+	SaveState(st);
 	st->message = "名前を変えました：" + name;
 }
 
@@ -106,8 +120,8 @@ void MovePresetOrder(StickerState* st, int from, int to) {
 	SavePresets(st);
 }
 
-// ● とホットキー：出ていなければ中身を全部出す。出ていればしまう。
-// しまう時、ほかの出ているプリセットでも使っているレイアウトは残す（組み合わせが崩れないように）
+// ● とホットキー：今のプリセットでなければ、そのプリセットに切り替える（中身だけを出し、ほかはしまう）。
+// 今のプリセットなら、中身をしまって、どれでもない状態にする
 void TogglePreset(StickerState* st, int index) {
 	if (index < 0 || index >= (int)st->presets.size()) return;
 	const Preset& p = st->presets[index];
@@ -115,7 +129,16 @@ void TogglePreset(StickerState* st, int index) {
 	for (const PresetEntry& e : p.layouts) if (FindLayout(st, e.name) >= 0) { any = true; break; }
 	if (!any) { st->message = "「" + p.name + "」の中のレイアウトが見つかりません"; return; }
 
-	if (!PresetOn(st, p)) {
+	if (PresetOn(st, p)) {
+		for (const PresetEntry& e : p.layouts) {
+			const int li = FindLayout(st, e.name);
+			if (li >= 0) SetShown(st, st->layouts[li], false);
+		}
+		st->activePreset.clear();
+	}
+	else {
+		for (Layout& L : st->layouts)
+			if (!L.draft && L.shown && !PresetHas(p, L.name)) SetShown(st, L, false);
 		for (const PresetEntry& e : p.layouts) {
 			const int li = FindLayout(st, e.name);
 			if (li < 0) continue;
@@ -124,19 +147,7 @@ void TogglePreset(StickerState* st, int index) {
 			SetShown(st, L, true);
 			ReapplyLayout(st, L);
 		}
-	}
-	else {
-		std::vector<bool> otherOn(st->presets.size(), false);   // しまい始める前に決めておく
-		for (size_t k = 0; k < st->presets.size(); ++k)
-			otherOn[k] = (int)k != index && PresetOn(st, st->presets[k]);
-		for (const PresetEntry& e : p.layouts) {
-			const int li = FindLayout(st, e.name);
-			if (li < 0) continue;
-			bool keep = false;
-			for (size_t k = 0; k < st->presets.size(); ++k)
-				if (otherOn[k] && PresetHas(st->presets[k], e.name)) { keep = true; break; }
-			if (!keep) SetShown(st, st->layouts[li], false);
-		}
+		st->activePreset = p.name;
 	}
 	SyncVisibility(st);
 	SaveState(st);

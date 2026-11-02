@@ -1,13 +1,15 @@
 // ============================================================
 //  Presets — プリセット（どのレイアウトを出すかに名前を付けた物）
-//  ● で出す／しまう。同時にいくつでも出せる（組み合わせて飾る）。出ているかは自分で持たず、
-//  中のレイアウトが全部出ているかで決める（レイアウトの ● と食い違わないように）。
+//  プリセットは1つずつ切り替える（● を押すと、そのプリセットのレイアウトだけを出す）。
+//  レイアウトは同時にいくつでも出せるので、組み合わせはプリセットの中身として残す。
+//  今のプリセットは名前で1つだけ持つ。切り替えた後にレイアウトを手で出し入れしたら「変更あり」。
 //  ホットキー preset1〜5 は一覧の上から5つ。
 // ============================================================
 #pragma once
 #include "../StickerState.h"
 
 bool PresetOn(StickerState* st, const Preset& p);
+bool PresetChanged(StickerState* st, const Preset& p);
 Preset* SelectedPreset(StickerState* st);
 void AddPreset(StickerState* st);
 void OverwritePreset(StickerState* st);

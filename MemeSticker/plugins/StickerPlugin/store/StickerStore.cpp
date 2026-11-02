@@ -112,6 +112,7 @@ void SaveState(StickerState* st) {
 	JsonWriter w;
 	w.BeginObject();
 	w.Int("version", 2);
+	w.Str("preset", st->activePreset);
 	w.BeginArray("layouts");
 	for (const Layout& L : st->layouts) {
 		if (L.draft) continue;
@@ -376,6 +377,7 @@ void RestoreState(StickerState* st) {
 	}
 	for (Layout& L : st->layouts) ordered.push_back(std::move(L));
 	st->layouts = std::move(ordered);
+	st->activePreset = j.GetString("preset", "");   // プリセットを読んだ後に、見つからなければ空にする
 	st->recent.clear();
 	const int r = j.ArrayCount("recent");
 	for (int i = 0; i < r && i < kRecentMax; ++i) {
@@ -418,4 +420,7 @@ void LoadPresets(StickerState* st) {
 		}
 		st->presets.push_back(p);
 	}
+	bool found = false;
+	for (const Preset& p : st->presets) if (p.name == st->activePreset) { found = true; break; }
+	if (!found) st->activePreset.clear();
 }

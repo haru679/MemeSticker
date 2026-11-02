@@ -241,7 +241,7 @@ static void DrawManagerRow(StickerState* st, const DrawContext* dc, const RECT& 
 	if (st->mgrTab == 0) {
 		const Preset& p = st->presets[idx];
 		on = PresetOn(st, p);
-		name = p.name;
+		name = PresetChanged(st, p) ? p.name + " *" : p.name;   // 切り替えた後に手で出し入れした
 		const std::string key = PresetHotkeyText(st, idx);
 		if (!key.empty()) {
 			const int kw = TextW(dc, key.c_str());
