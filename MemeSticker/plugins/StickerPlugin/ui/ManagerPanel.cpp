@@ -188,12 +188,8 @@ void UpdateManager(StickerState* st, int mx, int my, bool down, bool pressed, bo
 	else st->mgrReorder.Reset();
 	st->mgrCursorY = my;
 	WheelList(st, st->mgrList, mx, my);
-	if (inList) {
-		if (tab == 0) hint = canReorder ? "● で出す／しまう（いくつでも重ねて出せる）。≡ を掴むと並べ替え。上から5つはホットキーで出し入れできる"
-		                                : "● で出す／しまう（いくつでも重ねて出せる）";
-		else          hint = canReorder ? "● で出す／しまう。≡ を掴むと並べ替え（上ほど手前に重なる）"
-		                                : "● で出す／しまう";
-	}
+	// 一覧の上にカーソルを乗せただけでは説明を変えない（選んだ物の説明が、読んでいる途中で消えないように）。
+	// 一覧の使い方は、何も選んでいない時の説明に出す（ManagerUsage）
 
 	if (tab == 0) {
 		if (st->btnPresetSave.Update(mx, my, down, pressed, released)) OverwritePreset(st);
@@ -269,6 +265,20 @@ static void DrawManagerRow(StickerState* st, const DrawContext* dc, const RECT& 
 	const RECT text{ dot.right + 4, r.top, right, r.bottom };
 	if (dimName) UiDrawTextColored(dc, UiEllipsize(dc, name.c_str(), (int)(text.right - text.left) - 8).c_str(), (int)text.left + 4, UiTextTop(dc, text), s.dim);
 	else UiDrawTextClipped(dc, text, name.c_str(), 4);
+}
+
+// 詳細欄の中身（説明が無く、何も選んでいない時）：一覧の使い方
+static const char* ManagerUsage(StickerState* st) {
+	const bool canReorder = ManagerCanReorder(st);
+	if (st->mgrTab == 0)
+		return canReorder ? "● で切り替える（出せるプリセットは1つ。もう一度押すとしまう）。≡ を掴むと並べ替え。上から5つはホットキーで切り替えられる。押して選ぶと、ここに中身が出ます"
+		                  : "● で切り替える（出せるプリセットは1つ。もう一度押すとしまう）。押して選ぶと、ここに中身が出ます";
+	return canReorder ? "● で出す／しまう（いくつでも重ねて出せる）。≡ を掴むと並べ替え（上ほど手前に重なる）。押して選ぶと、ここに中身が出ます"
+	                  : "● で出す／しまう（いくつでも重ねて出せる）。押して選ぶと、ここに中身が出ます";
+}
+
+static bool HasManagerSelection(StickerState* st) {
+	return st->mgrTab == 0 ? SelectedPreset(st) != nullptr : ManagerSelected(st) != nullptr;
 }
 
 // 詳細欄の中身（説明が無い時）：選んでいる物
@@ -431,7 +441,8 @@ void DrawManager(StickerState* st, const DrawContext* dc) {
 	const RECT area = DrawDetailFrame(st, dc, box);
 	if (tab == 1 && st->exportPicking) DrawExportPicker(st, dc, area);
 	else if (!st->managerHint.empty()) UiDrawTextWrapped(dc, area, st->managerHint.c_str(), s.padX - 2);
-	else DrawManagerSelection(st, dc, area);
+	else if (HasManagerSelection(st)) DrawManagerSelection(st, dc, area);
+	else UiDrawTextWrapped(dc, area, ManagerUsage(st), s.padX - 2);
 
 	// プルダウンは開くと他に重なるので最後に描く
 	if (tab == 1 && ManagerSelected(st)) {
