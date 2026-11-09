@@ -1,4 +1,6 @@
 #include "Launcher.h"
+#include "HostUiStyle.h"
+#include "AppVersion.h"
 #include "SurfaceManager.h"
 #include "InputState.h"
 #include "AssetManager.h"
@@ -43,10 +45,9 @@ namespace {
     const char* kMarkShown   = "●";   // 表示中
     const char* kMarkHidden  = "○";   // 非表示
 
-    // 動作中の文字の色（状態は色でも分かるように。文字でも書いてあるので色だけに頼らない）
-    const UiColor kRunningColor{ 0.40f, 0.85f, 0.50f, 1.0f };
 
-    const int kDetailH = 210;   // 詳細欄（アイコン＋名前/版＋説明）
+    const int kDetailH = 186;   // 詳細欄（アイコン＋名前/版＋説明）
+    const int kVersionH = 24;   // 詳細欄の下の、基盤と SDK の版の行
 
     RECT TitleRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kTitleH }; }
     RECT CloseRect() { const RECT t = TitleRect(); return RECT{ t.right - kCloseW, t.top, t.right, t.bottom }; }
@@ -66,7 +67,10 @@ namespace {
         return RECT{ kPad, top, kPanelW - kPad, top + (LONG)kRowH * kListRows };
     }
     RECT DetailRect() { const LONG t = ListRect().bottom + kPad; return RECT{ kPad, t, kPanelW - kPad, t + kDetailH }; }
-    const int kPanelH = (int)DetailRect().bottom + kPad;
+    // 基盤と SDK の版。詳細欄の外の下に置く（中に置くとDLLの説明と混ざる）。
+    // DLLの詳細の「SDK x.y」と見比べて、動きそうかが分かるように
+    RECT VersionRect() { const LONG t = DetailRect().bottom; return RECT{ kPad, t, kPanelW - kPad, t + kVersionH }; }
+    const int kPanelH = (int)VersionRect().bottom + kPad;
 }
 
 // 1行を「表示トグル / アイコン / 名前 / 状態 / 起動・停止」に切り分ける。
@@ -104,18 +108,19 @@ void Launcher::DrawIcon(const DrawContext* dc, const RECT& box, int asset)
         m_assets->GpuIdOf(a), 0);
 }
 
-// 説明欄の位置。詳細欄の中で、アイコンの下の「説明」の見出しの下から。
+// 説明欄の位置。詳細欄の中で、アイコンのすぐ下から。
+// 「説明」の見出しは置かない（枠と位置で説明だと分かる）。その分、説明の行を多く見せる
 RECT Launcher::DescRect() const
 {
     const RECT d = DetailRect();
-    const LONG top = d.top + 8 + kIconBig + 4 + m_lineHeight + 2;
+    const LONG top = d.top + 8 + kIconBig + 6;
     return RECT{ d.left + 8, top, d.right - 8, d.bottom - 8 };
 }
 
 int Launcher::DescRows() const
 {
     const RECT d = DescRect();
-    const int rows = m_lineHeight > 0 ? (int)(d.bottom - d.top - 4) / m_lineHeight : 1;
+    const int rows = m_descLineHeight > 0 ? (int)(d.bottom - d.top - 4) / m_descLineHeight : 1;
     return rows < 1 ? 1 : rows;
 }
 
@@ -173,6 +178,7 @@ void Launcher::Create(SurfaceManager& surfaces, PluginManager& plugins,
     InputState& input, const int& cursorX, const int& cursorY,
     const int& wheelNotches, const std::wstring& pluginDir)
 {
+    m_style    = HostUiStyle();
     m_surfaces = &surfaces;
     m_plugins  = &plugins;
     m_assets   = &assets;
@@ -384,8 +390,8 @@ void Launcher::Draw(const DrawContext* dc)
 
     char buf[192];
 
-    // 1段目：画面の名前と、別の画面へのボタンと ×
-    UiDrawTextIn(dc, TitleRect(), "ランチャー", 2);
+    // 1段目：画面の名前（見出しの大きさ）と、別の画面へのボタンと ×
+    UiDrawTitle(dc, TitleRect(), "ランチャー", m_style);
     UiDrawButton(dc, m_btnSettings, "設定", m_style);
     UiDrawButton(dc, m_btnHotkeys, "キー設定", m_style);
     UiDrawButton(dc, m_btnClose, "×", m_style);
@@ -403,9 +409,9 @@ void Launcher::Draw(const DrawContext* dc)
         // 数は列の見出しの「名前」の横に（動いている物は一覧の状態で見えるので、数だけ）
         const RECT col = ColumnRect();
         const RowRects rr = RowLayout(0);
-        const int nameW = dc->TextWidth ? dc->TextWidth(dc->impl, "名前") : 36;
+        const int nameW = UiSmallWidth(dc, "名前", m_style);
         sprintf_s(buf, "%d", count);
-        UiDrawTextColored(dc, buf, (int)rr.name.left + 4 + nameW + 10, (int)col.top, m_style.dim);
+        UiDrawSmall(dc, col, (int)rr.name.left + 4 + nameW + 8, buf, m_style.faint, m_style);
         (void)running;
 
         // 読込失敗も出す：チェック欄（今オンかオフかを見せる）
@@ -427,9 +433,9 @@ void Launcher::Draw(const DrawContext* dc)
     {
         const RECT col = ColumnRect();
         const RowRects r = RowLayout(0);
-        UiDrawTextColored(dc, "表示", (int)r.vis.left, (int)col.top, m_style.dim);
-        UiDrawTextColored(dc, "名前", (int)r.name.left + 4, (int)col.top, m_style.dim);
-        UiDrawTextColored(dc, "状態", (int)r.status.left, (int)col.top, m_style.dim);
+        UiDrawSmall(dc, col, (int)r.vis.left, "表示", m_style.dim, m_style);
+        UiDrawSmall(dc, col, (int)r.name.left + 4, "名前", m_style.dim, m_style);
+        UiDrawSmall(dc, col, (int)r.status.left, "状態", m_style.dim, m_style);
     }
 
     // 一覧：[表示][アイコン] 名前 [状態][起動／停止]。見えている行だけ描く。
@@ -477,8 +483,12 @@ void Launcher::Draw(const DrawContext* dc)
         UiDrawTextClipped(dc, r.name, it.displayName.c_str(), 4);
 
         // 状態は文字で（押せる物ではないので背景を塗らない）。操作は今できる方だけ
-        if (it.running) UiDrawTextColored(dc, "▶ 動作中", (int)r.status.left, UiTextTop(dc, r.status), kRunningColor);
-        else            UiDrawTextColored(dc, "■ 停止", (int)r.status.left, UiTextTop(dc, r.status), m_style.dim);
+        if (it.running) UiDrawTextColored(dc, "▶ 動作中", (int)r.status.left, UiTextTop(dc, r.status), m_style.ok);
+        else {
+            // 選んでいる・カーソルが乗っている行の上では、弱い文字が背景に沈むので本文の濃さで
+            const bool lit = i == m_list.selected || i == m_list.hoveredRow;
+            UiDrawTextColored(dc, "■ 停止", (int)r.status.left, UiTextTop(dc, r.status), lit ? UiColor{ 1, 1, 1, 1 } : m_style.faint);
+        }
         drawAt(m_btnRun[i], r.run, it.running ? "停止" : "起動");
     }
     if (m_items.empty())
@@ -489,6 +499,14 @@ void Launcher::Draw(const DrawContext* dc)
     UiDrawScrollbar(dc, RECT{ m_list.rect.left, m_list.rect.top + 1, m_list.rect.right - 1, m_list.rect.bottom - 1 },
         kScrollW, m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
     UiDrawScrollFrame(dc, m_list.rect, kScrollW + 1, m_list.scroll, m_list.VisibleRows(), m_list.count, m_style);
+
+    // 基盤と SDK の版（いつも。控えめに右寄せ）
+    {
+        const std::string v = AppVersionText();
+        const RECT vr = VersionRect();
+        const int vw = UiSmallWidth(dc, v.c_str(), m_style);
+        UiDrawSmall(dc, vr, (int)vr.right - vw - 2, v.c_str(), m_style.faint, m_style);
+    }
 
     // 詳細（選択中のもの）：枠の中に、左に大きいアイコン、右に名前・版・作者、下に説明
     const RECT det = DetailRect();
@@ -513,19 +531,30 @@ void Launcher::Draw(const DrawContext* dc)
         // 1行目：正式な名前（一覧では見切れるのでここで全部見せる）
         UiDrawTextClipped(dc, line1, it.displayName.c_str(), 0);
 
-        // 2行目：版と作者
+        // 2行目：版と作者と、DLLが作られた SDK の版（下の基盤の版と見比べられるように）。
+        // 読めない組み合わせ（大きい版が違う・基盤より新しい）の時だけ赤くして × を付ける。
+        // 小さい版が基盤より古いだけなら、そのまま動くので何も付けない
         if (!it.author.empty())
             sprintf_s(buf, "v%s  /  %s",
                 it.version.empty() ? "-" : it.version.c_str(), it.author.c_str());
         else
             sprintf_s(buf, "v%s", it.version.empty() ? "-" : it.version.c_str());
-        UiDrawTextColored(dc, buf, (int)line2.left, (int)line2.top, m_style.dim);
+        const int vw = UiDrawSmall(dc, line2, (int)line2.left, buf, m_style.dim, m_style);
+        if (it.sdkChecked) {
+            const bool ok = MsSdkIsCompatible(it.sdkVersion);
+            const std::string sdk = "  /  SDK " + (it.sdkVersion ? SdkVersionText(it.sdkVersion) : std::string("?"))
+                + (ok ? "" : " ×");
+            UiDrawSmall(dc, line2, (int)line2.left + vw, sdk.c_str(), ok ? m_style.dim : m_style.danger, m_style);
+        }
 
-        // 説明：見出しの下に、折り返した行をスクロール位置から枠に入るぶんだけ描く。
+        // 説明：アイコンの下に、折り返した行をスクロール位置から枠に入るぶんだけ描く。
         // 読み込めなかったものは、その理由を先頭の1行として差し込む
-        UiDrawTextColored(dc, "説明", (int)det.left + 8, (int)(y + kIconBig + 4), m_style.dim);
         const RECT descBox = DescRect();
         const int maxW = (int)(descBox.right - descBox.left) - kScrollW - 18;
+        // 説明は読ませる文の大きさ（本文より小さく、文の量を入れる）。折り返しもこの大きさで測る
+        UiFont(dc, m_style.fontText);
+        const int dlh = dc->TextHeight ? dc->TextHeight(dc->impl) : lh;
+        m_descLineHeight = dlh;
         const int rows = DescRows();
 
         std::vector<std::string> lines;
@@ -540,8 +569,9 @@ void Launcher::Draw(const DrawContext* dc)
             const int idx = m_descScroll + k;
             if (idx < 0 || idx >= (int)lines.size()) break;
             dc->DrawText(dc->impl, lines[idx].c_str(),
-                (int)descBox.left + 6, (int)descBox.top + 2 + k * lh);
+                (int)descBox.left + 6, (int)descBox.top + 2 + k * dlh);
         }
+        UiFont(dc, 0);
         // 説明のスクロール（はみ出している時だけ目立つ）
         UiDrawScrollbar(dc, RECT{ descBox.left, descBox.top + 1, descBox.right - 1, descBox.bottom - 1 },
             kScrollW, m_descScroll, rows, m_descLines, m_style);

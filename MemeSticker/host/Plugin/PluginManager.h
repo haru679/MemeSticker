@@ -164,6 +164,8 @@ public:
         bool visible;              // 画面に出ているか（停止とは別の軸）
         bool valid = true;         // 読み込めたか。false は操作できない（pluginId=0）
         std::string reason;        // 読み込めなかった理由（valid=false の時だけ）
+        bool sdkChecked = false;   // SDK の版を確かめたか（DLLを開く前に読めなかった物は false）
+        unsigned int sdkVersion = 0;   // DLLが作られた SDK の版（0=版を答えない古いDLL）
     };
     // 一覧を返す。includeRejected を立てると、読み込めなかったものを後ろに続ける。
     // 既定で返さないのは、操作できないものが普段の一覧に混ざらないようにするため。
@@ -273,6 +275,7 @@ private:
         std::string author;         // 作者（表示のみ。識別には使わない）
         std::string version;        // バージョン（文字列。比較はしない＝表示のみ）
         std::string description;   // 説明
+        unsigned int sdkVersion = 0;   // DLLが作られた SDK の版（ランチャーで基盤の版と見比べる）
         // defaults（plugin.json の defaults 配下。ランチャーから変更できる範囲）
         bool autoStart    = true;  // 起動時に自動で開始するか
         bool focusOnStart = false; // 起動したらフォーカスを取るか
@@ -396,11 +399,17 @@ private:
     struct Rejected {
         std::string  name;          // plugin.json の name（読めていれば）
         std::string  displayName;   // 表示名。無ければ name、それも無ければファイル名
+        std::string  author;        // plugin.json の author・version（読めていれば。詳細に出す）
+        std::string  version;
         std::wstring path;          // どのDLLか
         std::string  reason;        // 一覧の詳細に出す文
+        bool         sdkChecked = false;   // SDK の版を確かめたか
+        unsigned int sdkVersion = 0;
     };
     std::vector<Rejected> m_rejected;
-    void AddRejected(const std::wstring& path, const Json& meta, const char* reason);
+    // sdkChecked … SDK の版まで確かめた時だけ立てる（版の合わない物は、ランチャーで版を見比べられるように）
+    void AddRejected(const std::wstring& path, const Json& meta, const char* reason,
+        bool sdkChecked = false, unsigned int sdkVersion = 0);
 
     std::vector<Loaded*> m_plugins;   // ポインタ保持＝アドレス安定（トークンに使うため）
 

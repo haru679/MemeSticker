@@ -28,6 +28,7 @@
 #include "InputState.h"
 #include "FontManager.h"
 #include "FontLibrary.h"
+#include "HostUiStyle.h"
 #include "TextInput.h"
 #include "Launcher.h"
 #include "HotkeyManager.h"
@@ -1476,6 +1477,11 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 			OutputDebugStringW(L"[MemeSticker] font init 失敗（ttfのパス/名前を確認）\n");
 		}
 		g_fonts.Init(&g_font, fontPath, fontUpload, &g_renderer);
+		// 基盤の画面の文字の大きさの役割（本文は g_font の 18px）。読めなければ本文の大きさで描く
+		UiStyle& hs = HostUiStyle();
+		hs.fontTitle = g_fonts.Load(L"", 20);
+		hs.fontText  = g_fonts.Load(L"", 16);
+		hs.fontSmall = g_fonts.Load(L"", 14);
 	}
 	g_pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
 

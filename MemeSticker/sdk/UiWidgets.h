@@ -870,18 +870,36 @@ private:
 
 struct UiColor { float r, g, b, a; };
 
+//   配色は白黒が基本（落ち着いて、誰にでも合う）。強弱は白の濃さで付ける。
+//   色は「見分けるため」の所だけに使う（選んでいる＝青・動いている＝緑・注意＝橙・動かない＝赤）。
+//   文字の大きさにも役割がある（見出し・本文・読ませる文・補足）。番号は DrawContext.SetFont の番号で、
+//   0 は基盤の文字（本文 18px）。番号を入れていなければ、どの役割も本文の大きさで描く。
 struct UiStyle {
-	UiColor panel      { 0.10f, 0.11f, 0.13f, 0.92f };   // パネルの背景
-	UiColor item       { 0.22f, 0.24f, 0.28f, 0.95f };   // 通常の項目・ボタン
-	UiColor itemHover  { 0.30f, 0.32f, 0.38f, 0.95f };   // カーソルが上にある
-	UiColor itemActive { 0.20f, 0.35f, 0.65f, 0.95f };   // 押している最中
-	UiColor selected   { 0.25f, 0.45f, 0.85f, 0.90f };   // 選択中の行
+	// 背景は黒に寄せすぎない灰色（黒と白の差が大きいと、目が疲れて読みにくい）
+	UiColor panel      { 0.19f, 0.19f, 0.20f, 0.92f };   // パネルの背景
+	UiColor item       { 0.28f, 0.28f, 0.29f, 0.95f };   // 通常の項目・ボタン
+	UiColor itemHover  { 0.35f, 0.35f, 0.36f, 0.95f };   // カーソルが上にある
+	UiColor itemActive { 0.43f, 0.43f, 0.45f, 0.95f };   // 押している最中
+	UiColor selected   { 0.25f, 0.45f, 0.85f, 0.90f };   // 選択中の行・オン（見分けるための青）
 	int     padX = 8;                                     // 文字の左余白
-	UiColor accent     { 0.35f, 0.75f, 0.95f, 0.90f };   // 目を引きたい所（はみ出している枠・スクロールのつまみ）
-	UiColor dim        { 0.55f, 0.58f, 0.64f, 1.00f };   // 控えめな文字・枠（列の見出し・補足）
+	UiColor accent     { 0.92f, 0.92f, 0.92f, 0.90f };   // 目を引きたい所（はみ出している枠・スクロールのつまみ）。白を濃く
+	// 文字の濃さは、背景との明るさの比で決める（弱い文字でも 4.5 以上＝読める下限を割らない）
+	UiColor dim        { 0.76f, 0.76f, 0.76f, 1.00f };   // 中：補足の文字・枠（列の見出し・版・持ち主）。背景との比 約7
+	UiColor faint      { 0.62f, 0.62f, 0.62f, 1.00f };   // 弱：あってもなくてもよい文字（数・止まっている物・基盤の版）。比 約5
+	UiColor ok         { 0.40f, 0.85f, 0.50f, 1.00f };   // 動いている（見分けるための緑）
 	UiColor warn       { 0.95f, 0.65f, 0.25f, 1.00f };   // 注意（直さなくてもよいが知っておくこと）
 	UiColor danger     { 1.00f, 0.42f, 0.42f, 1.00f };   // 問題（直さないと動かない）
+
+	int fontTitle = 0;   // 見出し（画面の名前）。基盤は 20px
+	int fontText  = 0;   // 読ませる文（説明）。基盤は 16px。本文より小さくして、文の量を入れる
+	int fontSmall = 0;   // 補足（列の見出し・数・版）。基盤は 14px
 };
+
+// 文字の大きさを切り替える（0＝基盤の文字の本文）。違う大きさで描いたら、0 に戻しておく
+//（行の高さ・当たり判定は本文の大きさで計算しているため）
+inline void UiFont(const DrawContext* dc, int fontId) {
+	if (dc && dc->SetFont) dc->SetFont(dc->impl, fontId);
+}
 
 // 色付きの文字（古い基盤で DrawTextColor が無ければ普通の文字）
 inline void UiDrawTextColored(const DrawContext* dc, const char* text, int x, int y, const UiColor& c) {
@@ -907,6 +925,31 @@ inline int UiTextTop(const DrawContext* dc, const RECT& box) {
 }
 
 // 文字を矩形の中に縦中央・左寄せで描く（はみ出しはそのまま）。
+// 補足の大きさで1行描く。line は本文の行の矩形で、その中で縦の真ん中に置く。戻り値は描いた幅
+inline int UiDrawSmall(const DrawContext* dc, const RECT& line, int x, const char* text, const UiColor& c,
+	const UiStyle& st) {
+	UiFont(dc, st.fontSmall);
+	UiDrawTextColored(dc, text, x, UiTextTop(dc, line), c);
+	const int w = dc->TextWidth ? dc->TextWidth(dc->impl, text) : 0;
+	UiFont(dc, 0);
+	return w;
+}
+// 補足の大きさでの幅
+inline int UiSmallWidth(const DrawContext* dc, const char* text, const UiStyle& st) {
+	UiFont(dc, st.fontSmall);
+	const int w = dc->TextWidth ? dc->TextWidth(dc->impl, text) : 0;
+	UiFont(dc, 0);
+	return w;
+}
+// 見出しの大きさで、画面の名前を描く。戻り値は描いた幅
+inline int UiDrawTitle(const DrawContext* dc, const RECT& box, const char* text, const UiStyle& st) {
+	UiFont(dc, st.fontTitle);
+	UiDrawTextColored(dc, text, (int)box.left + 2, UiTextTop(dc, box), UiColor{ 1, 1, 1, 1 });
+	const int w = dc->TextWidth ? dc->TextWidth(dc->impl, text) : 0;
+	UiFont(dc, 0);
+	return w;
+}
+
 inline void UiDrawTextIn(const DrawContext* dc, const RECT& box, const char* text, int padX) {
 	if (!dc->DrawText || !text) return;
 	dc->DrawText(dc->impl, text, (int)box.left + padX, UiTextTop(dc, box));
@@ -1199,6 +1242,7 @@ inline std::vector<std::string> UiWrapText(const DrawContext* dc, const char* te
 // 折り返して描く。行の高さは TextHeight に合わせる。
 inline void UiDrawTextWrapped(const DrawContext* dc, const RECT& box, const char* text,
 	int padX) {
+	// 行の高さ・折り返しの幅は、今の文字の大きさで測る（UiFont で切り替えてから呼べば、その大きさで並ぶ）
 	if (!dc->DrawText || !text) return;
 	const int lh = dc->TextHeight ? dc->TextHeight(dc->impl) : 20;
 	const int maxW = (int)(box.right - box.left) - padX * 2;

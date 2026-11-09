@@ -92,6 +92,7 @@ private:
     bool ClearHoverStates();   // ホバー・押下を解除（手前に隠れた時。変化があれば true）
 
     int      m_lineHeight = 20;   // 直近に描いた時の行の高さ（説明欄の計算に使う）
+    int      m_descLineHeight = 18;   // 説明の文字（読ませる文の大きさ）の行の高さ。説明欄の行数に使う
     int      m_descScroll = 0;    // 説明のスクロール位置（行単位）
     int      m_descLines = 0;     // 説明の総行数（スクロールの上限に使う）
 

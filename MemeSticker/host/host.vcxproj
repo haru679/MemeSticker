@@ -70,6 +70,7 @@
     <ClInclude Include="Core\DesktopWatch.h" />
     <ClInclude Include="Core\DesktopZ.h" />
     <ClInclude Include="Core\FrameScheduler.h" />
+    <ClInclude Include="Core\AppVersion.h" />
     <ClInclude Include="Core\HostLayout.h" />
     <ClInclude Include="Core\HostSettings.h" />
     <ClInclude Include="Core\NotificationCenter.h" />
@@ -84,6 +85,7 @@
     <ClInclude Include="Input\TextInput.h" />
     <ClInclude Include="Input\TextInputCore.h" />
     <ClInclude Include="Launcher\HostTextApi.h" />
+    <ClInclude Include="Launcher\HostUiStyle.h" />
     <ClInclude Include="Launcher\HotkeyPanel.h" />
     <ClInclude Include="Launcher\Launcher.h" />
     <ClInclude Include="Launcher\SettingsPanel.h" />

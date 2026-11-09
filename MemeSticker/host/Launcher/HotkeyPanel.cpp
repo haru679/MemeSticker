@@ -1,4 +1,5 @@
 #include "HotkeyPanel.h"
+#include "HostUiStyle.h"
 #include "SurfaceManager.h"
 #include "InputState.h"
 #include "PlacementResolve.h"
@@ -116,6 +117,7 @@ void HotkeyPanel::Create(SurfaceManager& surfaces, HotkeyManager& hotkeys,
     InputState& input, const int& cursorX, const int& cursorY,
     const int& wheelNotches, const std::wstring& configDir)
 {
+    m_style    = HostUiStyle();
     m_surfaces = &surfaces;
     m_hotkeys  = &hotkeys;
     m_input    = &input;
@@ -599,10 +601,14 @@ void HotkeyPanel::DrawDetail(const DrawContext* dc, const RECT& box)
 
     // 説明（hotkey.json の desc。無ければ出さない）。2行まで
     if (!e.desc.empty()) {
+        // 読ませる文の大きさで（本文より小さく、文の量を入れる）
+        UiFont(dc, m_style.fontText);
+        const int dlh = dc->TextHeight ? dc->TextHeight(dc->impl) : lh;
         const int maxW = (int)(box.right - box.left) - 20;
         const auto lines = UiWrapText(dc, e.desc.c_str(), maxW, 2);
-        for (const auto& l : lines) { dc->DrawText(dc->impl, l.c_str(), x0, y); y += lh; }
-        y += 2;
+        for (const auto& l : lines) { dc->DrawText(dc->impl, l.c_str(), x0, y); y += dlh; }
+        UiFont(dc, 0);
+        y += 4;
     }
 
     // 重なりの状態と直し方（重なっていない時・キーが無い時は出さない。一覧を見れば分かる）
@@ -649,9 +655,9 @@ void HotkeyPanel::Draw(const DrawContext* dc)
     char buf[192];
 
     // 1段目：画面の名前・保存・×。キー待ちの間は、何をすればよいかを名前の横に出す
-    UiDrawTextIn(dc, TitleRect(), "キー設定", 2);
+    const int titleW = UiDrawTitle(dc, TitleRect(), "キー設定", m_style);
     {
-        const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, "キー設定") : 80;
+        const int tw = titleW;
         const RECT t = TitleRect();
         const int x = (int)t.left + 2 + tw + 16;
         // キー待ちの間だけ、何をすればよいかを出す（それ以外は「保存 *」で足りる）
@@ -677,8 +683,7 @@ void HotkeyPanel::Draw(const DrawContext* dc)
     // 3段目：表示の切替（今の物を選択色で）と並びの切替
     {
         const RECT f = FilterRowRect();
-        UiDrawTextColored(dc, "表示", (int)f.left, UiTextTop(dc, f), m_style.dim);
-        int x = (int)f.left + (dc->TextWidth ? dc->TextWidth(dc->impl, "表示") : 36) + 10;
+        int x = (int)f.left + UiDrawSmall(dc, f, (int)f.left, "表示", m_style.dim, m_style) + 10;
         for (int i = 0; i < kFilterCount; ++i) {
             const int w = (dc->TextWidth ? dc->TextWidth(dc->impl, kFilterLabel[i]) : 60) + 20;
             m_btnFilter[i].rect = RECT{ x, f.top, x + w, f.bottom };   // 文字の幅で決まるので描く時に決める
@@ -696,11 +701,10 @@ void HotkeyPanel::Draw(const DrawContext* dc)
     {
         const RECT col = ColumnRect();
         const RowRects r = RowLayout(0);
-        UiDrawTextColored(dc, "機能", (int)r.name.left + 4, (int)col.top, m_style.dim);
-        UiDrawTextColored(dc, "キー", (int)r.key.left + 4, (int)col.top, m_style.dim);
+        UiDrawSmall(dc, col, (int)r.name.left + 4, "機能", m_style.dim, m_style);
+        UiDrawSmall(dc, col, (int)r.key.left + 4, "キー", m_style.dim, m_style);
         sprintf_s(buf, "%d", (int)std::count_if(m_view.begin(), m_view.end(), [](const ViewRow& v) { return !v.isHeader; }));
-        const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, buf) : 40;
-        UiDrawTextColored(dc, buf, (int)col.right - tw, (int)col.top, m_style.dim);
+        UiDrawSmall(dc, col, (int)col.right - UiSmallWidth(dc, buf, m_style), buf, m_style.faint, m_style);
     }
 
     const auto& entries = m_hotkeys->Entries();
@@ -776,7 +780,10 @@ void HotkeyPanel::Draw(const DrawContext* dc)
         if (waiting) UiDrawTextCentered(dc, r.key, "...");
         else if (!e.combo.IsAssigned()) {
             const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, "なし") : 30;
-            UiDrawTextColored(dc, "なし", (int)(r.key.left + r.key.right) / 2 - tw / 2, UiTextTop(dc, r.key), m_style.dim);
+            // 選んでいる・カーソルが乗っている行の上では、弱い文字が背景に沈むので本文の濃さで
+            const bool lit = m_view[(size_t)i].row == m_selected || i == m_list.hoveredRow;
+            UiDrawTextColored(dc, "なし", (int)(r.key.left + r.key.right) / 2 - tw / 2, UiTextTop(dc, r.key),
+                lit ? UiColor{ 1, 1, 1, 1 } : m_style.faint);
         }
         else if (tag) {
             // 重なっている時は、キーを左に寄せて右に札。枠も同じ色で囲む。入らなければキーを見切る

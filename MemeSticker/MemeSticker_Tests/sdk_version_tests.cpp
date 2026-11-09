@@ -1,5 +1,6 @@
 #include "gtest/gtest.h"
 #include "Plugin.h"
+#include "AppVersion.h"
 
 // SDK の版の照合（MsSdkIsCompatible）：大きい版が同じで、DLLの小さい版が基盤以下なら読む
 namespace {
@@ -34,4 +35,14 @@ TEST(SdkVersionTest, PartsAreSplitBack)
 {
 	EXPECT_EQ(MsSdkMajor(V(1, 7)), 1u);
 	EXPECT_EQ(MsSdkMinor(V(1, 7)), 7u);
+}
+
+// 版の文字：SDK は「大.小」、基盤は「MemeSticker 大.小.修正（SDK 大.小）」
+TEST(SdkVersionTest, VersionText)
+{
+	EXPECT_EQ(SdkVersionText(V(1, 1)), "1.1");
+	EXPECT_EQ(SdkVersionText(V(2, 10)), "2.10");
+	const std::string app = AppVersionText();
+	EXPECT_EQ(app.rfind("MemeSticker ", 0), 0u);
+	EXPECT_NE(app.find("（SDK " + SdkVersionText(MEMESTICKER_SDK_VERSION) + "）"), std::string::npos);
 }

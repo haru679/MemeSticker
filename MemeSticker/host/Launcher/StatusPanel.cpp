@@ -1,4 +1,5 @@
 #include "StatusPanel.h"
+#include "HostUiStyle.h"
 #include "SurfaceManager.h"
 #include <cstdio>
 
@@ -15,6 +16,7 @@ namespace {
 
 void StatusPanel::Create(SurfaceManager& ledger)
 {
+    m_style = HostUiStyle();
     m_surfaces = &ledger;
 
     m_surfaceId = m_surfaces->CreateHostDraw(

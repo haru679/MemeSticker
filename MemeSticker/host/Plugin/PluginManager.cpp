@@ -614,12 +614,17 @@ static bool ReadPluginJson(const std::wstring& dllPath, Json& out, bool* parseOk
 }
 
 // 読み込めなかったものを控える。理由はそのまま一覧の詳細に出す。
-void PluginManager::AddRejected(const std::wstring& path, const Json& meta, const char* reason)
+void PluginManager::AddRejected(const std::wstring& path, const Json& meta, const char* reason,
+    bool sdkChecked, unsigned int sdkVersion)
 {
     Rejected r;
     r.path = path;
     r.name = meta.GetString("name");
     r.displayName = meta.GetString("displayName");
+    r.author = meta.GetString("author");
+    r.version = meta.GetString("version");
+    r.sdkChecked = sdkChecked;
+    r.sdkVersion = sdkVersion;
 
     if (r.name.empty()) {
         size_t slash = path.find_last_of(L"\\/");
@@ -663,7 +668,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         const char* why = !sdkVersion ? "SDK 1.0 より前の作りです（作り直しが要ります）"
             : MsSdkMajor(dllSdk) != MEMESTICKER_SDK_MAJOR ? "SDK の大きい版が違います（作り直しが要ります）"
             : "基盤より新しい SDK で作られています（基盤の更新が要ります）";
-        AddRejected(path, meta, why);
+        AddRejected(path, meta, why, true, dllSdk);
         return;
     }
 
@@ -692,6 +697,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->author      = meta.GetString("author");
     ld->version     = meta.GetString("version");
     ld->description = meta.GetString("description");
+    ld->sdkVersion  = dllSdk;
     // defaults。設定画面から変更できるのはこの配下だけ（作者が固定したものを除く）。
     //   autoStart    … 起動時に自動で開始するか
     //   focusOnStart … 起動と同時に操作させたいDLL（ホットキーで呼ぶ単発ものなど）は立てる。
@@ -1267,10 +1273,14 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins(bool includeRe
 {
     std::vector<PluginInfo> out;
     out.reserve(m_plugins.size() + (includeRejected ? m_rejected.size() : 0));
-    for (const Loaded* ld : m_plugins)
-        out.push_back(PluginInfo{ ld->pluginId, ld->name, ld->displayName,
+    for (const Loaded* ld : m_plugins) {
+        PluginInfo info{ ld->pluginId, ld->name, ld->displayName,
             ld->author, ld->version, ld->description, ld->iconAsset,
-            ld->running, ld->visible });
+            ld->running, ld->visible };
+        info.sdkChecked = true;
+        info.sdkVersion = ld->sdkVersion;
+        out.push_back(std::move(info));
+    }
 
     // 読み込めなかったものは後ろに続ける。pluginId は 0 で、操作の宛先にならない。
     if (includeRejected) {
@@ -1279,6 +1289,10 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins(bool includeRe
             info.pluginId = 0;
             info.name = r.name;
             info.displayName = r.displayName;
+            info.author = r.author;
+            info.version = r.version;
+            info.sdkChecked = r.sdkChecked;
+            info.sdkVersion = r.sdkVersion;
             info.iconAsset = 0;
             info.running = false;
             info.visible = false;

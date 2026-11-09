@@ -1,4 +1,5 @@
 #include "SettingsPanel.h"
+#include "HostUiStyle.h"
 #include "SurfaceManager.h"
 #include "PluginManager.h"
 #include "HostSettings.h"
@@ -92,6 +93,7 @@ void SettingsPanel::Create(SurfaceManager& surfaces, PluginManager& plugins, Hos
     InputState& input, const int& cursorX, const int& cursorY,
     const int& wheelNotches, const std::wstring& configDir)
 {
+    m_style    = HostUiStyle();
     m_surfaces = &surfaces;
     m_plugins  = &plugins;
     m_host     = &hostSettings;
@@ -532,8 +534,12 @@ void SettingsPanel::DrawDetail(const DrawContext* dc, const RECT& box)
     const int nw = dc->TextWidth ? dc->TextWidth(dc->impl, r.label.c_str()) : 100;
     UiDrawTextColored(dc, r.ownerName.c_str(), x0 + nw + 12, y, m_style.dim);
     y += lh + 4;
-    if (!r.note.empty())
+    if (!r.note.empty()) {
+        // 読ませる文の大きさで（本文より小さく、文の量を入れる）
+        UiFont(dc, m_style.fontText);
         UiDrawTextWrapped(dc, RECT{ box.left + 6, y, box.right - 8, box.bottom - 4 }, r.note.c_str(), 4);
+        UiFont(dc, 0);
+    }
 }
 
 void SettingsPanel::Draw(const DrawContext* dc)
@@ -548,7 +554,7 @@ void SettingsPanel::Draw(const DrawContext* dc)
     char buf[64];
 
     // 1段目：画面の名前・Save・×（未保存なら Save を目立たせる）
-    UiDrawTextIn(dc, TitleRect(), "設定", 2);
+    UiDrawTitle(dc, TitleRect(), "設定", m_style);
     if (m_unsaved) {
         const UiColor& c = m_btnSave.pressed ? m_style.itemActive : (m_btnSave.hovered ? m_style.itemHover : m_style.selected);
         dc->FillRect(dc->impl, m_btnSave.rect, c.r, c.g, c.b, c.a);
@@ -566,8 +572,7 @@ void SettingsPanel::Draw(const DrawContext* dc)
     // 3段目：表示の切替
     {
         const RECT f = FilterRowRect();
-        UiDrawTextColored(dc, "表示", (int)f.left, UiTextTop(dc, f), m_style.dim);
-        int x = (int)f.left + (dc->TextWidth ? dc->TextWidth(dc->impl, "表示") : 36) + 10;
+        int x = (int)f.left + UiDrawSmall(dc, f, (int)f.left, "表示", m_style.dim, m_style) + 10;
         for (int i = 0; i < kFilterCount; ++i) {
             const int w = (dc->TextWidth ? dc->TextWidth(dc->impl, kFilterLabel[i]) : 60) + 20;
             m_btnFilter[i].rect = RECT{ x, f.top, x + w, f.bottom };   // 文字の幅で決まるので描く時に決める
@@ -584,11 +589,10 @@ void SettingsPanel::Draw(const DrawContext* dc)
     {
         const RECT col = ColumnRect();
         const RowRects r = RowLayout(0);
-        UiDrawTextColored(dc, "項目", (int)r.name.left + 8, (int)col.top, m_style.dim);
-        UiDrawTextColored(dc, "値", (int)r.toggle.left + 4, (int)col.top, m_style.dim);
+        UiDrawSmall(dc, col, (int)r.name.left + 8, "項目", m_style.dim, m_style);
+        UiDrawSmall(dc, col, (int)r.toggle.left + 4, "値", m_style.dim, m_style);
         sprintf_s(buf, "%d", (int)std::count_if(m_view.begin(), m_view.end(), [](const ViewRow& v) { return !v.isHeader; }));
-        const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, buf) : 30;
-        UiDrawTextColored(dc, buf, (int)col.right - tw, (int)col.top, m_style.dim);
+        UiDrawSmall(dc, col, (int)col.right - UiSmallWidth(dc, buf, m_style), buf, m_style.faint, m_style);
     }
 
     dc->FillRect(dc->impl, m_list.rect, m_style.item.r, m_style.item.g, m_style.item.b, 0.25f);
@@ -606,7 +610,7 @@ void SettingsPanel::Draw(const DrawContext* dc)
             UiDrawTextClipped(dc, rowRc, h.title.c_str(), 12);
             if (!h.running) {
                 const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, h.title.c_str()) : 80;
-                UiDrawTextColored(dc, "停止中", (int)rowRc.left + 12 + tw + 10, UiTextTop(dc, rowRc), m_style.dim);
+                UiDrawTextColored(dc, "停止中", (int)rowRc.left + 12 + tw + 10, UiTextTop(dc, rowRc), m_style.faint);
             }
             sprintf_s(buf, "%d", h.count);
             const int cw = dc->TextWidth ? dc->TextWidth(dc->impl, buf) : 20;

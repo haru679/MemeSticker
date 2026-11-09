@@ -161,6 +161,9 @@
     <ClInclude Include="Launcher\HostTextApi.h">
       <Filter>Launcher</Filter>
     </ClInclude>
+    <ClInclude Include="Launcher\HostUiStyle.h">
+      <Filter>Launcher</Filter>
+    </ClInclude>
     <ClInclude Include="Launcher\HotkeyPanel.h">
       <Filter>Launcher</Filter>
     </ClInclude>
@@ -189,6 +192,9 @@
       <Filter>Plugin</Filter>
     </ClInclude>
     <ClInclude Include="Core\AnchorSnap.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\AppVersion.h">
       <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="Core\HostLayout.h">
