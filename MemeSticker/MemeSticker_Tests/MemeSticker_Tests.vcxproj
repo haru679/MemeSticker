@@ -128,6 +128,7 @@
     <ClCompile Include="..\host\Plugin\PluginManager.cpp" />
     <ClCompile Include="..\host\Surface\SurfaceManager.cpp" />
     <ClCompile Include="anim_tests.cpp" />
+    <ClCompile Include="binary_data_tests.cpp" />
     <ClCompile Include="asset_tests.cpp" />
     <ClCompile Include="AutoStartTest.cpp" />
     <ClCompile Include="cursor_tests.cpp" />
