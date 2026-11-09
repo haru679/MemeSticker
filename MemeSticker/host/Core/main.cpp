@@ -940,7 +940,6 @@ void RunHotkey(const std::string& id)
 		// カーソルの下のDLLを退避。何も無ければ、最後に退避したものを1つ戻す
 		// （退避と復帰をプラグイン単位で揃え、キー1つで往復できるようにする）。
 		// 基盤のサーフェス（ランチャー等）の上では何もしない。
-		// 一括復帰（RestoreAllStashed）は処理として残すが、ホットキーからは外した。
 		const int target = CursorTargetPluginId();
 		if (target == MEMESTICKER_NO_FOCUS) {
 			if (!g_pluginManager.RestoreLastStashed())   // 戻したものにフォーカスも返る
@@ -948,6 +947,13 @@ void RunHotkey(const std::string& id)
 		}
 		else if (target != MEMESTICKER_HOST_PLUGINID)
 			g_pluginManager.StashPlugin(target);
+		g_launcher.Refresh();
+		g_needsRedraw = true;
+	}
+	else if (id == "stash_all") {
+		// 表示中の物があれば全部しまい、無ければしまった物を全部戻す（キー1つで往復）
+		if (g_pluginManager.StashAll() == 0 && g_pluginManager.RestoreAllStashed() == 0)
+			g_notify.Show("戻すものがありません");
 		g_launcher.Refresh();
 		g_needsRedraw = true;
 	}

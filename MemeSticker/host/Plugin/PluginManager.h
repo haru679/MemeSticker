@@ -142,6 +142,7 @@ public:
     bool StashPlugin(int pluginId);   // 退避（成功でtrue）
     bool RestoreLastStashed();        // 直近の1つを復帰（フォーカスも返す）
     int  RestoreAllStashed();         // 退避した全部を復帰（戻した数を返す）
+    int  StashAll();                  // 表示中で動いている全部を退避（しまった数を返す）
     bool HasStashed() const { return !m_stashed.empty(); }
 
     // pluginId から表示名を引く（見つからなければ空文字）。

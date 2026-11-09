@@ -34,7 +34,7 @@ namespace {
     const int kDetailH = 172;  // 名前・札・説明2行・重なり2行
 
     // 表示の切替の文字（Filter の順）
-    const char* const kFilterLabel[] = { "割り当て済み", "全部", "なし", "重なり" };
+    const char* const kFilterLabel[] = { "全部", "割り当て済み", "なし", "重なり" };   // Filter の並びと同じ
 
     // 開発用の機能の色（名前と札。名前に「開発中」と書かなくても分かるように）
     const UiColor kDebugColor{ 0.75f, 0.60f, 1.00f, 1.0f };

@@ -6,7 +6,7 @@
 //   画面の作りは基盤の画面（ランチャー・キー設定・設定）でそろえる：
 //     1段目 … 画面の名前「キー設定」と、Save・×
 //     2段目 … 検索の欄と、記号を足すボタン（@ プラグイン・# キー）
-//     3段目 … 表示の切替（割り当て済み・全部・なし・重なり）と、並びの切替（持ち主ごと・名前順）
+//     3段目 … 表示の切替（全部・割り当て済み・なし・重なり）と、並びの切替（持ち主ごと・名前順）
 //     列の見出し・一覧・詳細欄
 //
 //   一覧の各行は [機能名] [実行] [今の割り当て] [Clear] [Default]。Default は既定から変えている時だけ出す。
@@ -14,8 +14,8 @@
 //   キーを割り当てるほどではない機能を、この画面から呼べるようにする。
 //   割り当ての欄を押すと「待機中」になり、次に押したキーがそのまま入る。Esc で取りやめ。
 //
-//   表示の既定は「割り当て済み」。使う頻度が低くキーの無い機能は最初は並ばず、
-//   「全部」か「なし」で出てくる（「実行」で呼べる）。
+//   表示の既定は「全部」。キーの無い機能も最初から並べて、キーを付けられる・「実行」で呼べることに
+//   気づけるようにする。普段使う物だけ見たい時は「割り当て済み」。
 //   並びが「持ち主ごと」の時は、持ち主が変わるところに見出し（plugin.json の displayName）と数を挟む。
 //
 //   検索の書き方は UiQuery（語＝名前、@語＝プラグインの名前、#語＝キー、空白＝and、|＝or、-＝not）。
@@ -100,7 +100,8 @@ public:
 
 private:
     // 表示の切替
-    enum Filter { kAssigned = 0, kAll, kUnassigned, kConflict, kFilterCount };
+    // 既定は「全部」（キーの無い物も見えていないと、足せることに気づけない）。並びも全部を一番左に
+    enum Filter { kAll = 0, kAssigned, kUnassigned, kConflict, kFilterCount };
     // 並び
     enum Sort { kByOwner = 0, kByName };
 
@@ -154,7 +155,7 @@ private:
     HostApi     m_textApi{};          // 検索の欄を UiTextInput に繋ぐための窓口（中身は基盤の文字入力）
     unsigned long long m_lastTickMs = 0;
     std::string m_appliedQuery;       // 一覧に当てている検索の文字列
-    int  m_filter = kAssigned;
+    int  m_filter = kAll;
     int  m_sort = kByOwner;
 
     UiStyle  m_style;

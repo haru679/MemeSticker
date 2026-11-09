@@ -20,6 +20,8 @@
       "desc": "状態表示を掴んで動かせるようにします。もう一度で元に戻ります。" },
     { "id": "stash",       "name": "プラグインを退避／1つ復帰", "key": "Ctrl+Alt+W", "exclusive": true,
       "desc": "カーソルの下のプラグインを一時的にしまいます（進み具合は残ります）。何も無い所で押すと、最後にしまった物を1つ戻します。" },
+    { "id": "stash_all",   "name": "プラグインを全部退避／全部復帰", "key": "Ctrl+Alt+Shift+W", "exclusive": true,
+      "desc": "表示中のプラグインを全部しまいます（進み具合は残ります）。全部しまってある時に押すと、しまった物を全部戻します。画面を人に見せる時などに。" },
     { "id": "stop_focus",  "name": "プラグインを停止",         "key": "Ctrl+Alt+Z", "exclusive": true,
       "desc": "カーソルの下のプラグインを止めます（退避と違い、進み具合は残りません）。困った時の逃げ道です。" },
     { "id": "render_continuous", "name": "常時描画の切替", "key": "Ctrl+Alt+G", "exclusive": true, "debug": true,

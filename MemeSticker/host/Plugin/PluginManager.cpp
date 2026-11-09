@@ -1235,6 +1235,17 @@ bool PluginManager::RestoreLastStashed()
     return false;
 }
 
+// 一括退避：表示中で動いている全部をしまう。戻す順は退避の順（最後にしまった物から1つずつ戻せる）
+int PluginManager::StashAll()
+{
+    std::vector<int> ids;
+    for (const Loaded* ld : m_plugins)
+        if (ld->running && ld->visible) ids.push_back(ld->pluginId);
+    int stashed = 0;
+    for (int id : ids) if (StashPlugin(id)) ++stashed;
+    return stashed;
+}
+
 // 一括復帰：退避した全部を表示に戻す。どれを触るかは決まらないので
 // フォーカスは触らない（1つだけ出して触るのは RestoreLastStashed の役目）。
 int PluginManager::RestoreAllStashed()
