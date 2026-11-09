@@ -139,10 +139,10 @@ private:
 			case '\t': r += "\\t";  break;
 			default:
 				if (c < 0x20) {
-					const char* hex = "0123456789abcdef";
+					static constexpr char kHex[17] = "0123456789abcdef";   // 大きさを型に持たせて、範囲外を読まないと分かるように
 					r += "\\u00";
-					r += hex[(c >> 4) & 0xF];
-					r += hex[c & 0xF];
+					r += kHex[(c >> 4) & 0xF];
+					r += kHex[c & 0xF];
 				}
 				else {
 					r += ch;   // UTF-8のマルチバイトはそのまま通す
@@ -152,18 +152,16 @@ private:
 		return r;
 	}
 
-	// std::to_string を使わずに書く（環境差を持ち込まないため）
+	// std::to_string を使わずに書く（環境差を持ち込まないため）。
+	// 下の位から積んで最後に裏返す（固定の大きさの配列を使わないので、範囲外の心配が無い）
 	static std::string ToDec(int v) {
 		if (v == 0) return "0";
 		const bool neg = v < 0;
 		unsigned int u = neg ? (unsigned int)(-(long long)v) : (unsigned int)v;
-		char buf[16];
-		int n = 0;
-		while (u > 0) { buf[n++] = (char)('0' + (u % 10)); u /= 10; }
 		std::string r;
+		while (u > 0) { r += (char)('0' + (u % 10)); u /= 10; }
 		if (neg) r += '-';
-		while (n > 0) r += buf[--n];
-		return r;
+		return std::string(r.rbegin(), r.rend());
 	}
 
 	std::string        m_out;

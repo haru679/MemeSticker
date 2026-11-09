@@ -321,8 +321,9 @@ namespace {
 
 	// 四隅の角枠と、画面下中央の残弾。覗いている間も出す（残弾を見ながら撃てるように）。
 	// 完全に透明だと起動しているか分からないので、枠だけ置いておく。
-	//   reload … リロードの進み具合（0〜1。リロードしていなければ負）
-	void DrawHud(const DrawContext* dc, int ammo, float reload) {
+	//   reload  … リロードの進み具合（0〜1。リロードしていなければ負）
+	//   keyText … しまうキーの表示（空なら出さない）
+	void DrawHud(const DrawContext* dc, int ammo, float reload, const char* keyText) {
 		const int W = dc->width, H = dc->height;
 		const float r = 0.95f, g = 0.98f, b = 0.90f;
 
@@ -378,6 +379,15 @@ namespace {
 				dc->DrawText(dc->impl, buf, cx - tw / 2, y0 - 26);
 			}
 		}
+
+		// 下地の線のすぐ下に、しまうキーを薄く出す（出しっぱなしでも、やめ方がすぐ分かるように）
+		if (keyText && keyText[0] && dc->DrawText) {
+			char buf[96];
+			sprintf_s(buf, "%s  Close", keyText);
+			const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, buf) : 80;
+			if (dc->DrawTextColor) dc->DrawTextColor(dc->impl, buf, cx - tw / 2, baseY + 8, r, g, b, 0.5f);
+			else                   dc->DrawText(dc->impl, buf, cx - tw / 2, baseY + 8);
+		}
 	}
 }
 
@@ -416,7 +426,11 @@ static void Sniper_OnDraw(void* self, int surfaceId, const DrawContext* dc) {
 
 	if (st->aiming) DrawReticle(dc, st->AimX(), st->AimY());
 	const float reload = (st->reloadMs > 0.0) ? (float)(1.0 - st->reloadMs / kReloadMs) : -1.0f;
-	DrawHud(dc, st->ammo, reload);
+	// キーは設定で変えられるので、描くたびに今の割り当てを聞く（割り当てが無ければ出さない）
+	char keyText[64] = {};
+	if (st->host->system->GetHotkeyText)
+		st->host->system->GetHotkeyText(st->host->host, "SniperPlugin", "toggle", keyText, (int)sizeof(keyText));
+	DrawHud(dc, st->ammo, reload, keyText);
 }
 
 // 覗いている間だけ画面全体のクリックを拾う（撃っている最中に下のアプリが反応しないように）。

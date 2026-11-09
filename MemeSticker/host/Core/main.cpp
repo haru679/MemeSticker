@@ -1327,7 +1327,7 @@ static bool IsDevModeLaunch()
 #endif
 }
 
-int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)   // 注釈は Windows の宣言とそろえる
 {
 	// 多重起動を止める。2つ動くと、フック・ホットキー・プラグインの保存が二重になり、同じ物が重なって見える。
 	// 2つ目は、動いている方にランチャーを出してもらって終わる。印はこのプロセスが終わるまで持つ（閉じない）

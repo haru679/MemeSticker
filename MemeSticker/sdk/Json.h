@@ -23,6 +23,9 @@
 #pragma once
 #include <string>
 #include <unordered_map>
+#include <climits>
+#include <cfloat>
+#include <cstdlib>
 
 class Json
 {
@@ -56,20 +59,30 @@ public:
 		return it->second == "true";
 	}
 
-	// 整数として取得。数字として読めなければ def
+	// 整数として取得。数字として読めなければ def。int に入らない数は端に丸める
+	//（std::stoi は桁あふれで例外を投げるので使わない）
 	int GetInt(const std::string& key, int def = 0) const {
 		auto it = m_values.find(key);
 		if (it == m_values.end()) return def;
 		const std::string& v = it->second;
 		if (v.empty()) return def;
-		size_t p = (v[0] == '-') ? 1 : 0;
+		const bool neg = v[0] == '-';
+		size_t p = neg ? 1 : 0;
 		if (p >= v.size()) return def;
-		for (size_t k = p; k < v.size(); ++k)
-			if (v[k] < '0' || v[k] > '9') return def;
-		return std::stoi(v);
+		const long long cap = (long long)INT_MAX + 1;   // これを超えたら、先を読んでも丸めた値は同じ
+		long long n = 0;
+		for (; p < v.size(); ++p) {
+			if (v[p] < '0' || v[p] > '9') return def;
+			if (n < cap) n = n * 10 + (v[p] - '0');
+		}
+		if (neg) n = -n;
+		if (n > INT_MAX) return INT_MAX;
+		if (n < INT_MIN) return INT_MIN;
+		return (int)n;
 	}
 
-	// 小数として取得。数字として読めなければ def
+	// 小数として取得。数字として読めなければ def。float に入らない数は端に丸める
+	//（std::stof は桁あふれで例外を投げるので、例外を投げない strtod で読む）
 	float GetFloat(const std::string& key, float def = 0.0f) const {
 		auto it = m_values.find(key);
 		if (it == m_values.end()) return def;
@@ -84,7 +97,10 @@ public:
 			digit = true;
 		}
 		if (!digit) return def;
-		return std::stof(v);
+		const double d = std::strtod(v.c_str(), nullptr);
+		if (d > FLT_MAX) return FLT_MAX;
+		if (d < -FLT_MAX) return -FLT_MAX;
+		return (float)d;
 	}
 
 	// 配列の要素数（無ければ0）。要素は key.0.xxx / key.1.xxx で引く。

@@ -1,5 +1,8 @@
 #include "gtest/gtest.h"
 #include "Json.h"
+#include <cfloat>
+#include <climits>
+#include <string>
 
 // plugin.json の実物に相当する入力
 static const char* kPluginJson = R"({
@@ -148,4 +151,26 @@ TEST(Json, MissingArrayCountsZero) {
 TEST(Json, MalformedArray_DoesNotCrash) {
     Json a; EXPECT_NO_THROW(a.Parse(R"({"x":[{"a":1},)"));
     Json b; EXPECT_NO_THROW(b.Parse(R"({"x":[)"));
+}
+
+// int に入らない数は端に丸め、例外を投げない（壊れた入力でも落ちない方針）
+TEST(Json, IntOverflow_ClampsWithoutThrow) {
+    Json js;
+    ASSERT_TRUE(js.Parse(R"({"big": 99999999999999999999, "small": -99999999999999999999, "max": 2147483647, "min": -2147483648})"));
+    EXPECT_NO_THROW(js.GetInt("big"));
+    EXPECT_EQ(js.GetInt("big"), INT_MAX);
+    EXPECT_EQ(js.GetInt("small"), INT_MIN);
+    EXPECT_EQ(js.GetInt("max"), INT_MAX);
+    EXPECT_EQ(js.GetInt("min"), INT_MIN);
+}
+
+// float に入らない数も端に丸め、例外を投げない
+TEST(Json, FloatOverflow_ClampsWithoutThrow) {
+    const std::string digits(60, '9');
+    Json js;
+    ASSERT_TRUE(js.Parse("{\"big\": " + digits + ", \"small\": -" + digits + ", \"v\": 1.5}"));
+    EXPECT_NO_THROW(js.GetFloat("big"));
+    EXPECT_EQ(js.GetFloat("big"), FLT_MAX);
+    EXPECT_EQ(js.GetFloat("small"), -FLT_MAX);
+    EXPECT_FLOAT_EQ(js.GetFloat("v"), 1.5f);
 }
