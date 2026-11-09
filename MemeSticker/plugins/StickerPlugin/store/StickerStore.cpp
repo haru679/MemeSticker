@@ -175,6 +175,7 @@ void SavePresets(StickerState* st) {
 	for (const Preset& p : st->presets) {
 		w.BeginObject();
 		w.Str("name", p.name);
+		w.Int("hk", p.hk);
 		w.BeginArray("layouts");
 		for (const PresetEntry& e : p.layouts) {
 			w.BeginObject();
@@ -446,6 +447,8 @@ void LoadPresets(StickerState* st) {
 		sprintf_s(key, "presets.%d.name", i);
 		p.name = Trim(j.GetString(key, ""));
 		if (p.name.empty()) p.name = "プリセット " + std::to_string(i + 1);   // 以前の番号だけの物
+		sprintf_s(key, "presets.%d.hk", i);
+		p.hk = j.GetInt(key, 0);
 		sprintf_s(key, "presets.%d.layouts", i);
 		const std::string arr = key;
 		const int m = j.ArrayCount(arr);
@@ -457,6 +460,14 @@ void LoadPresets(StickerState* st) {
 			if (!e.name.empty()) p.layouts.push_back(e);
 		}
 		st->presets.push_back(p);
+	}
+	// ホットキーの番号が無い物（前の形式）・重なった物には、空いている番号を順に振る（並びで決まるので毎回同じ）
+	int maxHk = 0;
+	for (const Preset& p : st->presets) if (p.hk > maxHk) maxHk = p.hk;
+	for (size_t i = 0; i < st->presets.size(); ++i) {
+		bool dup = st->presets[i].hk <= 0;
+		for (size_t k = 0; k < i && !dup; ++k) dup = st->presets[k].hk == st->presets[i].hk;
+		if (dup) st->presets[i].hk = ++maxHk;
 	}
 	bool found = false;
 	for (const Preset& p : st->presets) if (p.name == st->activePreset) { found = true; break; }

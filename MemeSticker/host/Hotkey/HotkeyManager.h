@@ -10,6 +10,7 @@
 //   欲しい場合だけ whileStopped で明示する。
 //============================================================
 #pragma once
+#include <map>
 #include <string>
 #include <vector>
 #include "Hotkey.h"
@@ -38,6 +39,10 @@ struct HotkeyEntry {
 	// 開発用の項目か。開発者モード（デバッグビルドか --dev 起動）の時だけ読み込む。
 	// 普通の起動では登録もキー一覧への表示もしない（審査や配布で誤って押されないように）。
 	bool        debug = false;
+
+	// DLL が実行中に足した項目か（AddDynamic）。hotkey.json の読み直しでは消さず、
+	// RemoveDynamic で消せるのはこれだけ。
+	bool        dynamic = false;
 
 	// 設定の保存・参照に使う鍵。プラグインをまたいで一意になる。
 	std::string Key() const { return std::to_string(owner) + ":" + id; }
@@ -76,11 +81,25 @@ public:
 	//   config      … 変更した項目だけを持つ（自動生成）
 	// 項目が無い＝既定のまま、"key" が空＝割り当てを消した、として区別する。
 	// 生のファイルを書き換えると既定が失われるので、必ずこの2枚で持つ。
+	// 読んだ差分は持ち主ごとに覚えておく。まだ足されていない項目（実行中に足す物）にも、
+	// 足された時に当てる。消した項目の差分も、書き出す時に残す（足し直せば戻る）。
 	int  ApplyOverrides(const std::wstring& path, int owner);
-	bool SaveOverrides(const std::wstring& path, int owner) const;
+	int  ApplyOverridesText(const std::string& text, int owner);   // ファイルを開いた後の処理（テスト用にも）
+	bool SaveOverrides(const std::wstring& path, int owner);
+	std::string OverridesText(int owner);                          // 書き出す中身（差分が無ければ空）
 
-	// 指定プラグインのぶんを全て取り除く（アンロード時に呼ぶ）。
+	// 指定プラグインのぶんを全て取り除く（アンロード時に呼ぶ）。覚えた差分も捨てる
 	void RemoveByOwner(int owner);
+
+	// 実行中に足す（DLL の AddHotkey）。同じ id の実行中に足した項目があれば名前・説明・既定を入れ替え、
+	// 今の割り当ては残す。新しく足す時は、覚えている差分があればそれを、無ければ既定を当てる。
+	// 一覧の並び（持ち主の順）を保つよう、同じ持ち主の最後に入れる。
+	// hotkey.json の項目と同じ id は足せない（false）。
+	bool AddDynamic(const HotkeyEntry& e);
+	// 実行中に足した項目を消す。既定と違う割り当ては差分として覚えておく（足し直せば戻る）
+	bool RemoveDynamic(int owner, const std::string& id);
+	// hotkey.json の項目だけを取り除く（読み直す前に。実行中に足した項目は残す）
+	void RemoveStaticByOwner(int owner);
 
 	// 押されたキーが該当するか調べ、するなら発動を積んで true を返す。
 	// true を返した時、呼び出し側はそのキーを消費する（他アプリへ流さない）。
@@ -141,4 +160,6 @@ private:
 	std::vector<HotkeyEntry> m_entries;
 	std::vector<HotkeyFired> m_fired;   // フックが積み、メインループが取り出す
 	bool m_devMode = false;             // debug の項目を読み込むか
+	// 持ち主ごとの、既定と違う割り当て（id → キー）。読んだ差分と、消した項目の割り当て
+	std::map<int, std::map<std::string, HotkeyCombo>> m_overrides;
 };

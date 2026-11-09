@@ -368,6 +368,9 @@ private:
     static void ApiRequestRedraw(void* host);
     static void ApiSetContinuous(void* host, int on);
     static int  ApiGetHotkeyText(void* host, const char* owner, const char* id, char* out, int outSize);
+    static int  ApiAddHotkey(void* host, const char* id, const char* utf8Name, const char* utf8Desc,
+        const char* defaultKey, unsigned int flags);
+    static int  ApiRemoveHotkey(void* host, const char* id);
     static float ApiGetUpdateAlpha(void* host);
     static int   ApiSnapPlacement(void* host, Placement in, Placement* out);
     static int   ApiSetSurfaceLayer(void* host, int surfaceId, int layer);
@@ -409,6 +412,7 @@ private:
     };
     std::vector<Rejected> m_rejected;
     // sdkChecked … SDK の版まで確かめた時だけ立てる（版の合わない物は、ランチャーで版を見比べられるように）
+    void LoadHotkeyOverrides(Loaded* ld);   // ユーザーのキーの変更差分を当てる
     void AddRejected(const std::wstring& path, const Json& meta, const char* reason,
         bool sdkChecked = false, unsigned int sdkVersion = 0);
 

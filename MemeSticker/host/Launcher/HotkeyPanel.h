@@ -4,7 +4,7 @@
 //   基盤とプラグインのホットキーを1枚にまとめて出す。
 //
 //   画面の作りは基盤の画面（ランチャー・キー設定・設定）でそろえる：
-//     1段目 … 画面の名前「キー設定」と、Save・×
+//     1段目 … 画面の名前「キー設定」と、Reload・Save・×
 //     2段目 … 検索の欄と、記号を足すボタン（@ プラグイン・# キー）
 //     3段目 … 表示の切替（全部・割り当て済み・なし・重なり）と、並びの切替（持ち主ごと・名前順）
 //     列の見出し・一覧・詳細欄
@@ -98,6 +98,9 @@ public:
     // 保存した時に呼ぶ処理（main が通知を出す）
     void SetOnSaved(std::function<void()> fn) { m_onSaved = std::move(fn); }
 
+    // Reload を押した時に呼ぶ処理（main がプラグインと hotkey.json を読み直す。基盤の Reload と同じ）
+    void SetOnReload(std::function<void()> fn) { m_onReload = std::move(fn); }
+
 private:
     // 表示の切替
     // 既定は「全部」（キーの無い物も見えていないと、足せることに気づけない）。並びも全部を一番左に
@@ -142,6 +145,7 @@ private:
     std::string m_captureId;
 
     std::function<void()> m_onSaved;
+    std::function<void()> m_onReload;
     RunFn m_onRun;
     bool     m_unsaved = false;   // 未保存の変更があるか（保存の表示に使う）
 
@@ -161,6 +165,7 @@ private:
     UiStyle  m_style;
     UiList   m_list;
     UiButton m_btnSave;
+    UiButton m_btnReload;
     UiButton m_btnClose;    // ×：閉じる（未保存の変更は捨てる）
     UiButton m_btnAt;       // 検索に「@」を足す（プラグインの名前で探す）
     UiButton m_btnHash;     // 検索に「#」を足す（キーで探す）

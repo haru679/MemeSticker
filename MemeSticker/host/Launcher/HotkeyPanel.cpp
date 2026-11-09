@@ -24,6 +24,7 @@ namespace {
     const int kMiniW  = 64;    // Clear／Default
     const int kRunW   = 56;    // 実行
     const int kSaveW  = 74;    // 保存
+    const int kReloadW = 84;   // 読み直す
     const int kCloseW = 32;    // ×
     const int kAtW    = 124;   // 「@ プラグイン」
     const int kHashW  = 80;    // 「# キー」
@@ -42,6 +43,7 @@ namespace {
     RECT TitleRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kTitleH }; }
     RECT CloseRect() { const RECT t = TitleRect(); return RECT{ t.right - kCloseW, t.top, t.right, t.bottom }; }
     RECT SaveRect() { const RECT c = CloseRect(); return RECT{ c.left - kGap - kSaveW, c.top, c.left - kGap, c.bottom }; }
+    RECT ReloadRect() { const RECT s = SaveRect(); return RECT{ s.left - kGap - kReloadW, s.top, s.left - kGap, s.bottom }; }
     LONG TitleLineY() { return TitleRect().bottom + 5; }
 
     RECT SearchRowRect() { const LONG t = TitleLineY() + 7; return RECT{ kPad, t, kPanelW - kPad, t + kSearchH }; }
@@ -129,6 +131,7 @@ void HotkeyPanel::Create(SurfaceManager& surfaces, HotkeyManager& hotkeys,
     m_list.rect      = ListRect();
     m_list.rowHeight = kRowH;
     m_btnSave.rect   = SaveRect();
+    m_btnReload.rect = ReloadRect();
     m_btnClose.rect  = CloseRect();
     m_btnAt.rect     = AtRect();
     m_btnHash.rect   = HashRect();
@@ -384,7 +387,7 @@ bool HotkeyPanel::Update()
         for (auto& b : m_btnClear) clear(b);
         for (auto& b : m_btnReset) clear(b);
         for (auto& b : m_btnFilter) clear(b);
-        clear(m_btnSave); clear(m_btnClose); clear(m_btnAt); clear(m_btnHash); clear(m_btnSort);
+        clear(m_btnSave); clear(m_btnReload); clear(m_btnClose); clear(m_btnAt); clear(m_btnHash); clear(m_btnSort);
         if (m_list.hoveredRow != -1) { m_list.hoveredRow = -1; changed = true; }
         if (m_search.hovered) { m_search.hovered = false; changed = true; }
         if (m_dirty) { m_dirty = false; return true; }
@@ -414,6 +417,14 @@ bool HotkeyPanel::Update()
     if (button(m_btnClose)) { SetVisible(false); return true; }
     // 保存：変更を config へ書き出す（全部既定に戻っていればファイルを消す）
     if (button(m_btnSave)) { SaveAll(); return true; }
+    // 読み直す：hotkey.json と、保存してある変更を当て直す（DLLが足したキーも一覧に出し直す）。
+    // 保存していない変更は消える（保存した状態に戻る）
+    if (button(m_btnReload)) {
+        if (m_onReload) m_onReload();
+        m_unsaved = false;
+        RefreshRows();
+        return true;
+    }
 
     // 検索の欄と、記号を足すボタン
     if (m_search.Update(mx, my, down, pressed, released)) changed = true;
@@ -671,6 +682,7 @@ void HotkeyPanel::Draw(const DrawContext* dc)
         UiDrawTextCentered(dc, m_btnSave.rect, "Save *");
     }
     else UiDrawButton(dc, m_btnSave, "Save", m_style);
+    UiDrawButton(dc, m_btnReload, "Reload", m_style);
     UiDrawButton(dc, m_btnClose, "×", m_style);
     dc->FillRect(dc->impl, RECT{ kPad, TitleLineY(), kPanelW - kPad, TitleLineY() + 1 },
         m_style.dim.r, m_style.dim.g, m_style.dim.b, 0.3f);

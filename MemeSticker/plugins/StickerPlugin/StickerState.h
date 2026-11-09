@@ -57,9 +57,11 @@ struct Layout {
 	std::vector<Item> saved; // 保存してある状態（出し直す時・保存せずに閉じた時に戻す）
 };
 
-// プリセット：どのレイアウトを、どの層の扱いで出すか。名前で持ち、並び（上から5つはホットキー）は自分で決める
+// プリセット：どのレイアウトを、どの層の扱いで出すか。名前で持ち、並びは自分で決める。
+// hk はホットキーの番号（id は "preset.<hk>"）。名前を変えても、並べ替えても変わらないので、
+// ユーザーが付けたキーはそのプリセットに付いたまま
 struct PresetEntry { std::string name; int layerMode = kLayerDefault; };
-struct Preset { std::string name; std::vector<PresetEntry> layouts; };
+struct Preset { std::string name; std::vector<PresetEntry> layouts; int hk = 0; };
 
 struct StickerState {
 	const HostApi* host = nullptr;

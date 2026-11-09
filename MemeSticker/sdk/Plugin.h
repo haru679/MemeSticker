@@ -14,7 +14,7 @@
 // 基盤は「大きい版が同じで、DLLの小さい版が基盤以下」のDLLだけを読む（MsSdkIsCompatible）。
 // なのでDLLは、自分がビルドした SDK にある関数を、確かめずにそのまま使ってよい。
 #define MEMESTICKER_SDK_MAJOR 1
-#define MEMESTICKER_SDK_MINOR 1
+#define MEMESTICKER_SDK_MINOR 2
 #define MEMESTICKER_SDK_VERSION ((unsigned int)((MEMESTICKER_SDK_MAJOR << 16) | MEMESTICKER_SDK_MINOR))
 
 // DLLが自分の SDK の版を答える関数。実体は各DLLの.cppが dllexport で定義する
@@ -429,9 +429,37 @@ extern "C" {
         // 今のキーボード配列の刻印）で得る。ユーザーがキー設定で変えていても、
         // 正しいキーを案内できる（チュートリアルや操作説明に使う）。
         //   owner … "_host"（基盤）か、プラグインの plugin.json の name
-        //   id    … hotkey.json の id
+        //   id    … hotkey.json の id（AddHotkey で足した id も）
         // 戻り値：1=割り当てあり / 0=割り当て無し・見つからない・入りきらない（out は空）
         int  (*GetHotkeyText)(void* host, const char* owner, const char* id, char* out, int outSize);
+
+        //--- 実行中に足すホットキー --------------------------------------------
+        // 数が決まっていない物（ユーザーが作った物ごとのキーなど）は、hotkey.json に書けないので
+        // 実行中に足す。キー設定の一覧にすぐ並び、ユーザーがキーを付けられる。
+        // 押されると hotkey.json の物と同じく OnHotkey(id) が来る。
+        // ・同じ id を足し直すと、名前・説明・既定を入れ替える（付いているキーはそのまま）。
+        // ・ユーザーが付けたキーは基盤が覚えておく。DLLを止めても、消しても、同じ id を足し直せば戻る。
+        //   基盤は足した物を覚えていないので、DLL は起動のたび（OnInit）に足し直す。
+        // ・DLLを外すと、足した物も一緒に消える。
+        //   id         … DLL の中で一意。保存の鍵なので、名前を変えても同じ id を使い続ける。
+        //                hotkey.json と同じ id は使えない
+        //   name, desc … キー設定の一覧と詳細欄に出す（desc は nullptr でよい）
+        //   defaultKey … 既定のキー（"Ctrl+Alt+1" など）。"" か nullptr なら割り当て無し
+        //   flags      … MsHotkeyFlag の組み合わせ（hotkey.json の whileStopped などと同じ性質）
+        // 戻り値：1=足した・入れ替えた / 0=失敗（id が空・hotkey.json と同じ id）
+        int  (*AddHotkey)(void* host, const char* id, const char* utf8Name, const char* utf8Desc,
+                          const char* defaultKey, unsigned int flags);
+
+        // AddHotkey で足したホットキーを消す（hotkey.json の物は消せない）。
+        // 戻り値：1=消した / 0=見つからない
+        int  (*RemoveHotkey)(void* host, const char* id);
+    };
+
+    // AddHotkey の flags（hotkey.json の同じ名前の項目と同じ意味）
+    enum MsHotkeyFlag : unsigned int {
+        MS_HOTKEY_WHILE_STOPPED    = 1u << 0,   // 止まっている間も受け取る（押すと起動する）
+        MS_HOTKEY_EXCLUSIVE        = 1u << 1,   // 同じキーの後ろの項目へ流さない
+        MS_HOTKEY_DELIVER_ON_START = 1u << 2,   // 押して起動した直後にも OnHotkey を配る
     };
 
     // 根っこ。プラグインごとに1つ。表は全プラグインで共通。
@@ -566,6 +594,8 @@ MS_SLOT(MsSystemApi, RequestStop, RequestStop, 0);
 MS_SLOT(MsSystemApi, RequestStop, OpenFileDialog, 1);
 MS_SLOT(MsSystemApi, RequestStop, GetPluginDir, 2);
 MS_SLOT(MsSystemApi, RequestStop, GetHotkeyText, 3);
+MS_SLOT(MsSystemApi, RequestStop, AddHotkey, 4);
+MS_SLOT(MsSystemApi, RequestStop, RemoveHotkey, 5);
 // HostApi
 MS_SLOT(HostApi, surface, surface, 0);
 MS_SLOT(HostApi, surface, input, 1);

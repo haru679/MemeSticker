@@ -62,6 +62,7 @@
 #include "ui/ManagerPanel.h"
 #include "ui/EditorPanel.h"
 #include "AnimationPlayer.h"
+#include <cstring>
 
 #pragma comment(lib, "shell32.lib")
 
@@ -108,6 +109,7 @@ static void Sticker_OnInit(void* self, const HostApi* host) {
 	LoadAllLayouts(st);
 	RestoreState(st);
 	LoadPresets(st);
+	RegisterPresetHotkeys(st);   // 基盤は足した物を覚えていないので、起動のたびに足す
 	if (st->presets.empty() && !st->layouts.empty()) st->mgrTab = 1;   // 残した物が無いうちは、出せる物の方を見せる
 
 	// 表示中の物は中身を読む。残りは最近使った順に、合わせて kKeepLoaded 個まで先に読んでおく
@@ -135,13 +137,13 @@ static void Sticker_OnShutdown(void* self) {
 	st->presets.clear();
 }
 
-// ホットキー：preset1〜5 は一覧の上から5つのプリセットの出し入れ。それ以外は「使う時」の入口＝管理画面の出し入れ
+// ホットキー：preset.<番号> はそのプリセットの切り替え。それ以外は「使う時」の入口＝管理画面の出し入れ
 static void Sticker_OnHotkey(void* self, const char* id) {
 	StickerState* st = (StickerState*)self;
 	if (!id) return;
-	const std::string s = id;
-	if (s.size() == 7 && s.compare(0, 6, "preset") == 0 && s[6] >= '1' && s[6] <= '0' + kPresetHotkeys) {
-		TogglePreset(st, s[6] - '1');
+	if (std::strncmp(id, "preset.", 7) == 0) {
+		const int i = PresetIndexOfHotkey(st, id);
+		if (i >= 0) TogglePreset(st, i);
 		return;
 	}
 	st->managerVisible = !st->managerVisible;

@@ -404,3 +404,92 @@ TEST(HotkeyDesc, ReadsDescription) {
     EXPECT_EQ(m.Entries()[0].desc, "端末を開く／閉じる");
     EXPECT_TRUE(m.Entries()[1].desc.empty());
 }
+
+// --- 実行中に足すホットキー（AddDynamic / RemoveDynamic）-------------------
+
+// 足すと一覧に並び、押せば発動する
+TEST(HotkeyDynamic, AddedEntryFires) {
+    HotkeyManager m;
+    EXPECT_TRUE(m.AddDynamic(MakeEntry(3, "preset.1", "Ctrl+Alt+1")));
+    auto isRunning = [](int) { return true; };
+    const HotkeyCombo k = HotkeyParse("Ctrl+Alt+1");
+    EXPECT_TRUE(m.OnKeyDown(k.mods, k.vk, isRunning));
+    const auto fired = m.TakeFired();
+    ASSERT_EQ(fired.size(), 1u);
+    EXPECT_EQ(fired[0].id, "preset.1");
+}
+
+// 足し直すと名前は入れ替わり、ユーザーが付けたキーは残る
+TEST(HotkeyDynamic, ReAddKeepsUserCombo) {
+    HotkeyManager m;
+    m.AddDynamic(MakeEntry(3, "preset.1", ""));
+    m.SetCombo(3, "preset.1", HotkeyParse("Ctrl+Alt+5"));
+    HotkeyEntry renamed = MakeEntry(3, "preset.1", "");
+    renamed.name = "仕事";
+    EXPECT_TRUE(m.AddDynamic(renamed));
+    ASSERT_EQ(m.Entries().size(), 1u);
+    EXPECT_EQ(m.Entries()[0].name, "仕事");
+    EXPECT_EQ(m.Entries()[0].combo, HotkeyParse("Ctrl+Alt+5"));
+}
+
+// hotkey.json の項目と同じ id は足せず、消すこともできない
+TEST(HotkeyDynamic, CannotTouchStaticEntries) {
+    HotkeyManager m;
+    m.Add(MakeEntry(3, "panel", "Ctrl+Alt+D"));
+    EXPECT_FALSE(m.AddDynamic(MakeEntry(3, "panel", "Ctrl+Alt+X")));
+    EXPECT_FALSE(m.RemoveDynamic(3, "panel"));
+    EXPECT_EQ(m.Entries()[0].combo, HotkeyParse("Ctrl+Alt+D"));
+}
+
+// 読んだ差分は、後から足された項目にも当たる（DLL は OnInit で足すので、読むのが先になる）
+TEST(HotkeyDynamic, OverrideAppliesWhenAddedLater) {
+    HotkeyManager m;
+    m.ApplyOverridesText(R"({ "hotkeys": [ { "id": "preset.2", "key": "Ctrl+Alt+2" } ] })", 3);
+    m.AddDynamic(MakeEntry(3, "preset.2", ""));
+    EXPECT_EQ(m.Entries()[0].combo, HotkeyParse("Ctrl+Alt+2"));
+}
+
+// 消しても付けたキーは覚えていて、書き出しにも残る。足し直すと戻る
+TEST(HotkeyDynamic, RemovedComboIsKeptAndRestored) {
+    HotkeyManager m;
+    m.AddDynamic(MakeEntry(3, "preset.1", ""));
+    m.SetCombo(3, "preset.1", HotkeyParse("Ctrl+Alt+7"));
+    EXPECT_TRUE(m.RemoveDynamic(3, "preset.1"));
+    EXPECT_TRUE(m.Entries().empty());
+    EXPECT_NE(m.OverridesText(3).find("preset.1"), std::string::npos);
+    m.AddDynamic(MakeEntry(3, "preset.1", ""));
+    EXPECT_EQ(m.Entries()[0].combo, HotkeyParse("Ctrl+Alt+7"));
+}
+
+// 既定に戻した項目は書き出さない。差分が無ければ空
+TEST(HotkeyDynamic, DefaultIsNotWritten) {
+    HotkeyManager m;
+    m.AddDynamic(MakeEntry(3, "preset.1", "Ctrl+Alt+1"));
+    EXPECT_TRUE(m.OverridesText(3).empty());
+    m.SetCombo(3, "preset.1", HotkeyParse(""));
+    EXPECT_FALSE(m.OverridesText(3).empty());   // 割り当てを消したのも差分
+    m.ResetCombo(3, "preset.1");
+    EXPECT_TRUE(m.OverridesText(3).empty());
+}
+
+// 足した項目は、同じ持ち主の最後に入る（持ち主の順を崩さない＝後のDLLは前を止められない）
+TEST(HotkeyDynamic, InsertedAfterSameOwner) {
+    HotkeyManager m;
+    m.Add(MakeEntry(1, "quit", "Ctrl+Alt+Q"));
+    m.Add(MakeEntry(3, "panel", "Ctrl+Alt+D"));
+    m.Add(MakeEntry(5, "shoot", "Ctrl+Alt+K"));
+    m.AddDynamic(MakeEntry(3, "preset.1", ""));
+    ASSERT_EQ(m.Entries().size(), 4u);
+    EXPECT_EQ(m.Entries()[2].id, "preset.1");
+    EXPECT_EQ(m.Entries()[3].owner, 5);
+}
+
+// hotkey.json の読み直しは、実行中に足した項目を消さない
+TEST(HotkeyDynamic, StaticReloadKeepsDynamic) {
+    HotkeyManager m;
+    m.Add(MakeEntry(3, "panel", "Ctrl+Alt+D"));
+    m.AddDynamic(MakeEntry(3, "preset.1", ""));
+    m.RemoveStaticByOwner(3);
+    ASSERT_EQ(m.Entries().size(), 1u);
+    EXPECT_EQ(m.Entries()[0].id, "preset.1");
+}

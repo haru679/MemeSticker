@@ -51,7 +51,7 @@ static bool ManagerCanReorder(StickerState* st) {
 }
 
 // 検索・表示・並びから、一覧に出す行を組み直す（毎フレーム。数は多くないので作り直す）
-//   プリセット … 自分の順は presets の順（上から5つがホットキー）
+//   プリセット … 自分の順は presets の順
 //   レイアウト … 重なり順は上ほど手前（layouts の後ろから並べる。貼るタブの「貼った物」と同じ向き）
 //   検索：語＝名前。プリセットは「@語」で中のレイアウトの名前でも探せる
 static void BuildManagerView(StickerState* st) {
@@ -141,7 +141,7 @@ void UpdateManager(StickerState* st, int mx, int my, bool down, bool pressed, bo
 	if (st->btnFilterAll.Update(mx, my, down, pressed, released)) st->mgrFilter[tab] = 0;
 	if (st->btnFilterShown.Update(mx, my, down, pressed, released)) st->mgrFilter[tab] = 1;
 	if (st->btnSort.Update(mx, my, down, pressed, released)) st->mgrSort[tab] ^= 1;
-	Hint(hint, st->btnSort, tab == 0 ? "自分の順（≡ で並べ替えた順。上から5つはホットキー）／名前順"
+	Hint(hint, st->btnSort, tab == 0 ? "自分の順（≡ で並べ替えた順）／名前順"
 	                                 : "重なり順（上ほど手前。≡ で並べ替え）／名前順");
 
 	// プリセットの名前の欄。欄の外を押した時の確定は、一覧で選び直す前に受け取る
@@ -271,8 +271,8 @@ static void DrawManagerRow(StickerState* st, const DrawContext* dc, const RECT& 
 static const char* ManagerUsage(StickerState* st) {
 	const bool canReorder = ManagerCanReorder(st);
 	if (st->mgrTab == 0)
-		return canReorder ? "● で切り替える（出せるプリセットは1つ。もう一度押すとしまう）。≡ を掴むと並べ替え。上から5つはホットキーで切り替えられる。押して選ぶと、ここに中身が出ます"
-		                  : "● で切り替える（出せるプリセットは1つ。もう一度押すとしまう）。押して選ぶと、ここに中身が出ます";
+		return canReorder ? "● で切り替える（出せるプリセットは1つ。もう一度押すとしまう）。≡ を掴むと並べ替え。どのプリセットにも、キー設定でホットキーを付けられる。押して選ぶと、ここに中身が出ます"
+		                  : "● で切り替える（出せるプリセットは1つ。もう一度押すとしまう）。どのプリセットにも、キー設定でホットキーを付けられる。押して選ぶと、ここに中身が出ます";
 	return canReorder ? "● で出す／しまう（いくつでも重ねて出せる）。≡ を掴むと並べ替え（上ほど手前に重なる）。押して選ぶと、ここに中身が出ます"
 	                  : "● で出す／しまう（いくつでも重ねて出せる）。押して選ぶと、ここに中身が出ます";
 }

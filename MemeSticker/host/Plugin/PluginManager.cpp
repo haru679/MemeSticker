@@ -430,6 +430,35 @@ int PluginManager::ApiGetHotkeyText(void* host, const char* owner, const char* i
     return 0;
 }
 
+// 実行中に足すホットキー。キー設定の一覧へすぐ並べる（NotifyChanged で組み直す）
+int PluginManager::ApiAddHotkey(void* host, const char* id, const char* utf8Name, const char* utf8Desc,
+    const char* defaultKey, unsigned int flags)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !ld->manager->m_hotkeys || !id || !id[0]) return 0;
+    HotkeyEntry e;
+    e.owner = ld->pluginId;
+    e.id = id;
+    e.name = (utf8Name && utf8Name[0]) ? utf8Name : id;
+    e.desc = utf8Desc ? utf8Desc : "";
+    e.defaultCombo = HotkeyParse(defaultKey ? defaultKey : "");
+    e.whileStopped = (flags & MS_HOTKEY_WHILE_STOPPED) != 0;
+    e.exclusive = (flags & MS_HOTKEY_EXCLUSIVE) != 0;
+    e.deliverOnStart = (flags & MS_HOTKEY_DELIVER_ON_START) != 0;
+    if (!ld->manager->m_hotkeys->AddDynamic(e)) return 0;
+    ld->manager->NotifyChanged();
+    return 1;
+}
+
+int PluginManager::ApiRemoveHotkey(void* host, const char* id)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !ld->manager->m_hotkeys || !id) return 0;
+    if (!ld->manager->m_hotkeys->RemoveDynamic(ld->pluginId, id)) return 0;
+    ld->manager->NotifyChanged();
+    return 1;
+}
+
 // 描画の補間に使う割合。固定型で interpolate を立てたものだけ、刻みの途中の位置を返す
 float PluginManager::ApiGetUpdateAlpha(void* host)
 {
@@ -825,6 +854,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         .OpenFileDialog = &PluginManager::ApiOpenFileDialog,
         .GetPluginDir = &PluginManager::ApiGetPluginDir,
         .GetHotkeyText = &PluginManager::ApiGetHotkeyText,
+        .AddHotkey = &PluginManager::ApiAddHotkey,
+        .RemoveHotkey = &PluginManager::ApiRemoveHotkey,
     };
     ld->api = HostApi{};
     ld->api.size = sizeof(HostApi);
@@ -841,15 +872,11 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     // plugin.json と同じフォルダに置き、ファイルが無ければ何もしない
     // （ファイルの有無でホットキーの有無が分かる＝中身を開かずに済む）。
     // name が確定した後でないと config のファイル名が決まらないのでここで読む。
+    // 差分は hotkey.json が無くても読む（実行中に足すホットキーだけを持つDLLもあるため。
+    // 読んだ差分は覚えておき、OnInit で足された時に当てる）。
     if (m_hotkeys) {
-        const int n = m_hotkeys->LoadFromFile(ld->dllDir + L"\\hotkey.json", ld->pluginId);
-        if (n > 0 && !m_hotkeyConfigDir.empty()) {
-            // 作者の既定に、ユーザーの変更差分を当てる（2枚持ちは基盤と同じ）
-            // 置き場所は config/<name>/hotkey.json（以前の置き場所も読む）
-            m_hotkeys->ApplyOverrides(
-                ConfigHotkeyReadPath(m_hotkeyConfigDir, ConfigWide(ld->name)),
-                ld->pluginId);
-        }
+        m_hotkeys->LoadFromFile(ld->dllDir + L"\\hotkey.json", ld->pluginId);
+        LoadHotkeyOverrides(ld);
     }
 
     // OnInit で窓口を渡す。プラグインはこの中で CreateSurface を呼ぶ。
@@ -1451,11 +1478,30 @@ void PluginManager::Reload(const std::wstring& pluginDir, SurfaceManager& surfac
         UnloadOne(ld);
     }
 
-    // 2) 新しく増えたものを読む
+    // 2) 残っているものは、hotkey.json だけ読み直す（作者がキーの申告を変えた時に、
+    //    基盤を再起動しなくても反映する）。実行中に足したキーは残し、ユーザーの変更は保存した分を当て直す
+    if (m_hotkeys) {
+        for (Loaded* ld : m_plugins) {
+            m_hotkeys->RemoveStaticByOwner(ld->pluginId);
+            m_hotkeys->LoadFromFile(ld->dllDir + L"\\hotkey.json", ld->pluginId);
+            LoadHotkeyOverrides(ld);
+        }
+        NotifyChanged();
+    }
+
+    // 3) 新しく増えたものを読む
     for (const auto& f : found) {
         if (IsLoadedName(f.first)) continue;      // 既にいる＝触らない
         LoadOne(f.second, surfaces, assets, audio);
     }
+}
+
+// ユーザーのキーの変更差分を当てる（2枚持ちは基盤と同じ）。
+// 置き場所は config/<name>/hotkey.json（以前の置き場所も読む）
+void PluginManager::LoadHotkeyOverrides(Loaded* ld)
+{
+    if (!m_hotkeys || m_hotkeyConfigDir.empty()) return;
+    m_hotkeys->ApplyOverrides(ConfigHotkeyReadPath(m_hotkeyConfigDir, ConfigWide(ld->name)), ld->pluginId);
 }
 
 //------------------------------------------------------------

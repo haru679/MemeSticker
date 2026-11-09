@@ -43,6 +43,30 @@ Preset* SelectedPreset(StickerState* st) {
 	return (i >= 0 && i < (int)st->presets.size()) ? &st->presets[i] : nullptr;
 }
 
+// ホットキーの id（名前を変えても、並べ替えても変わらない番号から作る）
+static std::string PresetHotkeyId(const Preset& p) {
+	return "preset." + std::to_string(p.hk);
+}
+
+// キー設定の一覧に出す（足し直すと名前だけ入れ替わり、付いているキーはそのまま）
+static void RegisterPresetHotkey(StickerState* st, const Preset& p) {
+	if (!st->host->system->AddHotkey) return;
+	const std::string name = "ステッカー：" + p.name;
+	const std::string desc = "ステッカーのプリセット「" + p.name + "」に切り替えます。今のプリセットなら、しまいます。";
+	st->host->system->AddHotkey(st->host->host, PresetHotkeyId(p).c_str(), name.c_str(), desc.c_str(), "", 0);
+}
+
+void RegisterPresetHotkeys(StickerState* st) {
+	for (const Preset& p : st->presets) RegisterPresetHotkey(st, p);
+}
+
+int PresetIndexOfHotkey(StickerState* st, const char* id) {
+	if (!id) return -1;
+	for (int i = 0; i < (int)st->presets.size(); ++i)
+		if (PresetHotkeyId(st->presets[i]) == id) return i;
+	return -1;
+}
+
 static std::string UniquePresetName(StickerState* st, const std::string& base) {
 	auto used = [&](const std::string& n) {
 		for (const Preset& p : st->presets) if (p.name == n) return true;
@@ -58,7 +82,10 @@ void AddPreset(StickerState* st) {
 	Preset p = CaptureShown(st);
 	if (p.layouts.empty()) { st->message = "出ているレイアウトがありません。レイアウトのタブで ● を押して出してから残してください"; return; }
 	p.name = UniquePresetName(st, "プリセット " + std::to_string(st->presets.size() + 1));
+	for (const Preset& q : st->presets) if (q.hk > p.hk) p.hk = q.hk;
+	++p.hk;   // 使ったことの無い番号（消した物の番号は使い回さない。付けたキーが別の物に移らないように）
 	st->presets.push_back(p);
+	RegisterPresetHotkey(st, p);
 	st->selPreset = (int)st->presets.size() - 1;
 	st->presetNameField.text = p.name;
 	st->activePreset = p.name;   // 今の表示そのものなので、今のプリセットになる
@@ -87,6 +114,7 @@ void DeletePreset(StickerState* st) {
 		st->message = "もう一度押すと「" + name + "」を消します（中のレイアウトは消えません）";
 		return;
 	}
+	if (st->host->system->RemoveHotkey) st->host->system->RemoveHotkey(st->host->host, PresetHotkeyId(*p).c_str());
 	st->presets.erase(st->presets.begin() + st->selPreset);
 	st->selPreset = -1;
 	st->presetNameField.text.clear();
@@ -103,12 +131,13 @@ void RenamePreset(StickerState* st) {
 	if (name.empty() || name == p->name) { st->presetNameField.text = p->name; return; }
 	if (st->activePreset == p->name) st->activePreset = name;
 	p->name = name;
+	RegisterPresetHotkey(st, *p);   // キー設定の一覧の名前も変える
 	SavePresets(st);
 	SaveState(st);
 	st->message = "名前を変えました：" + name;
 }
 
-// 並び（ホットキーは上から5つ）を動かす。選んでいる物は付いていく
+// 並びを動かす。選んでいる物は付いていく（ホットキーはプリセットに付いているので動かない）
 void MovePresetOrder(StickerState* st, int from, int to) {
 	const int n = (int)st->presets.size();
 	if (from == to || from < 0 || to < 0 || from >= n || to >= n) return;
@@ -153,11 +182,11 @@ void TogglePreset(StickerState* st, int index) {
 	SaveState(st);
 }
 
-// ホットキーの文字（上から5つだけ。割り当てが無ければ空）
+// ホットキーの文字（割り当てが無ければ空）
 std::string PresetHotkeyText(StickerState* st, int index) {
-	if (index < 0 || index >= kPresetHotkeys || !st->host->system->GetHotkeyText) return std::string();
-	char id[16], buf[64] = {};
-	sprintf_s(id, "preset%d", index + 1);
-	if (!st->host->system->GetHotkeyText(st->host->host, "StickerPlugin", id, buf, (int)sizeof(buf))) return std::string();
+	if (index < 0 || index >= (int)st->presets.size() || !st->host->system->GetHotkeyText) return std::string();
+	char buf[64] = {};
+	const std::string id = PresetHotkeyId(st->presets[index]);
+	if (!st->host->system->GetHotkeyText(st->host->host, "StickerPlugin", id.c_str(), buf, (int)sizeof(buf))) return std::string();
 	return buf;
 }

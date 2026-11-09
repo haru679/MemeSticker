@@ -77,14 +77,20 @@ int HotkeyManager::LoadFromText(const std::string& text, int owner)
 int HotkeyManager::ApplyOverrides(const std::wstring& path, int owner)
 {
     std::ifstream f(path, std::ios::binary);
-    if (!f) return 0;                       // 変更されていない＝既定のまま
+    if (!f) { m_overrides.erase(owner); return 0; }   // 変更されていない＝既定のまま
 
     std::stringstream ss;
     ss << f.rdbuf();
+    return ApplyOverridesText(ss.str(), owner);
+}
 
+int HotkeyManager::ApplyOverridesText(const std::string& text, int owner)
+{
     Json j;
-    j.Parse(ss.str());
+    j.Parse(text);
 
+    std::map<std::string, HotkeyCombo>& saved = m_overrides[owner];
+    saved.clear();
     const int n = j.ArrayCount("hotkeys");
     int applied = 0;
     for (int i = 0; i < n; ++i) {
@@ -93,32 +99,50 @@ int HotkeyManager::ApplyOverrides(const std::wstring& path, int owner)
         if (id.empty()) continue;
 
         // "key" が空文字なら「割り当てを消した」。項目が無いのとは意味が違う。
-        if (SetCombo(owner, id, HotkeyParse(j.GetString(p + "key")))) ++applied;
+        const HotkeyCombo c = HotkeyParse(j.GetString(p + "key"));
+        saved[id] = c;   // まだ無い項目（実行中に足す物）にも、足された時に当てる
+        if (SetCombo(owner, id, c)) ++applied;
     }
     return applied;
 }
 
-// 既定と違う項目だけを書き出す。全部が既定ならファイルを作らない。
-bool HotkeyManager::SaveOverrides(const std::wstring& path, int owner) const
+// 既定と違う項目だけを書く。今ある項目に加えて、今は無い項目の覚えている差分も残す
+//（実行中に足す物は、DLL が止まっている間や消した後も、キーを覚えておく）。
+std::string HotkeyManager::OverridesText(int owner)
 {
-    std::string body;
+    std::map<std::string, HotkeyCombo>& saved = m_overrides[owner];
+    std::map<std::string, HotkeyCombo> out;
+    for (const auto& kv : saved)
+        if (!Find(owner, kv.first)) out[kv.first] = kv.second;
     for (const HotkeyEntry& e : m_entries) {
         if (e.owner != owner) continue;
         if (e.combo == e.defaultCombo) continue;   // 既定のままなら書かない
-
-        if (!body.empty()) body += ",\n";
-        body += "    { \"id\": \"" + e.id + "\", \"key\": \""
-              + HotkeyToString(e.combo) + "\" }";
+        out[e.id] = e.combo;
     }
+    saved = out;   // 書いた物が、次に当てる差分になる
 
-    if (body.empty()) {
+    std::string body;
+    for (const auto& kv : out) {
+        if (!body.empty()) body += ",\n";
+        body += "    { \"id\": \"" + kv.first + "\", \"key\": \""
+              + HotkeyToString(kv.second) + "\" }";
+    }
+    if (body.empty()) return std::string();
+    return "{\n  \"hotkeys\": [\n" + body + "\n  ]\n}\n";
+}
+
+// 全部が既定ならファイルを作らない（消す）。
+bool HotkeyManager::SaveOverrides(const std::wstring& path, int owner)
+{
+    const std::string text = OverridesText(owner);
+    if (text.empty()) {
         DeleteFileW(path.c_str());   // 全部既定に戻った＝差分は不要
         return true;
     }
 
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     if (!f) return false;
-    f << "{\n  \"hotkeys\": [\n" << body << "\n  ]\n}\n";
+    f << text;
     return true;
 }
 
@@ -128,6 +152,56 @@ void HotkeyManager::RemoveByOwner(int owner)
 		if (m_entries[i].owner == owner) m_entries.erase(m_entries.begin() + i);
 		else ++i;
 	}
+	m_overrides.erase(owner);
+}
+
+void HotkeyManager::RemoveStaticByOwner(int owner)
+{
+	for (size_t i = 0; i < m_entries.size(); ) {
+		if (m_entries[i].owner == owner && !m_entries[i].dynamic) m_entries.erase(m_entries.begin() + i);
+		else ++i;
+	}
+}
+
+bool HotkeyManager::AddDynamic(const HotkeyEntry& in)
+{
+	if (in.id.empty()) return false;
+	HotkeyEntry e = in;
+	e.dynamic = true;
+	if (HotkeyEntry* p = Find(e.owner, e.id)) {
+		if (!p->dynamic) return false;   // hotkey.json の項目は上書きしない
+		e.combo = p->combo;              // ユーザーが付けたキーはそのまま
+		*p = e;
+		return true;
+	}
+	// 覚えている差分があればそれを、無ければ既定を当てる
+	e.combo = e.defaultCombo;
+	auto ow = m_overrides.find(e.owner);
+	if (ow != m_overrides.end()) {
+		auto it = ow->second.find(e.id);
+		if (it != ow->second.end()) e.combo = it->second;
+	}
+	// 同じ持ち主の最後へ（一覧は持ち主の順。基盤が先頭で、後の DLL は前を止められない）
+	size_t at = m_entries.size();
+	for (size_t i = 0; i < m_entries.size(); ++i)
+		if (m_entries[i].owner > e.owner) { at = i; break; }
+	m_entries.insert(m_entries.begin() + (std::ptrdiff_t)at, e);
+	return true;
+}
+
+bool HotkeyManager::RemoveDynamic(int owner, const std::string& id)
+{
+	for (size_t i = 0; i < m_entries.size(); ++i) {
+		HotkeyEntry& e = m_entries[i];
+		if (e.owner != owner || e.id != id) continue;
+		if (!e.dynamic) return false;
+		std::map<std::string, HotkeyCombo>& saved = m_overrides[owner];
+		if (e.combo == e.defaultCombo) saved.erase(id);
+		else saved[id] = e.combo;        // 足し直したら戻せるように
+		m_entries.erase(m_entries.begin() + (std::ptrdiff_t)i);
+		return true;
+	}
+	return false;
 }
 
 std::vector<HotkeyFired> HotkeyManager::TakeFired()

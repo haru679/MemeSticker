@@ -1592,6 +1592,11 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	g_settingsPanel.SetOnSaved([]() { g_notify.Show("設定を保存しました"); });
 	g_settingsPanel.SetOnQuit([]() { DestroyWindow(g_hWnd); });
 	g_hotkeyPanel.SetOnSaved([]() { g_notify.Show("キー設定を保存しました"); });
+	g_hotkeyPanel.SetOnReload([]() {
+		g_pluginManager.Reload(g_pluginDir, g_surfaces, g_assets, g_audio);
+		g_launcher.Refresh();
+		g_needsRedraw = true;
+	});
 	g_launcher.SetOpenSettings([]() { g_settingsPanel.SetVisible(true); g_needsRedraw = true; });
 	g_launcher.SetOpenHotkeys([]() { g_hotkeyPanel.SetVisible(true); g_needsRedraw = true; });
 	

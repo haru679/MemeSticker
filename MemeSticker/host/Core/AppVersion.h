@@ -11,7 +11,7 @@
 #include "Plugin.h"
 
 constexpr int kAppVersionMajor = 1;
-constexpr int kAppVersionMinor = 1;
+constexpr int kAppVersionMinor = 2;
 constexpr int kAppVersionPatch = 0;
 static_assert(kAppVersionMajor == MEMESTICKER_SDK_MAJOR, "基盤の大きい版は、SDK の大きい版とそろえる");
 

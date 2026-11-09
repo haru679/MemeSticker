@@ -70,9 +70,8 @@ const int kKeepLoaded = 8;
 // 最近使ったレイアウトとして覚えておく数
 const int kRecentMax = 32;
 
-// プリセット。名前で持ち、増やしたり消したりできる。ホットキーは一覧の上から5つだけ
+// プリセット。名前で持ち、増やしたり消したりできる。ホットキーはプリセット1つずつに付けられる
 const int kPresetMax = 64;
-const int kPresetHotkeys = 5;
 
 inline int AnchorIndex(Anchor a) {
 	const int i = (int)a;
