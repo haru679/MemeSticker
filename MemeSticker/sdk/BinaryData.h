@@ -35,6 +35,11 @@
 //       std::string id  = r.GetString("items.0.id");
 //     }
 //
+//   鍵（key）を渡すと、検査用の値に鍵を混ぜる。鍵を知らないと検査用の値を作り直せないので、
+//   中身の数字だけ書き換えると読めなくなる（スコアなどの書き換え対策）。
+//   ただし鍵は DLL の中にあるので、DLL を解析すれば作り直せる。「メモ帳やバイナリエディタで
+//   数字を変えるだけ」を防ぐ物で、暗号ではない（中身も読めば分かる）。
+//
 //   ファイルに書く・読むのは呼ぶ側（壊れない書き方は OS ごとに違うため）。
 //   純粋なバイト列の処理のため Windows 非依存。GoogleTestで単体検証できる。
 //============================================================
@@ -63,6 +68,13 @@ inline uint32_t BinCrc32(const uint8_t* data, size_t size, uint32_t crc = 0)
 	crc = ~crc;
 	for (size_t i = 0; i < size; ++i) crc = table.v[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
 	return ~crc;
+}
+
+// 鍵から、検査用の値の始めの値を作る（鍵なし＝0＝ふつうの CRC32）
+inline uint32_t BinKeySeed(const char* key)
+{
+	if (!key || !*key) return 0;
+	return BinCrc32((const uint8_t*)key, std::strlen(key), 0x9E3779B9u);
 }
 
 // 書く側と読む側で共有する決まり
@@ -125,7 +137,8 @@ public:
 	// 書いた物を、先頭と検査用の値で包んで返す。閉じ忘れた入れ物はここで閉じる。
 	//   magic       … 目印4文字（足りない分は空白）。読む側の Parse に同じ物を渡す
 	//   dataVersion … 中身の版。項目の意味を変えた時に上げ、読む側が読み替えに使う
-	std::vector<uint8_t> Result(const char* magic, uint32_t dataVersion) {
+	//   key         … 検査用の値に混ぜる鍵（nullptr＝混ぜない）。読む側の Parse に同じ物を渡す
+	std::vector<uint8_t> Result(const char* magic, uint32_t dataVersion, const char* key = nullptr) {
 		while (!m_open.empty()) Close();
 		std::vector<uint8_t> out;
 		out.reserve(BinFormat::kHeaderSize + m_body.size() + BinFormat::kCrcSize);
@@ -138,7 +151,7 @@ public:
 		uint8_t v[4]; PutU32(v, dataVersion);
 		out.insert(out.end(), v, v + 4);
 		out.insert(out.end(), m_body.begin(), m_body.end());
-		uint8_t c[4]; PutU32(c, BinCrc32(out.data(), out.size()));
+		uint8_t c[4]; PutU32(c, BinCrc32(out.data(), out.size(), BinKeySeed(key)));
 		out.insert(out.end(), c, c + 4);
 		return out;
 	}
@@ -203,9 +216,9 @@ public:
 		kBroken,       // 検査は通ったのに並びが壊れている。読めた所までは使える
 	};
 
-	// バイト列を読む。magic は書いた時と同じ目印4文字。
+	// バイト列を読む。magic・key は書いた時と同じ物（鍵が違うと kBadCrc）。
 	// kBroken 以外の失敗では何も持たない（中身を信用できないため）
-	Result Parse(const uint8_t* data, size_t size, const char* magic) {
+	Result Parse(const uint8_t* data, size_t size, const char* magic, const char* key = nullptr) {
 		m_values.clear();
 		m_dataVersion = 0;
 		if (!data || size < BinFormat::kHeaderSize + BinFormat::kCrcSize) return kTooShort;
@@ -217,7 +230,7 @@ public:
 		}
 		if (data[4] > BinFormat::kVersion) return kNewerFormat;
 		const size_t bodyEnd = size - BinFormat::kCrcSize;
-		if (GetU32(data + bodyEnd) != BinCrc32(data, bodyEnd)) return kBadCrc;
+		if (GetU32(data + bodyEnd) != BinCrc32(data, bodyEnd, BinKeySeed(key))) return kBadCrc;
 		m_dataVersion = GetU32(data + 5);
 		size_t i = BinFormat::kHeaderSize;
 		return ParseList(data, i, bodyEnd, "", false, 0) ? kOk : kBroken;

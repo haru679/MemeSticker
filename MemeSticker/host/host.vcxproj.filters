@@ -84,6 +84,9 @@
     <ClCompile Include="Launcher\StatusPanel.cpp">
       <Filter>Launcher</Filter>
     </ClCompile>
+    <ClCompile Include="Input\PadInput.cpp">
+      <Filter>Input</Filter>
+    </ClCompile>
     <ClCompile Include="Input\TextInput.cpp">
       <Filter>Input</Filter>
     </ClCompile>
@@ -169,6 +172,12 @@
     </ClInclude>
     <ClInclude Include="Launcher\StatusPanel.h">
       <Filter>Launcher</Filter>
+    </ClInclude>
+    <ClInclude Include="Input\PadCore.h">
+      <Filter>Input</Filter>
+    </ClInclude>
+    <ClInclude Include="Input\PadInput.h">
+      <Filter>Input</Filter>
     </ClInclude>
     <ClInclude Include="Input\TextInput.h">
       <Filter>Input</Filter>

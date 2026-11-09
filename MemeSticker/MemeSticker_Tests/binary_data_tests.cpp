@@ -228,3 +228,25 @@ TEST(BinaryData, ShortMagicIsPadded) {
 	EXPECT_EQ(r.Parse(bytes.data(), bytes.size(), "DD"), BinReader::kOk);
 	EXPECT_EQ(r.Parse(bytes.data(), bytes.size(), "DD  "), BinReader::kOk);
 }
+
+// 鍵を混ぜた物は、同じ鍵でしか読めない。鍵を知らずに中身を書き換えて検査用の値を
+// 付け直しても（鍵なしの CRC32 で作り直しても）読めない
+TEST(BinaryData, KeyedChecksumRejectsRewrite) {
+	BinWriter w;
+	w.Int("best", 12);
+	const auto bytes = w.Result("SGBS", 1, "secret");
+	BinReader r;
+	ASSERT_EQ(r.Parse(bytes.data(), bytes.size(), "SGBS", "secret"), BinReader::kOk);
+	EXPECT_EQ(r.GetInt("best"), 12);
+	EXPECT_EQ(r.Parse(bytes.data(), bytes.size(), "SGBS"), BinReader::kBadCrc);
+	EXPECT_EQ(r.Parse(bytes.data(), bytes.size(), "SGBS", "other"), BinReader::kBadCrc);
+
+	// 数字を 12 → 99 に書き換えて、鍵なしの検査用の値を付け直す
+	auto forged = bytes;
+	const size_t body = forged.size() - 4;
+	for (size_t i = 9; i + 8 <= body; ++i) if (forged[i] == 12) { forged[i] = 99; break; }
+	const uint32_t c = BinCrc32(forged.data(), body);
+	for (int i = 0; i < 4; ++i) forged[body + i] = (uint8_t)(c >> (8 * i));
+	EXPECT_EQ(r.Parse(forged.data(), forged.size(), "SGBS", "secret"), BinReader::kBadCrc);
+	EXPECT_FALSE(r.Has("best"));
+}

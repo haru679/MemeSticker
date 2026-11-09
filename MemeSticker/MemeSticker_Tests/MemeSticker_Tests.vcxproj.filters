@@ -45,6 +45,9 @@
     <ClCompile Include="binary_data_tests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="pad_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="TextInputTest.cpp">
       <Filter>tests</Filter>
     </ClCompile>

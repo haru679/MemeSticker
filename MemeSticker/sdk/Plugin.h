@@ -14,7 +14,7 @@
 // 基盤は「大きい版が同じで、DLLの小さい版が基盤以下」のDLLだけを読む（MsSdkIsCompatible）。
 // なのでDLLは、自分がビルドした SDK にある関数を、確かめずにそのまま使ってよい。
 #define MEMESTICKER_SDK_MAJOR 1
-#define MEMESTICKER_SDK_MINOR 3
+#define MEMESTICKER_SDK_MINOR 4
 #define MEMESTICKER_SDK_VERSION ((unsigned int)((MEMESTICKER_SDK_MAJOR << 16) | MEMESTICKER_SDK_MINOR))
 
 // DLLが自分の SDK の版を答える関数。実体は各DLLの.cppが dllexport で定義する
@@ -217,7 +217,47 @@ extern "C" {
         int  (*GetSurfaceLayer)(void* host, int surfaceId);
     };
 
-    // MsInputApi：入力：カーソル・ホイール・ボタンの専有・キーボードの受け取り
+    // ゲームパッドのボタン（MsPadState.buttons）。並びは Xbox のパッドの呼び名。
+    // DirectInput のパッドは機種でボタンの並びが違うので、A〜は「1番目のボタン〜」の意味しかない
+    //（方向＝十字キーとスティックは、どの機種でも同じ意味で取れる）。
+    enum MsPadButton : unsigned int {
+        MS_PAD_UP     = 1u << 0,   // 十字キー
+        MS_PAD_DOWN   = 1u << 1,
+        MS_PAD_LEFT   = 1u << 2,
+        MS_PAD_RIGHT  = 1u << 3,
+        MS_PAD_A      = 1u << 4,
+        MS_PAD_B      = 1u << 5,
+        MS_PAD_X      = 1u << 6,
+        MS_PAD_Y      = 1u << 7,
+        MS_PAD_LB     = 1u << 8,
+        MS_PAD_RB     = 1u << 9,
+        MS_PAD_BACK   = 1u << 10,
+        MS_PAD_START  = 1u << 11,
+        MS_PAD_LSTICK = 1u << 12,  // スティックの押し込み
+        MS_PAD_RSTICK = 1u << 13,
+    };
+
+    // MsPadState.kind：どの仕組みで読んだパッドか
+    enum MsPadKind : int {
+        MS_PAD_NONE        = 0,
+        MS_PAD_XINPUT      = 1,   // Xbox のパッドと、その互換の物
+        MS_PAD_DIRECTINPUT = 2,   // それ以外（古いパッド・PlayStation のパッドなど）
+    };
+
+    // ゲームパッドの今の状態。DLL は size に sizeof(MsPadState) を入れてから GetPad に渡す
+    //（後の版で後ろに項目が足されても、基盤は size の分だけ書くので古いDLLを壊さない）。
+    struct MsPadState {
+        unsigned int size;
+        int   kind;            // MsPadKind
+        unsigned int buttons;  // MsPadButton の組み合わせ（押している間 1）
+        // スティック：-1〜1。右と「下」が正（画面の座標と同じ向き）。
+        // 真ん中付近の遊び（デッドゾーン）は基盤が除いてある。斜めも長さ1まで
+        float lx, ly;
+        float rx, ry;
+        float lt, rt;          // トリガー：0〜1（DirectInput のパッドは 0 のまま）
+    };
+
+    // MsInputApi：入力：カーソル・ホイール・ボタンの専有・キーボードの受け取り・ゲームパッド
     struct MsInputApi {
         unsigned int size;
 
@@ -256,6 +296,19 @@ extern "C" {
         // Alt+Tab などで離れたら 0。
         // 全画面で遊ぶDLLは、これが 0 になったらポーズする（毎フレーム聞いてよい。軽い）。
         int  (*IsKeyboardFocused)(void* host);
+
+        //--- ゲームパッド（XInput・DirectInput）--------------------------------
+        // パッドの今の状態を out に書く（押した瞬間が要る時は、前回の状態と比べる）。
+        // キーと同じく、キーの宛先（フォーカス）を持っていて、オーバーレイが前面の時だけ受け取れる。
+        // 他のアプリを触っている間にパッドで動いてしまわないように（別のゲームを遊んでいるなど）。
+        //   index … 0〜＝つながっている順（XInput の物が先）。-1＝全部を合わせた物
+        //           （ボタンはどれかで押していれば押した扱い、スティックは一番倒れている物）
+        // 戻り値：1=受け取れた / 0=つながっていない / -1=つながっているが、今は受け取れない
+        //         （0 と -1 の時、out は size 以外を 0 にする）
+        // 基盤は、どれかのDLLが呼んでいる間だけ別の作業でパッドを見張る（呼ばれなくなって
+        // 数秒で止める）。毎フレーム呼んでよい（軽い）。押しても起こされはしないので、
+        // パッドを使うDLLは毎フレーム動く物（段階0）か固定型にする。
+        int  (*GetPad)(void* host, int index, MsPadState* out);
     };
 
     // MsTextApi：文字入力：IME・編集キー・クリップボード・カーソルの点滅
@@ -574,6 +627,7 @@ MS_SLOT(MsInputApi, GetCursorLocal, SetCursorVisible, 2);
 MS_SLOT(MsInputApi, GetCursorLocal, ClaimMouseButton, 3);
 MS_SLOT(MsInputApi, GetCursorLocal, TakeKeyboardFocus, 4);
 MS_SLOT(MsInputApi, GetCursorLocal, IsKeyboardFocused, 5);
+MS_SLOT(MsInputApi, GetCursorLocal, GetPad, 6);
 // MsTextApi
 MS_SLOT(MsTextApi, BeginTextInput, BeginTextInput, 0);
 MS_SLOT(MsTextApi, BeginTextInput, EndTextInput, 1);

@@ -239,6 +239,9 @@ public:
         m_isKeyboardFocused = std::move(isFocused);
     }
 
+    // ゲームパッドの読み口（ホスト側の手段）。index は GetPad と同じ。戻り値：つながっていたか
+    void SetPadSource(std::function<bool(int index, MsPadState& out)> fn) { m_padSource = std::move(fn); }
+
     // 文字入力の受付（ホストのウィンドウ側）を差す。LoadAll より先に呼ぶこと。
     // 差していなければ文字入力の窓口は何もしない（無くても動く）。
     void SetTextInput(TextInput* textInput) { m_textInput = textInput; }
@@ -381,6 +384,7 @@ private:
     static int   ApiClaimMouseButton(void* host, int vk, int claim);
     static int   ApiTakeKeyboardFocus(void* host, int surfaceId);
     static int   ApiIsKeyboardFocused(void* host);
+    static int   ApiGetPad(void* host, int index, MsPadState* out);
     static int   ApiLoadFont(void* host, const char* utf8Path, int px);
 
     // plugins\ 以下を再帰的に潜り、見つかった *.dll をすべてロードする
@@ -451,6 +455,7 @@ private:
     std::function<void(bool)> m_setCursorVisible;
     std::function<bool(bool)> m_takeKeyboard;    // キーボードの受け取り（ホスト側の手段）
     std::function<bool()> m_isKeyboardFocused;
+    std::function<bool(int, MsPadState&)> m_padSource;
     std::function<bool(const std::string&, std::string&)> m_openFileDialog;
 
     // カーソルを消したプラグイン（0=誰も消していない）。

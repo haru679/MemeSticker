@@ -30,6 +30,7 @@
 #include "FontLibrary.h"
 #include "HostUiStyle.h"
 #include "TextInput.h"
+#include "PadInput.h"
 #include "Launcher.h"
 #include "HotkeyManager.h"
 #include "HotkeyPanel.h"
@@ -76,6 +77,7 @@ namespace {
 	RenderManager  g_renderManager;   // 描画の実体（台帳から分離）
 	PluginManager  g_pluginManager;
 	TextInput      g_textInput;              // テキスト入力（ホストもDLLも使う）
+	PadInput       g_pads;                   // ゲームパッド（DLL が GetPad を呼んでいる間だけ見張る）
 	Launcher       g_launcher;               // プラグイン操作UI
 	HotkeyManager  g_hotkeys;                // ホットキーの一覧と判定
 	HotkeyPanel    g_hotkeyPanel;            // キーコンフィグ画面
@@ -1147,6 +1149,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 			}
 		}
 		return TRUE;
+	case WM_DEVICECHANGE:
+		// 機器の抜き差し。DirectInput のパッドは探し直さないと見つからない（XInput は自分で見つける）
+		if (wParam == 0x0007 /* DBT_DEVNODES_CHANGED */) g_pads.DevicesChanged();
+		break;
 	case WM_DISPLAYCHANGE:
 	{
 		// 解像度変更 → 基準モニタ矩形を更新。台帳の真実は placement なので、
@@ -1631,6 +1637,9 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 			return GetForegroundWindow() == g_hFullWnd;
 		},
 		[]() { const HWND fg = GetForegroundWindow(); return fg == g_hWnd || (fg && fg == g_hFullWnd); });
+	// ゲームパッド。読むのは別の作業で、ここでは最後に読めた物を写すだけ
+	g_pads.SetWindow(g_hWnd);
+	g_pluginManager.SetPadSource([](int index, MsPadState& out) { return g_pads.Get(index, out); });
 	g_pluginManager.SetCursorVisibilitySink([](bool visible) {
 		g_cursorVisible = visible;
 		SetCursor(visible ? LoadCursor(nullptr, IDC_ARROW) : nullptr);
@@ -2089,6 +2098,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	WTSUnRegisterSessionNotification(g_hWnd);
 	if (g_displayNotify) UnregisterPowerSettingNotification(g_displayNotify);
 	if (g_waitTimer) CloseHandle(g_waitTimer);
+	g_pads.Stop();
 	g_assets.StopAsync();   // 作業スレッドを止めてから、起こす印を閉じる
 	if (g_assetEvent) CloseHandle(g_assetEvent);
 	g_assetEvent = nullptr;

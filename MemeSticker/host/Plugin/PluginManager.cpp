@@ -301,6 +301,29 @@ int PluginManager::ApiIsKeyboardFocused(void* host)
     return ld->manager->m_isKeyboardFocused() ? 1 : 0;
 }
 
+// ゲームパッド。キーと同じく、キーの宛先を持っていて、オーバーレイが前面の時だけ渡す
+int PluginManager::ApiGetPad(void* host, int index, MsPadState* out)
+{
+    if (!out) return 0;
+    const unsigned int size = out->size;   // DLL が知っている大きさ。これより後ろは書かない
+    MsPadState s{};
+    s.size = size;
+    int result = 0;
+    Loaded* ld = (Loaded*)host;
+    if (ld && ld->manager && ld->manager->m_padSource && ld->manager->m_padSource(index, s)) {
+        PluginManager* m = ld->manager;
+        const bool mine = ld->running && ld->visible && ld->surfaces &&
+            ld->surfaces->FocusedPluginId() == ld->pluginId &&
+            m->m_isKeyboardFocused && m->m_isKeyboardFocused();
+        if (mine) result = 1;
+        else { s = MsPadState{}; result = -1; }
+    }
+    s.size = size;
+    const size_t n = size < sizeof(MsPadState) ? size : sizeof(MsPadState);
+    memcpy(out, &s, n);
+    return result;
+}
+
 int PluginManager::ButtonClaimOwner(int vk) const
 {
     const int slot = ButtonSlot(vk);
@@ -820,6 +843,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         .ClaimMouseButton = &PluginManager::ApiClaimMouseButton,
         .TakeKeyboardFocus = &PluginManager::ApiTakeKeyboardFocus,
         .IsKeyboardFocused = &PluginManager::ApiIsKeyboardFocused,
+        .GetPad = &PluginManager::ApiGetPad,
     };
     static const MsTextApi kTextApi = {
         .size = sizeof(MsTextApi),

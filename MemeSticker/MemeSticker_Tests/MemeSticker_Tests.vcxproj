@@ -144,6 +144,7 @@
     <ClCompile Include="input_tests.cpp" />
     <ClCompile Include="json_tests.cpp" />
     <ClCompile Include="json_writer_tests.cpp" />
+    <ClCompile Include="pad_tests.cpp" />
     <ClCompile Include="PluginSettingsTest.cpp" />
     <ClCompile Include="sdk_version_tests.cpp" />
     <ClCompile Include="ShellUiTest.cpp" />

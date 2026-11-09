@@ -1,10 +1,10 @@
 // ============================================================
-//  ShieldGuard（シールド）— キーだけで遊ぶ、待ち時間つぶしのミニゲーム
+//  ShieldGuard（シールド）— キーかパッドで遊ぶ、待ち時間つぶしのミニゲーム
 //
 //  真ん中のコアを、上下左右から飛んでくる弾から盾で守る。
-//    ・矢印キーか WASD で、盾をその向きへ回す（押した瞬間に向く）
+//    ・矢印キーか WASD で、盾をその向きへ回す（押した瞬間に向く）。パッドなら十字キーかスティック
 //    ・盾で受けると連続（コンボ）が1つ増える。コアに当たったら連続が0に戻るだけで、ゲームは止まらない
-//    ・一番長かった連続を best.txt に残す
+//    ・一番長かった連続を best.bin に残す（鍵つきのバイナリ。数字を書き換えると読めなくなる）
 //  ビルドや読み込みを待っている間に、集中していれば好きなだけ続けられる物にする。
 //  なので「反射神経の限界まで速くして必ず終わらせる」のではなく：
 //    ・速さと間は、連続 kRampCombo で「ええ感じの速さ」に達したら、そこで止める
@@ -28,6 +28,7 @@
 // ============================================================
 #include "Plugin.h"
 #include "InputState.h"
+#include "BinaryData.h"
 #include <windows.h>
 #include <cmath>
 #include <cstdio>
@@ -170,7 +171,8 @@ namespace {
 
 		int   combo = 0;
 		int   best = 0;
-		bool  bestDirty = false;    // まだ best.txt に書いていない
+		bool  bestDirty = false;    // まだ best.bin に書いていない
+		bool  oldBestToDelete = false;   // 前の版の best.txt から引き継いだ（書けたら消す）
 		bool  passedBest = false;   // この連続で best を超えた（「NEW BEST」は1回だけ）
 		float time = 0.0f;          // 遊んだ時間（止まっている間は進まない）
 		float nextArrive = 0.0f;    // 次の弾が盾に着く時刻
@@ -193,6 +195,11 @@ namespace {
 		// 音
 		int seBlock[kNotes] = {};
 		int seCombo = 0, seMiss = 0, seTurn = 0, seStart = 0, seBest = 0;
+
+		// パッド
+		bool  padSeen = false;      // パッドがつながっている（説明の文を替える）
+		unsigned int padButtons = 0;   // 前のフレームのボタン（押した瞬間を見るため）
+		int   padStickDir = -1;     // スティックで向いている向き（-1＝倒していない）
 	};
 
 	// --- 乱数（xorshift）--------------------------------------------------
@@ -209,22 +216,75 @@ namespace {
 	}
 
 	// --- 一番長かった連続の保存 -----------------------------------------------
-	std::string BestPath(ShieldState* st) { return st->dir + "\\best.txt"; }
+	// 鍵つきのバイナリで書く。文字で書くとメモ帳で数字を変えられるので、検査用の値に鍵を混ぜ、
+	// 中身を変えたら読めない（0 からになる）ようにする。鍵は DLL の中にあるので、解析されれば
+	// 破れる。「手軽な書き換え」を防ぐ物（BinaryData.h）。
+	const char* kBestMagic = "SGBS";
+	const char* kBestKey = "ShieldGuard/best/2f9c71";
+	const uint32_t kBestVersion = 1;
+
+	std::wstring BestPath(ShieldState* st) { return ToWide(st->dir + "\\best.bin"); }
+	std::wstring OldBestPath(ShieldState* st) { return ToWide(st->dir + "\\best.txt"); }
+
+	bool ReadAll(const std::wstring& path, std::vector<uint8_t>& out) {
+		FILE* f = nullptr;
+		if (_wfopen_s(&f, path.c_str(), L"rb") != 0 || !f) return false;
+		uint8_t buf[256];
+		size_t n = 0;
+		out.clear();
+		while ((n = fread(buf, 1, sizeof(buf), f)) > 0 && out.size() < 65536) out.insert(out.end(), buf, buf + n);
+		fclose(f);
+		return true;
+	}
+
 	void LoadBest(ShieldState* st) {
 		st->best = 0;
+		std::vector<uint8_t> bytes;
+		const std::wstring path = BestPath(st);
+		if (ReadAll(path, bytes)) {
+			BinReader r;
+			if (r.Parse(bytes.data(), bytes.size(), kBestMagic, kBestKey) == BinReader::kOk) {
+				const int v = r.GetInt("best");
+				if (v > 0 && v < 1000000) st->best = v;
+			}
+			else {
+				// 壊れた・書き換えられた。0 から始める。元の物は消さずに残す（後で何があったか見られるように）
+				MoveFileExW(path.c_str(), (path + L".broken").c_str(), MOVEFILE_REPLACE_EXISTING);
+			}
+			return;
+		}
+		// 前の版は best.txt に文字で書いていた。1回だけ引き継ぎ、best.bin に書けたら消す
 		FILE* f = nullptr;
-		if (_wfopen_s(&f, ToWide(BestPath(st)).c_str(), L"rb") != 0 || !f) return;
+		if (_wfopen_s(&f, OldBestPath(st).c_str(), L"rb") != 0 || !f) return;
 		int v = 0;
-		if (fscanf_s(f, "%d", &v) == 1 && v > 0 && v < 1000000) st->best = v;
+		if (fscanf_s(f, "%d", &v) == 1 && v > 0 && v < 1000000) {
+			st->best = v;
+			st->bestDirty = true;
+		}
 		fclose(f);
+		st->oldBestToDelete = true;
 	}
+
 	void SaveBest(ShieldState* st) {
-		if (!st->bestDirty) return;
+		if (!st->bestDirty && !st->oldBestToDelete) return;
+		BinWriter w;
+		w.Int("best", st->best);
+		const std::vector<uint8_t> bytes = w.Result(kBestMagic, kBestVersion, kBestKey);
+		// 一時ファイルに書いてから差し替える（書いている途中で落ちても、前の記録が残る）
+		const std::wstring path = BestPath(st), tmp = path + L".tmp";
 		FILE* f = nullptr;
-		if (_wfopen_s(&f, ToWide(BestPath(st)).c_str(), L"wb") != 0 || !f) return;
-		fprintf(f, "%d\n", st->best);
+		if (_wfopen_s(&f, tmp.c_str(), L"wb") != 0 || !f) return;
+		const bool written = fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
 		fclose(f);
+		if (!written || !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+			DeleteFileW(tmp.c_str());
+			return;
+		}
 		st->bestDirty = false;
+		if (st->oldBestToDelete) {
+			DeleteFileW(OldBestPath(st).c_str());
+			st->oldBestToDelete = false;
+		}
 	}
 
 	// --- 難しさ -----------------------------------------------------------
@@ -535,6 +595,33 @@ namespace {
 
 	bool Pressed(ShieldState* st, int a, int b) { return st->input.IsPressed(a) || st->input.IsPressed(b); }
 
+	// パッドのこのフレームの入力。押した瞬間だけを返す（押しっぱなしで回り続けないように）
+	struct PadInputNow {
+		unsigned int pressed = 0;   // 押した瞬間のボタン
+		int stickTurn = -1;         // スティックが新しい向きへ倒れた時、その向き
+	};
+	PadInputNow ReadPad(ShieldState* st) {
+		PadInputNow now;
+		MsPadState p{};
+		p.size = sizeof(p);
+		const int r = st->host->input->GetPad ? st->host->input->GetPad(st->host->host, -1, &p) : 0;
+		if (r != 0) st->padSeen = true;
+		now.pressed = p.buttons & ~st->padButtons;
+		st->padButtons = p.buttons;
+		// スティック：深く倒したら向きを決め、浅く戻したら離した扱い（境目で向きがばたつかないように）。
+		// 倒したまま回した時は、斜めを越えた所で隣の向きに変わる
+		const float len = std::sqrt(p.lx * p.lx + p.ly * p.ly);
+		int dir = st->padStickDir;
+		if (len < 0.35f) dir = -1;
+		else if (len > 0.6f) {
+			if (std::fabs(p.lx) > std::fabs(p.ly)) dir = p.lx > 0.0f ? kRight : kLeft;
+			else dir = p.ly > 0.0f ? kDown : kUp;
+		}
+		if (dir != -1 && dir != st->padStickDir) now.stickTurn = dir;
+		st->padStickDir = dir;
+		return now;
+	}
+
 	void Shield_OnUpdate(void* self, double deltaMs) {
 		ShieldState* st = (ShieldState*)self;
 		float dt = (float)(deltaMs / 1000.0);
@@ -553,11 +640,13 @@ namespace {
 		st->paused = !focused && st->started;
 		if (st->paused) SaveBest(st);   // 離れた間に閉じられても残るように
 
+		const PadInputNow pad = ReadPad(st);
+
 		if (st->input.IsPressed(VK_ESCAPE)) {
 			if (st->host->system->RequestStop) st->host->system->RequestStop(st->host->host);
 		}
 		else if (!st->started) {
-			if (Pressed(st, VK_SPACE, VK_RETURN)) {
+			if (Pressed(st, VK_SPACE, VK_RETURN) || (pad.pressed & (MS_PAD_A | MS_PAD_START))) {
 				st->started = true;
 				ResetFlow(st, 1.2f);
 				Play(st, st->seStart);
@@ -568,6 +657,11 @@ namespace {
 			if (Pressed(st, VK_RIGHT, 'D')) TurnShield(st, kRight);
 			if (Pressed(st, VK_DOWN, 'S'))  TurnShield(st, kDown);
 			if (Pressed(st, VK_LEFT, 'A'))  TurnShield(st, kLeft);
+			if (pad.pressed & MS_PAD_UP)    TurnShield(st, kUp);
+			if (pad.pressed & MS_PAD_RIGHT) TurnShield(st, kRight);
+			if (pad.pressed & MS_PAD_DOWN)  TurnShield(st, kDown);
+			if (pad.pressed & MS_PAD_LEFT)  TurnShield(st, kLeft);
+			if (pad.stickTurn >= 0)         TurnShield(st, pad.stickTurn);
 			StepPlay(st, dt);
 			StepEffects(st, dt);
 		}
@@ -759,10 +853,10 @@ namespace {
 			TextCenter(dc, "シールド", kW / 2, kCy - 100, kInk);
 			Font(dc, 0);
 			const int h = TextH(dc) + 4;
-			TextCenter(dc, "↑ ↓ ← →  か  W A S D", kW / 2, kCy + 30, kAccent);
+			TextCenter(dc, st->padSeen ? "↑ ↓ ← →・W A S D・パッド" : "↑ ↓ ← →  か  W A S D", kW / 2, kCy + 30, kAccent);
 			TextCenter(dc, "盾を向けて、コアを守る", kW / 2, kCy + 30 + h, kDim);
 			TextCenter(dc, "外しても続く。連続を伸ばそう", kW / 2, kCy + 30 + h * 2, kDim);
-			TextCenter(dc, "Space で始める", kW / 2, kCy + 30 + h * 3 + 8, kInk);
+			TextCenter(dc, st->padSeen ? "Space か A で始める" : "Space で始める", kW / 2, kCy + 30 + h * 3 + 8, kInk);
 		}
 		else if (st->paused) {
 			panel();
