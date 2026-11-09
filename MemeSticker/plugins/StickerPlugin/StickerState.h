@@ -93,6 +93,7 @@ struct StickerState {
 	bool shownValid = false;
 	std::string message;             // 直前の操作の結果
 	std::string managerHint, editorHint;   // カーソルを乗せている物の説明
+	UiButton btnPresetKey;           // 選んだプリセットに「キーを付ける」（詳細欄の中。位置は描く時に決まる）
 
 	// 画面上の貼った物を押した時（離した時に、クリック・移動・基準の付け替えを判断する）
 	int       pressHostId = 0;
@@ -137,8 +138,23 @@ struct StickerState {
 	UiTextField nameField, scaleField, actionField, libSearch;
 	UiDropdown clickDrop;            // 機能：クリックした時にすること
 	UiButton btnPick, btnBrowseAction, btnCreate, btnDeleteSticker, btnImportSticker, btnOpenFolder, btnRescan, btnLibSort;
+	UiButton btnEditSticker, btnCancelEdit;
 	int   libSort = 0;               // 0=新しい順 / 1=名前順
 	int   selSticker = -1;           // 選んでいる自分のステッカー（stickers の添字）
+	int   editSticker = -1;          // 上の欄で直している自分のステッカー（-1=新しく作る）
+	unsigned long long lastLibClickMs = 0;   // 一覧のダブルクリック（同じ行を続けて押したら編集）
+	int   lastLibClickRow = -1;
+	// プレビュー：選んだ画像（まだステッカーになっていない物）は、基盤に別の作業で読んでもらう
+	std::string previewPath;
+	int   previewTex = 0;
+	bool  previewLoading = false;
+	// プレビューの右（画面の中での大きさ）：見る画面の大きさと、掴んで動かした位置（画面の幅・高さに対する真ん中の割合）
+	UiDropdown monitorDrop;
+	// 動かした後の真ん中の位置（画面の幅・高さに対する割合）。画面の外に出ると負や1超えになる
+	float previewCX = 0.0f, previewCY = 0.0f;
+	bool  previewMoved = false;   // false＝まだ動かしていない（決まった所に置く）
+	bool  previewDragging = false;
+	int   previewGrabX = 0, previewGrabY = 0;
 	std::vector<int> libView;        // 一覧の行 → stickers の添字
 	UiList   libList;
 

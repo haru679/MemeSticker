@@ -14,7 +14,7 @@
 // 基盤は「大きい版が同じで、DLLの小さい版が基盤以下」のDLLだけを読む（MsSdkIsCompatible）。
 // なのでDLLは、自分がビルドした SDK にある関数を、確かめずにそのまま使ってよい。
 #define MEMESTICKER_SDK_MAJOR 1
-#define MEMESTICKER_SDK_MINOR 2
+#define MEMESTICKER_SDK_MINOR 3
 #define MEMESTICKER_SDK_VERSION ((unsigned int)((MEMESTICKER_SDK_MAJOR << 16) | MEMESTICKER_SDK_MINOR))
 
 // DLLが自分の SDK の版を答える関数。実体は各DLLの.cppが dllexport で定義する
@@ -80,6 +80,9 @@ extern "C" {
         // 以降の DrawText・DrawTextColor・TextHeight・TextWidth に効く。OnDraw のたびに 0 から始まる。
         // 知らない番号は 0 と同じ。古い基盤では nullptr（基盤の文字だけ）。
         void (*SetFont)(void* impl, int fontId);
+        // 描く範囲を絞る（ローカル座標）。範囲の外にはみ出した分は描かない（見切れる）。
+        // nullptr で戻す。OnDraw のたびに絞っていない状態から始まる。古い基盤では nullptr
+        void (*SetClip)(void* impl, const RECT* local);
     };
 
     //------------------------------------------------------------
@@ -453,6 +456,12 @@ extern "C" {
         // AddHotkey で足したホットキーを消す（hotkey.json の物は消せない）。
         // 戻り値：1=消した / 0=見つからない
         int  (*RemoveHotkey)(void* host, const char* id);
+
+        // 基盤のキー設定を開き、自分のホットキー id の行を「キーを押す」待ちにする。
+        // DLL の画面に「キーを付ける」ボタンを置いて、押した人をそのまま付ける所まで連れて行くため
+        //（キーを決めるのはユーザーなので、DLL が直接キーを入れる窓口は無い）。
+        // 戻り値：1=開いた / 0=その id が無い
+        int  (*OpenHotkeySettings)(void* host, const char* id);
     };
 
     // AddHotkey の flags（hotkey.json の同じ名前の項目と同じ意味）
@@ -460,6 +469,9 @@ extern "C" {
         MS_HOTKEY_WHILE_STOPPED    = 1u << 0,   // 止まっている間も受け取る（押すと起動する）
         MS_HOTKEY_EXCLUSIVE        = 1u << 1,   // 同じキーの後ろの項目へ流さない
         MS_HOTKEY_DELIVER_ON_START = 1u << 2,   // 押して起動した直後にも OnHotkey を配る
+        // キーが付いていない間は、キー設定の一覧に出さない（OpenHotkeySettings で開いた時の待機中だけ出る）。
+        // 数の多い物（プリセットごとのキーなど）を、使う物だけ一覧に並べるため
+        MS_HOTKEY_HIDE_UNASSIGNED  = 1u << 3,
     };
 
     // 根っこ。プラグインごとに1つ。表は全プラグインで共通。
@@ -596,6 +608,7 @@ MS_SLOT(MsSystemApi, RequestStop, GetPluginDir, 2);
 MS_SLOT(MsSystemApi, RequestStop, GetHotkeyText, 3);
 MS_SLOT(MsSystemApi, RequestStop, AddHotkey, 4);
 MS_SLOT(MsSystemApi, RequestStop, RemoveHotkey, 5);
+MS_SLOT(MsSystemApi, RequestStop, OpenHotkeySettings, 6);
 // HostApi
 MS_SLOT(HostApi, surface, surface, 0);
 MS_SLOT(HostApi, surface, input, 1);
@@ -613,6 +626,7 @@ MS_SLOT(DrawContext, FillRect, TextWidth, 4);
 MS_SLOT(DrawContext, FillRect, DrawImageEx, 5);
 MS_SLOT(DrawContext, FillRect, DrawTextColor, 6);
 MS_SLOT(DrawContext, FillRect, SetFont, 7);
+MS_SLOT(DrawContext, FillRect, SetClip, 8);
 // IPlugin
 MS_SLOT(IPlugin, OnInit, OnInit, 0);
 MS_SLOT(IPlugin, OnInit, OnShutdown, 1);

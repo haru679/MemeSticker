@@ -70,6 +70,18 @@ static int HostTextWidth(void* impl, const char* utf8)
 	return br->font->MeasureWidth(w.c_str());
 }
 
+// DrawContext.SetClip の実体。ローカル座標の範囲の外には描かない（nullptr で戻す）
+static void HostSetClip(void* impl, const RECT* local)
+{
+	DrawBridge* br = (DrawBridge*)impl;
+	if (!local) { br->renderer->SetDrawClip(nullptr); return; }
+	const RECT abs = {
+		br->absRect.left + local->left, br->absRect.top + local->top,
+		br->absRect.left + local->right, br->absRect.top + local->bottom
+	};
+	br->renderer->SetDrawClip(&abs);
+}
+
 // DrawContext.SetFont の実体。以降の文字の描画・高さ・幅がこのフォントになる。
 static void HostSetFont(void* impl, int fontId)
 {
@@ -161,7 +173,9 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.DrawImageEx = HostDrawImageEx;
 			dc.DrawTextColor = HostDrawTextColor;
 			dc.SetFont = HostSetFont;
+			dc.SetClip = HostSetClip;
 			s.onDrawHost(&dc);
+			renderer.SetDrawClip(nullptr);   // 絞ったまま返されても、次のサーフェスに残さない
 		}
 		else if (s.plugin && s.plugin->OnDraw) {
 			// プラグインに委譲。ローカル→絶対の橋渡しを impl に載せる
@@ -179,7 +193,9 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.DrawImageEx = HostDrawImageEx;
 			dc.DrawTextColor = HostDrawTextColor;
 			dc.SetFont = HostSetFont;
+			dc.SetClip = HostSetClip;
 			s.plugin->OnDraw(s.plugin->self, s.pluginSurfaceId, &dc);
+			renderer.SetDrawClip(nullptr);
 		}
 		else {
 			// 色版（デバッグ用）

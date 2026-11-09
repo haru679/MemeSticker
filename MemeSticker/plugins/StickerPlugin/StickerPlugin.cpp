@@ -83,6 +83,10 @@ static void Sticker_OnInit(void* self, const HostApi* host) {
 	st->selLayout = -1;
 	st->selPreset = -1;
 	st->selSticker = -1;
+	st->editSticker = -1;
+	st->previewPath.clear();
+	st->previewTex = 0;
+	st->previewLoading = false;
 	st->armed = nullptr;
 	st->panelDrag[0] = st->panelDrag[1] = -1;
 
@@ -91,6 +95,13 @@ static void Sticker_OnInit(void* self, const HostApi* host) {
 
 	st->managerHostId = host->surface->CreateSurface(host->host, kManager, Placement{ Anchor::TopLeft, 60, 60, kManagerW, kManagerH });
 	st->editorHostId = host->surface->CreateSurface(host->host, kEditor, Placement{ Anchor::TopLeft, 60 + kManagerW + 20, 60, kEditorW, kEditorH });
+
+	// 文字の大きさの役割（基盤の画面と同じ：見出し 20・読ませる文 16・補足 14。本文は基盤の文字の 18）
+	if (host->asset->LoadFont) {
+		st->style.fontTitle = host->asset->LoadFont(host->host, "", 20);
+		st->style.fontText  = host->asset->LoadFont(host->host, "", 16);
+		st->style.fontSmall = host->asset->LoadFont(host->host, "", 14);
+	}
 
 	LayoutManagerPanel(st);
 
@@ -206,7 +217,13 @@ static void Sticker_OnUpdate(void* self, double deltaMs) {
 	StickerState* st = (StickerState*)self;
 
 	// 基盤が読み終えた画像を受け取る（GIF のコマも分かるので、アニメの前に）
-	if (PollTextures(st) && st->host->time->RequestRedraw) st->host->time->RequestRedraw(st->host->host);
+	bool texReady = PollTextures(st);
+	if (st->previewLoading && st->host->asset->GetImageState
+		&& st->host->asset->GetImageState(st->host->host, st->previewTex) != 0) {
+		st->previewLoading = false;   // 選んだ画像のプレビューが読み終わった
+		texReady = true;
+	}
+	if (texReady && st->host->time->RequestRedraw) st->host->time->RequestRedraw(st->host->host);
 
 	int wakeMs = AdvanceAnimations(st, deltaMs);
 

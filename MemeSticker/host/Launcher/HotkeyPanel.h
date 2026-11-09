@@ -91,6 +91,10 @@ public:
     // 一覧を取り直す。プラグインの読み込み・アンロードの後に呼ぶ。
     void RefreshRows();
 
+    // 画面を出し、その機能の行を選んで「キーを押す」待ちにする（DLL の「キーを付ける」ボタンから）。
+    // 検索・表示の絞り込みは解いて、行が見える所までスクロールする。無い機能なら false
+    bool OpenAt(int owner, const std::string& id);
+
     // 「実行」を押した時に呼ぶ処理（main がホットキーを押したのと同じ経路で実行する）
     using RunFn = std::function<void(int owner, const std::string& id)>;
     void SetOnRun(RunFn fn) { m_onRun = std::move(fn); }

@@ -9,6 +9,54 @@
 #include <algorithm>
 #include <cstdio>
 
+// 貼るタブ：一覧を伸ばした分、下の部品（ボタン・選んだ1枚の設定）を下げる量
+static const int kPlaceDy = 134;
+
+// プレビューで見る画面の大きさ（0 はこのPCの画面）
+static const int kMonitorSize[kMonitorCount][2] = { { 0, 0 }, { 1366, 768 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } };
+
+// プレビューの右の並び：画面の枠と、その中のステッカー（描く時と掴む時で同じ計算を使う）
+struct PreviewGeo { RECT scr; RECT stk; int sw, sh, pw, ph; bool has; };
+static PreviewGeo PreviewGeometry(StickerState* st, float scale) {
+	PreviewGeo g{};
+	const int sel = st->monitorDrop.selected;
+	g.sw = kMonitorSize[sel][0];
+	g.sh = kMonitorSize[sel][1];
+	if (g.sw <= 0 || g.sh <= 0) {
+		if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &g.sw, &g.sh);
+		if (g.sw <= 0 || g.sh <= 0) { g.sw = 1920; g.sh = 1080; }
+	}
+	g.scr = UiFitRect(RECT{ 212, kPreviewY, kEditorW - 10, kPreviewY + kPreviewH }, g.sw, g.sh);
+	g.has = st->pickedW > 0 && st->pickedH > 0;
+	if (!g.has) return g;
+	g.pw = (int)(st->pickedW * scale);
+	g.ph = (int)(st->pickedH * scale);
+	// 縮めずに、画面と同じ比で描く（画面より大きければ枠からはみ出し、見切れて見える）
+	const float k = (float)(g.scr.right - g.scr.left) / g.sw;
+	int w = (int)(g.pw * k), h = (int)(g.ph * k);
+	if (w < 2) w = 2;
+	if (h < 2) h = 2;
+	const int sw = (int)(g.scr.right - g.scr.left), sh = (int)(g.scr.bottom - g.scr.top);
+	// 真ん中の位置（割合）。まだ動かしていなければ、収まるなら右下、収まらなければ真ん中
+	int cx, cy;
+	if (st->previewMoved) {
+		cx = (int)g.scr.left + (int)(st->previewCX * sw);
+		cy = (int)g.scr.top + (int)(st->previewCY * sh);
+	}
+	else if (w <= sw - 12 && h <= sh - 20) { cx = (int)g.scr.right - 10 - w / 2; cy = (int)g.scr.bottom - 12 - h / 2; }
+	else { cx = (int)(g.scr.left + g.scr.right) / 2; cy = (int)(g.scr.top + g.scr.bottom) / 2; }
+	// 画像の端が画面の端を越えるまで動かせる（大きい画像も、端まで見られるように）。
+	// ただし画面の中に必ず少し残す（見失わず、掴み直せるように）
+	const int keep = 16;
+	int left = cx - w / 2, top = cy - h / 2;
+	if (left > g.scr.right - keep) left = (int)g.scr.right - keep;
+	if (left + w < g.scr.left + keep) left = (int)g.scr.left + keep - w;
+	if (top > g.scr.bottom - keep) top = (int)g.scr.bottom - keep;
+	if (top + h < g.scr.top + keep) top = (int)g.scr.top + keep - h;
+	g.stk = RECT{ left, top, left + w, top + h };
+	return g;
+}
+
 // 貼った物の一覧に落とした時に入る行（0〜件数。件数＝一番下）。行の上半分なら手前、下半分なら奥に入る
 static int DropRow(StickerState* st, int my) {
 	const UiList& l = st->itemList;
@@ -31,24 +79,32 @@ void LayoutEditorPanel(StickerState* st) {
 	// 作るタブ
 	st->btnPick.rect = RECT{ 10, 84, 150, 112 };
 	st->scaleField.rect = RECT{ 200, kSizeRowY, 260, kSizeRowY + 26 };   // 横の位置は描く時に詰める
-	st->nameField.rect = RECT{ 10, 154, W - 10, 182 };
-	// 機能の枠（190〜290）：クリックした時 [することのプルダウン] ／ 開く物の欄と参照
-	st->clickDrop.rect = RECT{ 150, 222, 380, 248 };
+	st->nameField.rect = RECT{ 10, 308, W - 10, 336 };
+	// 機能の枠（344〜444）：クリックした時 [することのプルダウン] ／ 開く物の欄と参照
+	st->clickDrop.rect = RECT{ 150, 376, 380, 402 };
 	st->clickDrop.count = kClickKindCount;
 	st->clickDrop.rowHeight = 24;
 	st->clickDrop.limitBottom = kEditorH;
 	st->clickDrop.selected = kClickNone;
-	st->actionField.rect = RECT{ 150, 256, W - 90, 282 };
-	st->btnBrowseAction.rect = RECT{ W - 84, 256, W - 18, 282 };
-	st->btnCreate.rect = RECT{ 10, 298, W - 10, 328 };
-	st->libSearch.rect = RECT{ 10, 346, 240, 372 };
-	st->btnLibSort.rect = RECT{ W - 10 - 150, 348, W - 10, 370 };
-	st->libList.rect = RECT{ 10, 378, W - 10, 378 + 36 * 5 };
+	st->actionField.rect = RECT{ 150, 410, W - 90, 436 };
+	st->btnBrowseAction.rect = RECT{ W - 84, 410, W - 18, 436 };
+	st->btnCreate.rect = RECT{ 10, 452, W - 10, 482 };          // 直している時は左を「保存」、右を「取り消し」にする
+	st->btnCancelEdit.rect = RECT{ 310, 452, W - 10, 482 };
+	st->libSearch.rect = RECT{ 10, 500, 240, 526 };
+	st->btnLibSort.rect = RECT{ W - 10 - 150, 502, W - 10, 524 };
+	st->libList.rect = RECT{ 10, 532, W - 10, 532 + 36 * 4 };
 	st->libList.rowHeight = 36;
-	st->btnImportSticker.rect = RECT{ 10, 566, 110, 592 };
-	st->btnOpenFolder.rect = RECT{ 116, 566, 246, 592 };
-	st->btnRescan.rect = RECT{ 252, 566, 332, 592 };
-	st->btnDeleteSticker.rect = RECT{ W - 70, 566, W - 10, 592 };
+	st->btnImportSticker.rect = RECT{ 10, 684, 110, 710 };
+	st->btnOpenFolder.rect = RECT{ 116, 684, 246, 710 };
+	st->btnRescan.rect = RECT{ 252, 684, 332, 710 };
+	st->btnEditSticker.rect = RECT{ W - 140, 684, W - 76, 710 };
+	st->btnDeleteSticker.rect = RECT{ W - 70, 684, W - 10, 710 };
+	// プレビューで見る画面の大きさ（右の枠の下）
+	st->monitorDrop.rect = RECT{ W - 10 - 170, kPreviewY + kPreviewH + 2, W - 10, kPreviewY + kPreviewH + 26 };
+	st->monitorDrop.count = kMonitorCount;
+	st->monitorDrop.rowHeight = 24;
+	st->monitorDrop.limitBottom = kEditorH;
+	st->monitorDrop.selected = 0;
 	st->scaleField.text = "1.0";
 	st->scaleField.maxChars = 8;
 	st->scaleField.allowIme = false;
@@ -63,28 +119,29 @@ void LayoutEditorPanel(StickerState* st) {
 	st->btnOthers.rect = RECT{ W - 80 - 6 - 124, 84, W - 80 - 6, 112 };
 	st->btnSave.rect = RECT{ W - 80, 84, W - 10, 112 };
 	st->searchField.rect = RECT{ 10, 142, 240, 168 };
-	st->placeLibList.rect = RECT{ 10, 172, 240, 172 + 34 * 4 };
+	st->placeLibList.rect = RECT{ 10, 172, 240, 172 + 34 * 8 };
 	st->placeLibList.rowHeight = 34;
-	st->itemList.rect = RECT{ 252, 142, W - 10, 142 + 28 * 6 };
+	st->itemList.rect = RECT{ 252, 142, W - 10, 142 + 28 * 10 };
 	st->itemList.rowHeight = 28;
-	st->btnAdd.rect = RECT{ 10, 318, 240, 346 };
-	st->btnRemoveItem.rect = RECT{ 252, 318, 318, 346 };
-	st->btnFront.rect = RECT{ 324, 318, 404, 346 };
-	st->btnBack.rect = RECT{ 410, 318, W - 10, 346 };
+	const int D = kPlaceDy;   // 一覧を伸ばした分、下の部品を下げる
+	st->btnAdd.rect = RECT{ 10, 318 + D, 240, 346 + D };
+	st->btnRemoveItem.rect = RECT{ 252, 318 + D, 318, 346 + D };
+	st->btnFront.rect = RECT{ 324, 318 + D, 404, 346 + D };
+	st->btnBack.rect = RECT{ 410, 318 + D, W - 10, 346 + D };
 	// 選んだ1枚の設定（枠で囲む）
-	st->anchorDrop.rect = RECT{ 60, 386, 180, 412 };
+	st->anchorDrop.rect = RECT{ 60, 386 + D, 180, 412 + D };
 	st->anchorDrop.count = 9;
 	st->anchorDrop.rowHeight = 24;
 	st->anchorDrop.limitBottom = kEditorH;
-	st->xField.rect = RECT{ 210, 386, 280, 412 };
-	st->yField.rect = RECT{ 308, 386, 378, 412 };
-	st->btnAutoAnchor.rect = RECT{ 390, 386, W - 18, 412 };
-	st->itemScaleField.rect = RECT{ 60, 420, 130, 446 };
-	st->btnInteract[0].rect = RECT{ 206, 420, 266, 446 };
-	st->btnInteract[1].rect = RECT{ 266, 420, 326, 446 };
-	st->btnInteract[2].rect = RECT{ 326, 420, 416, 446 };
-	st->btnLayer[0].rect = RECT{ 60, 454, 150, 480 };
-	st->btnLayer[1].rect = RECT{ 150, 454, 240, 480 };
+	st->xField.rect = RECT{ 210, 386 + D, 280, 412 + D };
+	st->yField.rect = RECT{ 308, 386 + D, 378, 412 + D };
+	st->btnAutoAnchor.rect = RECT{ 390, 386 + D, W - 18, 412 + D };
+	st->itemScaleField.rect = RECT{ 60, 420 + D, 130, 446 + D };
+	st->btnInteract[0].rect = RECT{ 206, 420 + D, 266, 446 + D };
+	st->btnInteract[1].rect = RECT{ 266, 420 + D, 326, 446 + D };
+	st->btnInteract[2].rect = RECT{ 326, 420 + D, 416, 446 + D };
+	st->btnLayer[0].rect = RECT{ 60, 454 + D, 150, 480 + D };
+	st->btnLayer[1].rect = RECT{ 150, 454 + D, 240, 480 + D };
 	st->layoutNameField.maxChars = 32;
 	st->layoutNameField.accept = UiAcceptFileName;              // フォルダ名になる
 	st->searchField.maxChars = 32;
@@ -131,24 +188,73 @@ static void BuildLibView(StickerState* st) {
 static void UpdateCreateTab(StickerState* st, int mx, int my, bool down, bool pressed, bool released) {
 	std::string& hint = st->editorHint;
 	// プルダウンは他より先に見る。開いている間の押下は、下の部品に渡さない
+	st->monitorDrop.Update(mx, my, pressed);
+	if (st->monitorDrop.consumed) pressed = false;
+	if (st->monitorDrop.open || st->monitorDrop.hovered)
+		hint = "右のプレビューで見る画面の大きさ。ほかの大きさの画面だと、どのくらいに見えるかを確かめられます";
 	st->clickDrop.Update(mx, my, pressed);
 	if (st->clickDrop.consumed) pressed = false;
 	if (st->clickDrop.open || st->clickDrop.hovered)
 		hint = "クリックした時にすること。なし／開く（Webページ・ファイル・アプリ）";
 	const bool opens = st->clickDrop.selected == kClickOpen;
+	const bool editing = st->editSticker >= 0;
+	// 右のプレビューのステッカーは掴んで動かせる（大きさの感じを見るため。貼る位置とは関係ない）
+	{
+		float pv = 1.0f;
+		if (!ParseScale(st->scaleField.text, pv)) pv = 1.0f;
+		const PreviewGeo g = PreviewGeometry(st, pv);
+		if (pressed && g.has && UiHit(g.stk, mx, my) && UiHit(g.scr, mx, my)) {   // 見えている所だけ掴める
+			st->previewDragging = true;
+			st->previewGrabX = mx - (int)(g.stk.left + g.stk.right) / 2;
+			st->previewGrabY = my - (int)(g.stk.top + g.stk.bottom) / 2;
+			pressed = false;
+		}
+		if (st->previewDragging) {
+			if (!down) st->previewDragging = false;
+			else {
+				const float sw = (float)(g.scr.right - g.scr.left), sh = (float)(g.scr.bottom - g.scr.top);
+				st->previewCX = sw > 0 ? (mx - st->previewGrabX - g.scr.left) / sw : 0.5f;
+				st->previewCY = sh > 0 ? (my - st->previewGrabY - g.scr.top) / sh : 0.5f;
+				st->previewMoved = true;
+				// 端で止まったら、止まった所を掴み直す（戻す向きに動かした時に、すぐ付いてくるように）
+				const PreviewGeo m = PreviewGeometry(st, pv);
+				const int mcx = (int)(m.stk.left + m.stk.right) / 2, mcy = (int)(m.stk.top + m.stk.bottom) / 2;
+				st->previewCX = sw > 0 ? (mcx - g.scr.left) / sw : 0.5f;
+				st->previewCY = sh > 0 ? (mcy - g.scr.top) / sh : 0.5f;
+				st->previewGrabX = mx - mcx;
+				st->previewGrabY = my - mcy;
+			}
+		}
+		if (g.has && UiHit(g.scr, mx, my))
+			hint = "画面の中での大きさ。ステッカーは掴んで動かせます（見るためだけで、貼る位置には関係しません）";
+	}
+	// 直している時は、上の行が「編集中：名前」になり、画像のボタンはその右端の「画像を替える」になる
+	st->btnPick.rect = editing ? RECT{ kEditorW - 136, 87, kEditorW - 14, 109 } : RECT{ 10, 84, 150, 112 };
+	st->btnCreate.rect.right = editing ? 300 : kEditorW - 10;
 	st->scaleField.Update(mx, my, down, pressed, released);
 	st->nameField.Update(mx, my, down, pressed, released);
 	if (opens) st->actionField.Update(mx, my, down, pressed, released);
 	if (st->btnPick.Update(mx, my, down, pressed, released)) PickImage(st);
-	Hint(hint, st->btnPick, "ステッカーにする画像（PNG・JPG・GIF・BMP）を選びます。元の解像度のまま持ちます");
+	Hint(hint, st->btnPick, editing ? "このステッカーの画像を、別の画像に替えます（保存するまでは替わりません）"
+	                                : "ステッカーにする画像（PNG・JPG・GIF・BMP）を選びます。元の解像度のまま持ちます");
 	if (UiHit(st->scaleField.rect, mx, my)) hint = "基本の倍率。貼る時の倍率は、これにさらに掛かります";
-	if (UiHit(st->nameField.rect, mx, my)) hint = "ステッカーの名前。空なら画像のファイル名になります";
+	if (UiHit(st->nameField.rect, mx, my))
+		hint = editing ? "ステッカーの名前。変えると、このステッカーを貼っているレイアウトの中も一緒に変わります"
+		               : "ステッカーの名前。空なら画像のファイル名になります";
 	if (opens && UiHit(st->actionField.rect, mx, my))
 		hint = "クリックした時に開くWebページ（https://…）やファイル・アプリ";
 	if (opens && st->btnBrowseAction.Update(mx, my, down, pressed, released)) BrowseAction(st);
 	Hint(hint, st->btnBrowseAction, "クリックで開くファイル・アプリを選びます");
-	if (st->btnCreate.Update(mx, my, down, pressed, released)) CreateSticker(st);
-	Hint(hint, st->btnCreate, "選んだ画像からステッカーを作ります。できた物は下の一覧に入ります");
+	if (st->btnCreate.Update(mx, my, down, pressed, released)) {
+		if (editing) SaveEditedSticker(st);
+		else CreateSticker(st);
+	}
+	Hint(hint, st->btnCreate, editing ? "直した中身で、このステッカーを書き直します。貼ってある物にもすぐ効きます"
+	                                  : "選んだ画像からステッカーを作ります。できた物は下の一覧に入ります");
+	if (editing) {
+		if (st->btnCancelEdit.Update(mx, my, down, pressed, released)) { CancelEditSticker(st); st->message = "直すのをやめました"; }
+		Hint(hint, st->btnCancelEdit, "直した所を捨てて、新しく作る欄に戻します");
+	}
 
 	st->libSearch.Update(mx, my, down, pressed, released);
 	if (UiHit(st->libSearch.rect, mx, my)) hint = "名前の一部で絞り込みます";
@@ -157,7 +263,17 @@ static void UpdateCreateTab(StickerState* st, int mx, int my, bool down, bool pr
 	const bool inList = UiHit(st->libList.rect, mx, my) && my < UiListHotBottom(st->libList);
 	const int row = st->libList.Update(mx, my, pressed && inList);
 	if (!inList) st->libList.hoveredRow = -1;
-	if (row >= 0 && row < (int)st->libView.size()) { st->selSticker = st->libView[row]; ClearMessage(st); }
+	if (row >= 0 && row < (int)st->libView.size()) {
+		st->selSticker = st->libView[row];
+		ClearMessage(st);
+		// 同じ行を続けて押したら（ダブルクリック）、上の欄に読み込んで直す
+		const unsigned long long now = GetTickCount64();
+		if (row == st->lastLibClickRow && now - st->lastLibClickMs <= GetDoubleClickTime()) {
+			BeginEditSticker(st, st->selSticker);
+			st->lastLibClickRow = -1;
+		}
+		else { st->lastLibClickRow = row; st->lastLibClickMs = now; }
+	}
 	WheelList(st, st->libList, mx, my);
 	if (st->libList.hoveredRow >= 0 && st->libList.hoveredRow < (int)st->libView.size()) {
 		const Sticker& s = st->stickers[st->libView[st->libList.hoveredRow]];
@@ -179,6 +295,11 @@ static void UpdateCreateTab(StickerState* st, int mx, int my, bool down, bool pr
 		st->message = "読み直しました（" + std::to_string(added) + " 件追加）";
 	}
 	Hint(hint, st->btnRescan, "stickers\\ フォルダに入れた物を読み込みます");
+	if (st->btnEditSticker.Update(mx, my, down, pressed, released)) {
+		if (st->selSticker >= 0) BeginEditSticker(st, st->selSticker);
+		else st->message = "直すステッカーを選んでください";
+	}
+	Hint(hint, st->btnEditSticker, "選んだステッカーを上の欄に読み込んで、倍率・名前・機能・画像を直します（ダブルクリックでも）");
 	if (st->btnDeleteSticker.Update(mx, my, down, pressed, released)) DeleteSticker(st);
 	Hint(hint, st->btnDeleteSticker, "選んだステッカーを消します（2回押し。使っているレイアウトがあれば消せません）");
 }
@@ -296,7 +417,7 @@ static void UpdatePlaceTab(StickerState* st, int mx, int my, bool down, bool pre
 	if (st->btnAutoAnchor.Update(mx, my, down, pressed, released)) st->autoAnchor = !st->autoAnchor;
 	Hint(hint, st->btnAutoAnchor, "マウスで動かして離した時に、近い基準に付け替えます（画面の大きさが変わっても位置が崩れにくい）");
 	if (!full) {
-		if (UiHit(RECT{ 10, 418, kEditorW - 10, 482 }, mx, my))
+		if (UiHit(RECT{ 10, 418 + kPlaceDy, kEditorW - 10, 482 + kPlaceDy }, mx, my))
 			hint = "「使うだけ」で受け取ったレイアウトなので、倍率・触り方・層は変えられません";
 		return;
 	}
@@ -390,14 +511,110 @@ void TakeEditorResults(StickerState* st) {
 	else if (rs == UiTextField::kCanceled) st->shownValid = false;
 }
 
+// 市松模様（透明な所が分かるように）
+static void DrawChecker(const DrawContext* dc, const RECT& r) {
+	const int c = 8;
+	for (int y = (int)r.top; y < (int)r.bottom; y += c)
+		for (int x = (int)r.left; x < (int)r.right; x += c) {
+			const bool dark = (((x - (int)r.left) / c + (y - (int)r.top) / c) & 1) != 0;
+			const float v = dark ? 0.30f : 0.25f;
+			const RECT t{ x, y, x + c < (int)r.right ? x + c : (int)r.right, y + c < (int)r.bottom ? y + c : (int)r.bottom };
+			dc->FillRect(dc->impl, t, v, v, v, 1.0f);
+		}
+}
+
+// プレビューに使う画像（選んだ画像か、直しているステッカー）。無い・読み途中は 0
+static int PreviewTexture(StickerState* st, int& w, int& h) {
+	if (!st->pickedPath.empty() && st->pickedW > 0) {
+		w = st->pickedW; h = st->pickedH;
+		if (st->previewPath != st->pickedPath) {   // 選び直したら読み直す（同じ画像は基盤が使い回す）
+			st->previewPath = st->pickedPath;
+			st->previewTex = st->host->asset->LoadImageAsync
+				? st->host->asset->LoadImageAsync(st->host->host, st->pickedPath.c_str()) : 0;
+			st->previewLoading = st->previewTex > 0 && st->host->asset->GetImageState
+				&& st->host->asset->GetImageState(st->host->host, st->previewTex) == 0;
+		}
+		return st->previewLoading ? 0 : st->previewTex;
+	}
+	if (st->editSticker >= 0 && st->editSticker < (int)st->stickers.size()) {
+		Sticker& k = st->stickers[st->editSticker];
+		EnsureTexture(st, k);
+		w = k.srcW; h = k.srcH;
+		return (k.tex > 0 && !k.texLoading) ? k.tex : 0;
+	}
+	return 0;
+}
+
+// プレビュー：左は画像を枠に合わせて（何の画像か）、右は画面の中での大きさ（貼った時の大きさの感じ）
+static void DrawPreview(StickerState* st, const DrawContext* dc, float scale) {
+	const UiStyle& s = st->style;
+	const RECT left{ 10, kPreviewY, 200, kPreviewY + kPreviewH };
+	const RECT area{ 212, kPreviewY, kEditorW - 10, kPreviewY + kPreviewH };
+	int w = 0, h = 0;
+	const int tex = PreviewTexture(st, w, h);
+	DrawChecker(dc, left);
+	if (tex > 0 && w > 0 && h > 0 && dc->DrawImage) {
+		const RECT f = UiFitRect(RECT{ left.left + 6, left.top + 6, left.right - 6, left.bottom - 6 }, w, h);
+		dc->DrawImage(dc->impl, Placement{ Anchor::TopLeft, (int)f.left, (int)f.top, (int)(f.right - f.left), (int)(f.bottom - f.top) }, tex, 0);
+	}
+	else if (w <= 0) UiDrawSmall(dc, left, (int)left.left + 10, "画像を選ぶと、ここに出ます", s.faint, s);
+
+	// 画面の枠（見る画面の縦横の比のまま、右の場所に収める）とタスクバー
+	(void)area;
+	const PreviewGeo g = PreviewGeometry(st, scale);
+	Fill(dc, g.scr, UiColor{ 0.14f, 0.14f, 0.15f, 1 }, 1.0f);
+	Fill(dc, RECT{ g.scr.left, g.scr.bottom - 8, g.scr.right, g.scr.bottom }, UiColor{ 0.24f, 0.24f, 0.25f, 1 }, 1.0f);
+	UiDrawFrame(dc, g.scr, s.dim);
+	char cap[64];
+	if (g.has) {
+		// 画面の枠の外にはみ出した分は描かない（実際の画面でも見切れるので）
+		if (dc->SetClip) dc->SetClip(dc->impl, &g.scr);
+		if (tex > 0 && dc->DrawImage)
+			dc->DrawImage(dc->impl, Placement{ Anchor::TopLeft, (int)g.stk.left, (int)g.stk.top,
+				(int)(g.stk.right - g.stk.left), (int)(g.stk.bottom - g.stk.top) }, tex, 0);
+		else Fill(dc, g.stk, s.item, 1.0f);
+		if (st->previewDragging) UiDrawFrame(dc, g.stk, UiColor{ 1, 1, 1, 0.9f });
+		if (dc->SetClip) dc->SetClip(dc->impl, nullptr);
+		UiDrawFrame(dc, g.scr, s.dim);   // はみ出した画像に隠れた枠を描き直す
+		sprintf_s(cap, "幅の %d%%", (int)(g.pw * 100.0f / g.sw + 0.5f));
+	}
+	else cap[0] = '\0';
+	const RECT capRow{ 10, kPreviewY + kPreviewH + 2, kEditorW - 10, kPreviewY + kPreviewH + 26 };
+	UiDrawSmall(dc, capRow, 12, "画像", s.faint, s);
+	if (cap[0]) UiDrawSmall(dc, capRow, (int)g.scr.left, cap, s.dim, s);
+}
+
+// 見る画面のプルダウンの文字（0 はこのPCの画面の大きさ）
+static void MonitorLabels(StickerState* st, const char* out[kMonitorCount], std::string& self) {
+	int sw = 0, sh = 0;
+	if (st->host->surface->GetScreenSize) st->host->surface->GetScreenSize(st->host->host, &sw, &sh);
+	char buf[48];
+	sprintf_s(buf, "この画面 %d×%d", sw, sh);
+	self = buf;
+	static const char* const kFixed[] = { "", "1366×768", "1920×1080", "2560×1440", "3840×2160" };
+	out[0] = self.c_str();
+	for (int i = 1; i < kMonitorCount; ++i) out[i] = kFixed[i];
+}
+
 static void DrawCreateTab(StickerState* st, const DrawContext* dc) {
 	const UiStyle& s = st->style;
 	const int W = kEditorW;
-	const bool picked = !st->pickedPath.empty() && st->pickedW > 0;
+	const bool editing = st->editSticker >= 0 && st->editSticker < (int)st->stickers.size();
+	const bool picked = (!st->pickedPath.empty() || editing) && st->pickedW > 0;
 	BuildLibView(st);       // 作った・消した直後でも、今の中身で描く
 
-	UiDrawButton(dc, st->btnPick, "画像を選ぶ", s);
-	{
+	if (editing) {
+		// 直している時：上の行を「編集中：名前」の帯にして、右端に「画像を替える」
+		const RECT band{ 10, 84, W - 10, 112 };
+		Fill(dc, band, s.item, 0.6f);
+		UiDrawFrame(dc, band, s.accent);
+		std::string label = "編集中：" + st->stickers[st->editSticker].name;
+		if (!st->pickedPath.empty()) label += "（画像を替える）";
+		UiDrawTextClipped(dc, RECT{ band.left, band.top, st->btnPick.rect.left - 6, band.bottom }, label.c_str(), 8);
+		UiDrawButton(dc, st->btnPick, "画像を替える", s);
+	}
+	else {
+		UiDrawButton(dc, st->btnPick, "画像を選ぶ", s);
 		const RECT r{ st->btnPick.rect.right + 10, st->btnPick.rect.top, W - 10, st->btnPick.rect.bottom };
 		if (picked) {
 			const size_t sl = st->pickedPath.find_last_of("\\/");
@@ -405,6 +622,11 @@ static void DrawCreateTab(StickerState* st, const DrawContext* dc) {
 			UiDrawTextClipped(dc, r, file.c_str(), 0);
 		}
 		else DimIn(dc, "PNG・JPG・GIF・BMP", (int)r.left, r, s);
+	}
+	{
+		float pv = 1.0f;
+		if (!ParseScale(st->scaleField.text, pv)) pv = 1.0f;
+		DrawPreview(st, dc, pv);
 	}
 
 	// 「W × H px」の直後に「× [倍率]」、続けて仕上がりの大きさ。欄は文字の幅に合わせて詰める
@@ -429,7 +651,7 @@ static void DrawCreateTab(StickerState* st, const DrawContext* dc) {
 	UiDrawTextFieldHint(dc, st->nameField, "名前（空なら画像の名前）", s);
 	// 機能：きっかけ（クリックした時）→ すること。きっかけは行を足して広げる
 	{
-		const RECT box{ 10, 190, W - 10, 290 };
+		const RECT box{ 10, 344, W - 10, 444 };
 		Fill(dc, box, s.item, 0.25f);
 		UiDrawFrame(dc, box, Faded(s.dim, 0.35f));
 		const RECT head{ box.left, box.top + 2, box.right, box.top + 28 };
@@ -441,7 +663,11 @@ static void DrawCreateTab(StickerState* st, const DrawContext* dc) {
 			UiDrawButton(dc, st->btnBrowseAction, "参照", s);
 		}
 	}
-	DrawAccentButton(dc, st->btnCreate, "作る", picked, s);
+	if (editing) {
+		DrawAccentButton(dc, st->btnCreate, "保存", true, s);
+		UiDrawButton(dc, st->btnCancelEdit, "取り消し", s);
+	}
+	else DrawAccentButton(dc, st->btnCreate, "作る", picked, s);
 	Fill(dc, RECT{ 10, st->btnCreate.rect.bottom + 9, W - 10, st->btnCreate.rect.bottom + 10 }, s.dim, 0.3f);
 
 	UiDrawTextFieldHint(dc, st->libSearch, "ステッカーを探す", s);
@@ -454,6 +680,15 @@ static void DrawCreateTab(StickerState* st, const DrawContext* dc) {
 		DrawRowBack(dc, l, r, s);
 		RECT rr = ListRow(l, r);
 		if (!k.action.empty()) { DrawLinkMark(dc, (int)rr.right - 20, (rr.top + rr.bottom) / 2 - 6, s.accent); rr.right -= 26; }
+		if (st->libView[r] == st->editSticker) {
+			// 直している物に札（どれを直しているか、一覧でも分かるように）
+			const char* tag = "編集中";
+			const int tw = UiSmallWidth(dc, tag, s) + 12;
+			const RECT chip{ rr.right - tw - 6, rr.top + 8, rr.right - 6, rr.bottom - 8 };
+			UiDrawFrame(dc, chip, UiColor{ 1, 1, 1, 0.9f });
+			UiDrawSmall(dc, chip, (int)chip.left + 6, tag, UiColor{ 1, 1, 1, 1 }, s);
+			rr.right = chip.left - 4;
+		}
 		DrawImageRow(st, dc, rr, k, k.name.c_str(), false);
 	}
 	if (st->libView.empty()) {
@@ -465,20 +700,38 @@ static void DrawCreateTab(StickerState* st, const DrawContext* dc) {
 	UiDrawButton(dc, st->btnOpenFolder, "フォルダを開く", s);
 	UiDrawButton(dc, st->btnRescan, "Reload", s);
 	const bool sel = st->selSticker >= 0 && st->selSticker < (int)st->stickers.size() && !st->stickers[st->selSticker].removed;
+	const bool own = sel && st->stickers[st->selSticker].owner.empty();
+	DrawButtonEnabled(dc, st->btnEditSticker, "編集", own, s);
 	DrawButtonArmable(st, dc, st->btnDeleteSticker, "削除", sel);
 
 	const RECT area = DrawDetailFrame(st, dc, RECT{ 10, st->btnRescan.rect.bottom + 8, W - 10, kEditorH - 10 });
 	std::string text = st->editorHint;
-	if (text.empty() && sel) {
+	if (text.empty() && editing) text = "上の欄で直して「保存」。やめる時は「取り消し」";
+	else if (text.empty() && sel) {
 		const Sticker& k = st->stickers[st->selSticker];
 		char buf[96];
 		sprintf_s(buf, "%d × %d px  × %s", k.srcW, k.srcH, FormatScale(k.scale).c_str());
-		text = k.name + "  " + buf + (k.action.empty() ? std::string() : "\nクリックで開く：" + k.action);
+		text = k.name + "  " + buf + (k.action.empty() ? std::string() : "\nクリックで開く：" + k.action)
+			+ (own ? "\n「編集」かダブルクリックで、上の欄に読み込んで直せます" : "");
 	}
+	else if (text.empty()) text = "一覧で選ぶと、ここに中身が出ます";
+	UiFont(dc, s.fontText);   // 説明は読ませる文の大きさ
 	UiDrawTextWrapped(dc, area, text.c_str(), s.padX - 2);
+	UiFont(dc, 0);
 
-	// プルダウンは開くと他に重なるので最後に描く
-	UiDrawDropdown(dc, st->clickDrop, kClickKindLabel, s);
+	// プルダウンは開くと他に重なるので最後に描く（開いている方を後に）
+	{
+		const char* labels[kMonitorCount];
+		std::string self;
+		MonitorLabels(st, labels, self);
+		UiFont(dc, s.fontSmall);
+		if (!st->monitorDrop.open) UiDrawDropdown(dc, st->monitorDrop, labels, s);
+		UiFont(dc, 0);
+		UiDrawDropdown(dc, st->clickDrop, kClickKindLabel, s);
+		UiFont(dc, s.fontSmall);
+		if (st->monitorDrop.open) UiDrawDropdown(dc, st->monitorDrop, labels, s);
+		UiFont(dc, 0);
+	}
 }
 
 static void DrawPlaceTab(StickerState* st, const DrawContext* dc) {
@@ -567,7 +820,7 @@ static void DrawPlaceTab(StickerState* st, const DrawContext* dc) {
 	DrawButtonEnabled(dc, st->btnBack, "▼ 奥", it != nullptr, s);
 
 	// 選んだ1枚の設定（枠で囲む）
-	const RECT group{ 10, 356, W - 10, 490 };
+	const RECT group{ 10, 356 + kPlaceDy, W - 10, 490 + kPlaceDy };
 	Fill(dc, group, s.item, 0.25f);
 	UiDrawFrame(dc, group, Faded(s.dim, 0.35f));
 	if (!it) {

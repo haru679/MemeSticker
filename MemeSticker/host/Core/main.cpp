@@ -1592,6 +1592,11 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	g_settingsPanel.SetOnSaved([]() { g_notify.Show("設定を保存しました"); });
 	g_settingsPanel.SetOnQuit([]() { DestroyWindow(g_hWnd); });
 	g_hotkeyPanel.SetOnSaved([]() { g_notify.Show("キー設定を保存しました"); });
+	g_pluginManager.SetOpenHotkeySettings([](int owner, const std::string& id) {
+		const bool ok = g_hotkeyPanel.OpenAt(owner, id);
+		g_needsRedraw = true;
+		return ok;
+	});
 	g_hotkeyPanel.SetOnReload([]() {
 		g_pluginManager.Reload(g_pluginDir, g_surfaces, g_assets, g_audio);
 		g_launcher.Refresh();

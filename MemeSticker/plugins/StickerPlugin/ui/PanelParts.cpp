@@ -53,7 +53,7 @@ void DimIn(const DrawContext* dc, const char* text, int x, const RECT& row, cons
 
 // 1段目：画面の名前と、下の区切り線（基盤の画面と同じ形）
 void DrawTitleRow(const DrawContext* dc, int W, const char* title, const UiStyle& s) {
-	UiDrawTextIn(dc, RECT{ 10, 8, W - 10, 36 }, title, 2);
+	UiDrawTitle(dc, RECT{ 10, 8, W - 10, 36 }, title, s);
 	Fill(dc, RECT{ 10, kTitleBottom + 1, W - 10, kTitleBottom + 2 }, s.dim, 0.3f);
 }
 

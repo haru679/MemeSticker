@@ -418,6 +418,22 @@ void Renderer::SetClip(const RECT* clip)
 		if (r.right < r.left) r.right = r.left;     // 重なりが無ければ何も描かない
 		if (r.bottom < r.top) r.bottom = r.top;
 	}
+	m_clip = r;
+	m_context->RSSetScissorRects(1, &r);
+}
+
+void Renderer::SetDrawClip(const RECT* clip)
+{
+	if (!m_cur) return;
+	D3D11_RECT r = m_clip;
+	if (clip) {
+		if (clip->left > r.left) r.left = clip->left;
+		if (clip->top > r.top) r.top = clip->top;
+		if (clip->right < r.right) r.right = clip->right;
+		if (clip->bottom < r.bottom) r.bottom = clip->bottom;
+		if (r.right < r.left) r.right = r.left;
+		if (r.bottom < r.top) r.bottom = r.top;
+	}
 	m_context->RSSetScissorRects(1, &r);
 }
 

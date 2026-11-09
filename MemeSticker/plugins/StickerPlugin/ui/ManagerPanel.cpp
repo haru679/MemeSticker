@@ -196,6 +196,11 @@ void UpdateManager(StickerState* st, int mx, int my, bool down, bool pressed, bo
 		Hint(hint, st->btnPresetSave, "選んだプリセットを、今出しているレイアウトの組み合わせで上書きします");
 		if (st->btnPresetDelete.Update(mx, my, down, pressed, released)) DeletePreset(st);
 		Hint(hint, st->btnPresetDelete, "選んだプリセットを消します（2回押し。中のレイアウトは消えません）");
+		if (SelectedPreset(st)) {
+			// 説明は出さない（ボタンは詳細欄の中にあるので、説明に替わると押す前に消えてしまう）
+			if (st->btnPresetKey.Update(mx, my, down, pressed, released)) OpenPresetHotkey(st, st->selPreset);
+		}
+		else st->btnPresetKey.rect = RECT{};
 		if (st->btnPresetAdd.Update(mx, my, down, pressed, released)) AddPreset(st);
 		Hint(hint, st->btnPresetAdd, "今出しているレイアウトの組み合わせに、名前を付けて残します");
 		return;
@@ -271,8 +276,8 @@ static void DrawManagerRow(StickerState* st, const DrawContext* dc, const RECT& 
 static const char* ManagerUsage(StickerState* st) {
 	const bool canReorder = ManagerCanReorder(st);
 	if (st->mgrTab == 0)
-		return canReorder ? "● で切り替える（出せるプリセットは1つ。もう一度押すとしまう）。≡ を掴むと並べ替え。どのプリセットにも、キー設定でホットキーを付けられる。押して選ぶと、ここに中身が出ます"
-		                  : "● で切り替える（出せるプリセットは1つ。もう一度押すとしまう）。どのプリセットにも、キー設定でホットキーを付けられる。押して選ぶと、ここに中身が出ます";
+		return canReorder ? "● で切り替える（出せるプリセットは1つ。もう一度押すとしまう）。≡ を掴むと並べ替え。押して選ぶと、ここに中身が出て、切り替えるキーも付けられます"
+		                  : "● で切り替える（出せるプリセットは1つ。もう一度押すとしまう）。押して選ぶと、ここに中身が出て、切り替えるキーも付けられます";
 	return canReorder ? "● で出す／しまう（いくつでも重ねて出せる）。≡ を掴むと並べ替え（上ほど手前に重なる）。押して選ぶと、ここに中身が出ます"
 	                  : "● で出す／しまう（いくつでも重ねて出せる）。押して選ぶと、ここに中身が出ます";
 }
@@ -290,11 +295,22 @@ static void DrawManagerSelection(StickerState* st, const DrawContext* dc, const 
 	if (st->mgrTab == 0) {
 		const Preset* p = SelectedPreset(st);
 		if (!p) return;
-		const std::string key = PresetHotkeyText(st, st->selPreset);
-		const int kw = key.empty() ? 0 : TextW(dc, key.c_str()) + 8;
-		UiDrawTextClipped(dc, RECT{ area.left, y, area.right - kw, y + lh }, p->name.c_str(), s.padX - 2);
-		if (!key.empty()) UiDrawTextColored(dc, key.c_str(), (int)area.right - kw, y, s.dim);
-		y += lh + 6;
+		UiDrawTextClipped(dc, RECT{ area.left, y, area.right, y + lh }, p->name.c_str(), s.padX - 2);
+		y += lh + 2;
+		// キー：付いているキー（無ければ「なし」）と、キー設定へ連れて行くボタン
+		{
+			const std::string key = PresetHotkeyText(st, st->selPreset);
+			const RECT line{ area.left, y, area.right, y + lh + 4 };
+			const int kx = x + UiDrawSmall(dc, line, x, "キー", s.dim, s) + 10;
+			UiDrawTextColored(dc, key.empty() ? "なし" : key.c_str(), kx, UiTextTop(dc, line), key.empty() ? s.faint : UiColor{ 1, 1, 1, 1 });
+			const char* label = key.empty() ? "キーを付ける" : "キーを変える";
+			const int bw = UiSmallWidth(dc, label, s) + 20;
+			st->btnPresetKey.rect = RECT{ area.right - bw - 4, line.top, area.right - 4, line.bottom };   // 次の更新の当たり判定もこの位置
+			UiFont(dc, s.fontSmall);
+			UiDrawButton(dc, st->btnPresetKey, label, s);
+			UiFont(dc, 0);
+			y = (int)line.bottom + 6;
+		}
 		if (p->layouts.empty()) { UiDrawTextColored(dc, "（何も出さない）", x + 8, y, s.dim); return; }
 		for (const PresetEntry& e : p->layouts) {
 			if (y + lh > area.bottom) break;
@@ -440,9 +456,17 @@ void DrawManager(StickerState* st, const DrawContext* dc) {
 	const RECT box{ 10, st->btnPresetAdd.rect.bottom + 8, W - 10, H - 10 };
 	const RECT area = DrawDetailFrame(st, dc, box);
 	if (tab == 1 && st->exportPicking) DrawExportPicker(st, dc, area);
-	else if (!st->managerHint.empty()) UiDrawTextWrapped(dc, area, st->managerHint.c_str(), s.padX - 2);
+	else if (!st->managerHint.empty()) {
+		UiFont(dc, s.fontText);   // 説明は読ませる文の大きさ
+		UiDrawTextWrapped(dc, area, st->managerHint.c_str(), s.padX - 2);
+		UiFont(dc, 0);
+	}
 	else if (HasManagerSelection(st)) DrawManagerSelection(st, dc, area);
-	else UiDrawTextWrapped(dc, area, ManagerUsage(st), s.padX - 2);
+	else {
+		UiFont(dc, s.fontText);
+		UiDrawTextWrapped(dc, area, ManagerUsage(st), s.padX - 2);
+		UiFont(dc, 0);
+	}
 
 	// プルダウンは開くと他に重なるので最後に描く
 	if (tab == 1 && ManagerSelected(st)) {

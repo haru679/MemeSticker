@@ -48,16 +48,34 @@ static std::string PresetHotkeyId(const Preset& p) {
 	return "preset." + std::to_string(p.hk);
 }
 
-// キー設定の一覧に出す（足し直すと名前だけ入れ替わり、付いているキーはそのまま）
+// 基盤に知らせておく（足し直すと名前だけ入れ替わり、付いているキーはそのまま）。
+// キーが付くまではキー設定の一覧に出さない：「キーを付ける」で付けた物だけが並ぶ
 static void RegisterPresetHotkey(StickerState* st, const Preset& p) {
 	if (!st->host->system->AddHotkey) return;
 	const std::string name = "ステッカー：" + p.name;
 	const std::string desc = "ステッカーのプリセット「" + p.name + "」に切り替えます。今のプリセットなら、しまいます。";
-	st->host->system->AddHotkey(st->host->host, PresetHotkeyId(p).c_str(), name.c_str(), desc.c_str(), "", 0);
+	st->host->system->AddHotkey(st->host->host, PresetHotkeyId(p).c_str(), name.c_str(), desc.c_str(), "",
+		MS_HOTKEY_HIDE_UNASSIGNED);
 }
 
 void RegisterPresetHotkeys(StickerState* st) {
 	for (const Preset& p : st->presets) RegisterPresetHotkey(st, p);
+}
+
+void OpenPresetHotkey(StickerState* st, int index) {
+	if (index < 0 || index >= (int)st->presets.size()) return;
+	// 新しく付けるなら、付いている数を確かめる（変えるだけなら数は増えない）
+	if (PresetHotkeyText(st, index).empty()) {
+		int used = 0;
+		for (int i = 0; i < (int)st->presets.size(); ++i) if (!PresetHotkeyText(st, i).empty()) ++used;
+		if (used >= kPresetHotkeyMax) {
+			st->message = "プリセットのキーは " + std::to_string(kPresetHotkeyMax) + " 個までです（使わないキーをキー設定で Clear してください）";
+			return;
+		}
+	}
+	if (!st->host->system->OpenHotkeySettings
+		|| !st->host->system->OpenHotkeySettings(st->host->host, PresetHotkeyId(st->presets[index]).c_str()))
+		st->message = "キー設定を開けませんでした（基盤のキー設定から付けられます）";
 }
 
 int PresetIndexOfHotkey(StickerState* st, const char* id) {

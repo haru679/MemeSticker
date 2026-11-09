@@ -445,6 +445,7 @@ int PluginManager::ApiAddHotkey(void* host, const char* id, const char* utf8Name
     e.whileStopped = (flags & MS_HOTKEY_WHILE_STOPPED) != 0;
     e.exclusive = (flags & MS_HOTKEY_EXCLUSIVE) != 0;
     e.deliverOnStart = (flags & MS_HOTKEY_DELIVER_ON_START) != 0;
+    e.hideUnassigned = (flags & MS_HOTKEY_HIDE_UNASSIGNED) != 0;
     if (!ld->manager->m_hotkeys->AddDynamic(e)) return 0;
     ld->manager->NotifyChanged();
     return 1;
@@ -457,6 +458,13 @@ int PluginManager::ApiRemoveHotkey(void* host, const char* id)
     if (!ld->manager->m_hotkeys->RemoveDynamic(ld->pluginId, id)) return 0;
     ld->manager->NotifyChanged();
     return 1;
+}
+
+int PluginManager::ApiOpenHotkeySettings(void* host, const char* id)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !id || !ld->manager->m_openHotkeySettings) return 0;
+    return ld->manager->m_openHotkeySettings(ld->pluginId, id) ? 1 : 0;
 }
 
 // 描画の補間に使う割合。固定型で interpolate を立てたものだけ、刻みの途中の位置を返す
@@ -856,6 +864,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         .GetHotkeyText = &PluginManager::ApiGetHotkeyText,
         .AddHotkey = &PluginManager::ApiAddHotkey,
         .RemoveHotkey = &PluginManager::ApiRemoveHotkey,
+        .OpenHotkeySettings = &PluginManager::ApiOpenHotkeySettings,
     };
     ld->api = HostApi{};
     ld->api.size = sizeof(HostApi);

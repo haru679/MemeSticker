@@ -7,8 +7,10 @@
 #pragma once
 #include "../StickerState.h"
 
+// 作るタブのプレビュー（左：画像を枠に合わせて／右：画面の中での大きさ）の位置
+const int kPreviewY = 120, kPreviewH = 122;
 // 作るタブの「W × H px  × [倍率]  ＝ …」の行の位置。欄の横の位置は文字の幅に合わせて詰める（描く時に決まる）
-const int kSizeRowY = 120;
+const int kSizeRowY = 274;
 void LayoutEditorPanel(StickerState* st);
 void UpdateEditor(StickerState* st, int mx, int my, bool down, bool pressed, bool released, double deltaMs);
 void EnsureListTextures(StickerState* st);

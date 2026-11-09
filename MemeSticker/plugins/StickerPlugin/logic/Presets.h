@@ -20,3 +20,5 @@ void TogglePreset(StickerState* st, int index);
 std::string PresetHotkeyText(StickerState* st, int index);
 void RegisterPresetHotkeys(StickerState* st);
 int  PresetIndexOfHotkey(StickerState* st, const char* id);
+// 基盤のキー設定を開き、そのプリセットの行を「キーを押す」待ちにする
+void OpenPresetHotkey(StickerState* st, int index);

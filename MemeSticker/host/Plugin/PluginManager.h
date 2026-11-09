@@ -216,6 +216,8 @@ public:
     // ホットキー経由の起動など、操作した本人以外の理由でも変わるため、
     // 画面側が取り直すきっかけを毎回手で書かずに済むようにする。
     void SetOnChanged(std::function<void()> fn) { m_onChanged = std::move(fn); }
+    // DLL の OpenHotkeySettings で、キー設定を開く手段（main が差す。PluginManager は画面を知らない）
+    void SetOpenHotkeySettings(std::function<bool(int owner, const std::string& id)> fn) { m_openHotkeySettings = std::move(fn); }
 
     // ファイル選択ダイアログを出す手段を差す（ホストのウィンドウ側の仕事）。
     // 戻り値 true のとき outPath に選ばれたパスがUTF-8で入る。
@@ -371,6 +373,7 @@ private:
     static int  ApiAddHotkey(void* host, const char* id, const char* utf8Name, const char* utf8Desc,
         const char* defaultKey, unsigned int flags);
     static int  ApiRemoveHotkey(void* host, const char* id);
+    static int  ApiOpenHotkeySettings(void* host, const char* id);
     static float ApiGetUpdateAlpha(void* host);
     static int   ApiSnapPlacement(void* host, Placement in, Placement* out);
     static int   ApiSetSurfaceLayer(void* host, int surfaceId, int layer);
@@ -444,6 +447,7 @@ private:
     std::vector<ImageWaiter> m_imageWaiters;
 
     std::function<void()> m_onChanged;
+    std::function<bool(int owner, const std::string& id)> m_openHotkeySettings;
     std::function<void(bool)> m_setCursorVisible;
     std::function<bool(bool)> m_takeKeyboard;    // キーボードの受け取り（ホスト側の手段）
     std::function<bool()> m_isKeyboardFocused;

@@ -44,6 +44,9 @@ struct HotkeyEntry {
 	// RemoveDynamic で消せるのはこれだけ。
 	bool        dynamic = false;
 
+	// キーが付いていない間は、キー設定の一覧に出さない（DLL の AddHotkey の MS_HOTKEY_HIDE_UNASSIGNED）
+	bool        hideUnassigned = false;
+
 	// 設定の保存・参照に使う鍵。プラグインをまたいで一意になる。
 	std::string Key() const { return std::to_string(owner) + ":" + id; }
 };

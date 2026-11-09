@@ -50,6 +50,9 @@ public:
 	void BeginFrame(RenderOutput& out, const float* clear = nullptr);
 	// 描く範囲を絞る（ピクセル座標）。nullptr で出力全体に戻す。BeginFrame〜EndFrame の間で使う
 	void SetClip(const RECT* clip);
+	// 描く物の側（DLL の DrawContext.SetClip）でさらに絞る。SetClip の範囲との重なりだけに描く。
+	// nullptr で SetClip の範囲に戻す
+	void SetDrawClip(const RECT* clip);
 	void DrawQuad(const RECT& px, float r, float g, float b, float a); // ピクセル座標で矩形描画
 	void EndFrame();                                    // 描き先の出力を Present
 
@@ -98,6 +101,7 @@ private:
 
 	// 切り抜き（シザー）を常に有効にしたラスタライザ。切らない時は出力全体を指定する
 	ComPtr<ID3D11RasterizerState> m_rasterizer;
+	D3D11_RECT m_clip = {};   // SetClip で決めた範囲（SetDrawClip はこの中だけ）
 
 	// 描画パイプライン（色）
 	ComPtr<ID3D11VertexShader> m_vs;

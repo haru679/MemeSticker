@@ -181,6 +181,37 @@ std::string HotkeyPanel::OwnerName(int owner) const
 // 説明できる規則である必要があるが、設定画面で欲しいのは探しやすさなので、
 // 基盤を先頭に固定した上でプラグインは表示名の A-Z 順に並べる
 // （読込順はランチャーの一覧で確認できる）。持ち主の中は申告順（作者が並べた順）。
+bool HotkeyPanel::OpenAt(int owner, const std::string& id)
+{
+    bool found = false;
+    for (const HotkeyEntry& e : m_hotkeys->Entries())
+        if (e.owner == owner && e.id == id) { found = true; break; }
+    if (!found) return false;
+
+    if (!m_visible) SetVisible(true);
+    else m_surfaces->BringToFront(m_surfaceId, MEMESTICKER_HOST_PLUGINID);
+    m_search.text.clear();
+    m_search.caret = 0;
+    m_filter = kAll;
+    // 待機を先に立てる（キーが付いた時だけ並べる行も、待っている間は一覧に出るように）
+    m_capturing = true;
+    m_captureOwner = owner;
+    m_captureId = id;
+    RefreshRows();
+    m_viewStale = false;
+    for (size_t r = 0; r < m_rows.size(); ++r)
+        if (m_rows[r].owner == owner && m_rows[r].id == id) m_selected = (int)r;
+    for (size_t v = 0; v < m_view.size(); ++v) {
+        if (m_view[v].isHeader || m_view[v].row != m_selected) continue;
+        m_list.scroll = (int)v - 2;   // 上に2行の余裕（持ち主の見出しも見えるように）
+        if (m_list.scroll > m_list.MaxScroll()) m_list.scroll = m_list.MaxScroll();
+        if (m_list.scroll < 0) m_list.scroll = 0;
+        break;
+    }
+    m_dirty = true;
+    return true;
+}
+
 void HotkeyPanel::RefreshRows()
 {
     const int selOwner = (m_selected >= 0 && m_selected < (int)m_rows.size()) ? m_rows[(size_t)m_selected].owner : -1;
@@ -244,6 +275,9 @@ void HotkeyPanel::RebuildView()
         if (r.entryIndex < 0 || r.entryIndex >= (int)entries.size()) return false;
         const HotkeyEntry& e = entries[(size_t)r.entryIndex];
         const bool assigned = e.combo.IsAssigned();
+        // キーが付いた時だけ並べる物（キーを待っている間は、その行だけ出す）
+        if (e.hideUnassigned && !assigned
+            && !(m_capturing && r.owner == m_captureOwner && r.id == m_captureId)) return false;
         if (m_filter == kAssigned && !assigned) return false;
         if (m_filter == kUnassigned && assigned) return false;
         if (m_filter == kConflict && conflictRank(r) == 3) return false;
@@ -333,6 +367,7 @@ bool HotkeyPanel::OnCaptureKey(int mods, int vk)
     //（Ctrl+Alt+Esc のような組み合わせを使えるようにするため）。
     if (vk == VK_ESCAPE && mods == kHotkeyModNone) {
         m_capturing = false;
+        m_viewStale = true;   // キーが付いた時だけ並べる行は、取りやめたら一覧から外れる
         m_dirty = true;
         return true;
     }
