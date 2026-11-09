@@ -1238,14 +1238,21 @@ inline void UiDrawScrollbar(const DrawContext* dc, const RECT& box, int width,
 
 // スクロールできる枠の囲み。はみ出している時だけ目立たせる。
 //   全部見えている … 薄い枠だけ（区切りとして）
-//   はみ出している … 枠を目立つ色にし、下にまだあれば下端に「▼」の帯
+//   はみ出している … 枠を目立つ色にし、下にまだあれば下端に「▼」の細い帯
 //   barW   … 右端のスクロールバーの幅（帯をバーに掛けない）
-// 伝えたいのは「まだ下にある」ことだけなので、記号1つにする（件数は要らない。文字を読まなくても分かる）。
+// 伝えたいのは「まだ下にある」ことだけなので、小さな▼1つにする（件数は要らない。文字を読まなくても分かる）。
+// ▼は文字ではなく矩形で描く。文字の高さに引きずられず、帯を細くできる（最後の行を隠しすぎない）。
 // 帯は枠の中の一番下の行に重ねて描くので、一覧を描いた後に呼ぶ。
-// 帯の高さは文字の高さ＋4。帯の下に隠れた行のボタンは押せないようにするのは呼ぶ側の役目
-inline int UiScrollMoreHeight(const DrawContext* dc) {
-	return (dc && dc->TextHeight ? dc->TextHeight(dc->impl) : 18) + 4;
+// 帯の下に隠れた行のボタンは押せないようにする（UiListHotBottom で押せる下端を決める）
+constexpr int kUiScrollMoreH = 10;   // 帯の高さ（▼の高さ5＋上下の余白）
+
+// 一覧の行を押せる下端。下にまだ行がある間は、「▼」の帯の上まで（見えない物を押させない）
+inline LONG UiListHotBottom(const UiList& l) {
+	const int rest = l.count - l.VisibleRows() - l.scroll;
+	if (l.count > l.VisibleRows() && rest > 0) return l.rect.bottom - 1 - kUiScrollMoreH;
+	return l.rect.bottom;
 }
+
 inline void UiDrawScrollFrame(const DrawContext* dc, const RECT& box, int barW,
 	int scroll, int visible, int total, const UiStyle& st) {
 	const bool overflow = total > visible && visible > 0;
@@ -1256,12 +1263,15 @@ inline void UiDrawScrollFrame(const DrawContext* dc, const RECT& box, int barW,
 	UiDrawFrame(dc, box, st.accent);
 	const int rest = total - visible - scroll;
 	if (rest <= 0) return;
-	const int h = UiScrollMoreHeight(dc);
+	const int h = kUiScrollMoreH;
 	const RECT strip{ box.left + 1, box.bottom - 1 - h, box.right - barW - 1, box.bottom - 1 };
 	dc->FillRect(dc->impl, strip, st.panel.r, st.panel.g, st.panel.b, 0.94f);
 	dc->FillRect(dc->impl, RECT{ strip.left, strip.top, strip.right, strip.top + 1 },
 		st.accent.r, st.accent.g, st.accent.b, 0.5f);
-	const char* mark = "▼";
-	const int tw = dc->TextWidth ? dc->TextWidth(dc->impl, mark) : 0;
-	UiDrawTextColored(dc, mark, (int)strip.left + ((int)(strip.right - strip.left) - tw) / 2, UiTextTop(dc, strip), st.accent);
+	// ▼（幅9・高さ5）。1行ずつ2つ細くしながら積む
+	const int cx = (int)(strip.left + strip.right) / 2;
+	const int ty = (int)strip.top + (h - 5) / 2 + 1;
+	for (int i = 0; i < 5; ++i)
+		dc->FillRect(dc->impl, RECT{ cx - 4 + i, ty + i, cx + 5 - i, ty + i + 1 },
+			st.accent.r, st.accent.g, st.accent.b, st.accent.a);
 }

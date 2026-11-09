@@ -155,7 +155,7 @@ void UpdateManager(StickerState* st, int mx, int my, bool down, bool pressed, bo
 	// 一覧
 	BuildManagerView(st);
 	const bool canReorder = ManagerCanReorder(st);
-	const LONG hot = ListHotBottom(st->mgrList, st->lineH);
+	const LONG hot = UiListHotBottom(st->mgrList);
 	const bool inList = UiHit(st->mgrList.rect, mx, my) && my < hot;
 	if (pressed && canReorder && inList) ArmReorder(st->mgrReorder, st->mgrList, mx, my);
 	const int row = st->mgrList.Update(mx, my, pressed && inList);

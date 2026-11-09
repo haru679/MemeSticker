@@ -154,7 +154,7 @@ static void UpdateCreateTab(StickerState* st, int mx, int my, bool down, bool pr
 	if (UiHit(st->libSearch.rect, mx, my)) hint = "名前の一部で絞り込みます";
 	if (st->btnLibSort.Update(mx, my, down, pressed, released)) st->libSort ^= 1;
 	BuildLibView(st);
-	const bool inList = UiHit(st->libList.rect, mx, my) && my < ListHotBottom(st->libList, st->lineH);
+	const bool inList = UiHit(st->libList.rect, mx, my) && my < UiListHotBottom(st->libList);
 	const int row = st->libList.Update(mx, my, pressed && inList);
 	if (!inList) st->libList.hoveredRow = -1;
 	if (row >= 0 && row < (int)st->libView.size()) { st->selSticker = st->libView[row]; ClearMessage(st); }
@@ -217,7 +217,7 @@ static void UpdatePlaceTab(StickerState* st, int mx, int my, bool down, bool pre
 	st->placeLibList.count = (int)lib.size();
 	if (st->placeLibList.selected >= st->placeLibList.count) st->placeLibList.selected = -1;
 	st->placeLibList.ScrollBy(0);
-	const bool inLib = UiHit(st->placeLibList.rect, mx, my) && my < ListHotBottom(st->placeLibList, st->lineH);
+	const bool inLib = UiHit(st->placeLibList.rect, mx, my) && my < UiListHotBottom(st->placeLibList);
 	st->placeLibList.Update(mx, my, pressed && inLib);
 	if (!inLib) st->placeLibList.hoveredRow = -1;
 	WheelList(st, st->placeLibList, mx, my);
@@ -257,7 +257,7 @@ static void UpdatePlaceTab(StickerState* st, int mx, int my, bool down, bool pre
 	st->itemList.count = (int)L->items.size();
 	st->itemList.ScrollBy(0);
 	st->itemList.selected = ItemToRow(*L, st->selItem);
-	const bool inItems = UiHit(st->itemList.rect, mx, my) && my < ListHotBottom(st->itemList, st->lineH);
+	const bool inItems = UiHit(st->itemList.rect, mx, my) && my < UiListHotBottom(st->itemList);
 	if (pressed && inItems) ArmReorder(st->itemReorder, st->itemList, mx, my);
 	const int picked = st->itemList.Update(mx, my, pressed && inItems);
 	if (!inItems) st->itemList.hoveredRow = -1;

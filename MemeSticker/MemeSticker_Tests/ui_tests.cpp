@@ -347,7 +347,7 @@ TEST(UiScrollbar, ThumbReachesBottomAtMaxScroll) {
     EXPECT_EQ(g_barRects[1].bottom, 150);
 }
 
-// はみ出している時だけ、枠を目立たせて、下にまだあれば「▼」を出す
+// はみ出している時だけ、枠を目立たせて、下にまだあれば「▼」を出す（文字ではなく矩形で描く）
 namespace {
     std::vector<std::string> g_frameTexts;
     void FrameText(void*, const char* s, int, int) { g_frameTexts.push_back(s); }
@@ -372,10 +372,32 @@ TEST(UiScrollFrame, ShowsRestWhileMoreBelow) {
     dc.DrawText = FrameText; dc.DrawTextColor = FrameTextColor; dc.TextHeight = FrameTextH; dc.TextWidth = FrameTextW;
     UiStyle st;
     UiDrawScrollFrame(&dc, RECT{ 0, 0, 200, 150 }, 10, 2, 5, 10, st);
-    ASSERT_EQ(g_frameTexts.size(), 1u);
-    EXPECT_EQ(g_frameTexts[0], std::string("▼"));   // 件数は出さない（まだ下にあることだけ伝える）
+    EXPECT_TRUE(g_frameTexts.empty());       // 件数も記号の文字も出さない（まだ下にあることだけ伝える）
+    ASSERT_EQ(g_barRects.size(), 4u + 2u + 5u);   // 枠4・帯と帯の上の線・▼の5段
+    const RECT strip = g_barRects[4];
+    EXPECT_EQ(strip.bottom - strip.top, kUiScrollMoreH);   // 文字の高さに関わらず細い帯
+    EXPECT_EQ(strip.bottom, 149);
     // 帯はスクロールバーに掛けない
     for (const RECT& r : g_barRects) EXPECT_LE(r.right, 200);
+    EXPECT_LE(strip.right, 200 - 10);
+    // ▼は上が幅9、下が幅1
+    EXPECT_EQ(g_barRects[6].right - g_barRects[6].left, 9);
+    EXPECT_EQ(g_barRects[10].right - g_barRects[10].left, 1);
+}
+
+// 下にまだ行がある間だけ、帯の上までしか押せない
+TEST(UiScrollFrame, HotBottomStopsAboveStrip) {
+    UiList l;
+    l.rect = RECT{ 0, 0, 200, 150 };
+    l.rowHeight = 30;    // 5行見える
+    l.count = 10;
+    l.scroll = 0;
+    EXPECT_EQ(UiListHotBottom(l), 149 - kUiScrollMoreH);
+    l.scroll = 5;        // 一番下まで来た
+    EXPECT_EQ(UiListHotBottom(l), 150);
+    l.count = 5;         // 全部見えている
+    l.scroll = 0;
+    EXPECT_EQ(UiListHotBottom(l), 150);
 }
 
 TEST(UiScrollFrame, NoRestAtBottom) {

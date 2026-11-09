@@ -7,7 +7,6 @@
 #include "../StickerState.h"
 
 bool NameLess(const std::string& a, const std::string& b);
-LONG ListHotBottom(const UiList& l, int lineH);
 void ArmReorder(UiListReorder& r, const UiList& l, int mx, int my);
 void Hint(std::string& out, const UiButton& b, const char* text);
 void WheelList(StickerState* st, UiList& l, int mx, int my);

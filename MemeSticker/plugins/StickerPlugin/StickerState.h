@@ -80,7 +80,7 @@ struct StickerState {
 	bool managerVisible = false, editorVisible = false;
 	int  topPanel = kManager;        // 最後に前へ出したパネル（重なり順を戻す時に上にする）
 	int  panelDrag[2] = { -1, -1 };  // パネルを基盤のマウスで動かせるか（題の行の上だけ。-1=まだ伝えていない）
-	int  lineH = 20;                 // 直近に描いた時の文字の高さ（「▼」の帯の高さに使う）
+	int  lineH = 20;                 // 直近に描いた時の文字の高さ（帯や行の位置合わせに使う）
 	int  tab = 0;                    // 0=作る / 1=貼る
 	bool folded = false;             // 作る・貼るの画面を題の行だけに畳んでいる
 	int  editLayout = -1;            // 編集中のレイアウト（-1=無し）

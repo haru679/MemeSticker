@@ -14,12 +14,6 @@ bool NameLess(const std::string& a, const std::string& b) {
 	return a.size() < b.size();
 }
 
-// はみ出していて下にまだ行がある時は、一覧の下端に「▼」の帯が重なる。帯の下の行は押せない
-LONG ListHotBottom(const UiList& l, int lineH) {
-	const int rest = l.count - l.VisibleRows() - l.scroll;
-	if (l.count > l.VisibleRows() && rest > 0) return l.rect.bottom - 1 - (lineH + 4);
-	return l.rect.bottom;
-}
 
 // 並べ替えの掴み方を、押した場所で決める。≡ を押したらすぐ掴む（動かしても取りやめにしない）。
 // それ以外の場所は長押しで掴む（クリック・ホイールと区別する）

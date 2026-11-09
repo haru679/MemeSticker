@@ -69,10 +69,7 @@ SettingsPanel::RowRects SettingsPanel::RowLayout(int i) const
 // 帯の下に隠れたボタンは押せないようにする（見えない物を押させない）。
 LONG SettingsPanel::ListHotBottom() const
 {
-    const RECT l = m_list.rect;
-    const int rest = m_list.count - m_list.VisibleRows() - m_list.scroll;
-    if (m_list.count > m_list.VisibleRows() && rest > 0) return l.bottom - 1 - (m_lineHeight + 4);
-    return l.bottom;
+    return UiListHotBottom(m_list);
 }
 
 void SettingsPanel::ApplyRowRects()
