@@ -48,3 +48,17 @@ bool DecodeImage(const uint8_t* data, size_t size, DecodedImage& outImage)
 	stbi_image_free(pixels);
 	return true;
 }
+
+void PremultiplyAlpha(DecodedImage& image)
+{
+	if (image.premultiplied) return;
+	uint8_t* p = image.pixels.data();
+	const size_t n = image.pixels.size();
+	for (size_t i = 0; i + 3 < n; i += 4) {
+		const float a = p[i + 3] / 255.0f;
+		p[i + 0] = (uint8_t)(p[i + 0] * a);
+		p[i + 1] = (uint8_t)(p[i + 1] * a);
+		p[i + 2] = (uint8_t)(p[i + 2] * a);
+	}
+	image.premultiplied = true;
+}

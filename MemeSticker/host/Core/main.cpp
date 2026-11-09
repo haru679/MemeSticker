@@ -119,8 +119,14 @@ namespace {
 	// 画像台帳（常駐）。GPUアップロードは g_renderer に注入。
 	// DLLもホストもこの1つを共有する（同じ画像は二重ロードされない）。
 	AssetManager   g_assets([](const DecodedImage& img) -> int {
-		return g_renderer.CreateTextureArray(img.pixels.data(), img.width, img.height, img.frameCount);
+		return g_renderer.CreateTextureArray(img.pixels.data(), img.width, img.height, img.frameCount,
+			img.premultiplied);
 	});
+	// 別の作業（スレッド）で画像を読み終えた印。ループの待ちに入れて、すぐ受け取る
+	HANDLE         g_assetEvent = nullptr;
+	// 読み終えた画像をGPUへ渡すのに、1周で使ってよい時間(ms)。大きいGIFが続いても、
+	// 同じループで回している入力の見張り（PC全体のマウス・キー）を長く止めない
+	constexpr long long kAssetPumpBudgetMs = 4;
 	AudioManager   g_audio;                  // 音の管理・再生（ホストもDLLも使う）
 	FontManager    g_font;                   // 文字描画（DirectWrite、ホストもDLLも使う）
 	FontLibrary    g_fonts;                  // DLLが読んだフォント（番号 0 は g_font）
@@ -1491,6 +1497,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	g_pluginManager.SetWheelSource(&g_wheelNotches);
 	g_pluginManager.SetFonts(&g_fonts);
 	g_pluginManager.SetHotkeys(&g_hotkeys, g_configDir); // プラグインのホットキーを読ませる
+	// 別の作業で画像を読む口（DLLの LoadImageAsync）。番号は先に取り、中身はループで入れる
+	g_assetEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	g_assets.SetAsyncHooks(
+		[]() { return g_renderer.ReserveTexture(); },
+		[](int gpuId, const DecodedImage& img) {
+			return g_renderer.FillTextureArray(gpuId, img.pixels.data(), img.width, img.height,
+				img.frameCount, img.premultiplied);
+		},
+		[]() { if (g_assetEvent) SetEvent(g_assetEvent); });
 	g_pluginManager.LoadAll(g_pluginDir, g_surfaces, g_assets, g_audio);
 
 
@@ -1792,7 +1807,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		// 待つもの：メッセージ（入力）・高精度タイマー・次の絵を渡せる印（描きたいのに
 		// 権利が無い時だけ）。どれか1つで起きる。Present の中では待たない
 		//（同じスレッドの低レベルフックを止めて、OS全体の入力を遅らせないため）
-		HANDLE handles[4];
+		HANDLE handles[5];
 		DWORD  count = 0;
 		DWORD  frameIndex = (DWORD)-1;
 		bool   timerSet = false;
@@ -1820,6 +1835,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 			fullIndex = count;
 			handles[count++] = fullHandle;
 		}
+		if (g_assetEvent) handles[count++] = g_assetEvent;   // 画像を読み終えたら起きる
 		const DWORD timeout = timerSet ? INFINITE : (wait < 0 ? INFINITE : (DWORD)wait);
 		g_idleWaiting.store(wait != 0 && frameIndex == (DWORD)-1 && desktopIndex == (DWORD)-1 && fullIndex == (DWORD)-1);
 		const DWORD r = MsgWaitForMultipleObjectsEx(count, count ? handles : nullptr, timeout,
@@ -1863,6 +1879,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 		if (g_desktopSurfaces.AdvanceAnimations(deltaMs)) {
 			g_desktopNeedsRedraw = true;
 			if (OverlayNeedsDesktopRedraw()) g_needsRedraw = true;   // オーバーレイが代わりに描いている
+		}
+
+		// 別の作業で読み終えた画像をGPUへ渡し、頼んだDLLを起こす（この周回の更新で受け取れる）。
+		// 決まった時間で区切り、残りは印を立て直して次の周回へ回す
+		{
+			std::vector<int> finished;
+			const long long until = NowMs() + kAssetPumpBudgetMs;
+			while (g_assets.PumpAsync(finished, 1) > 0 && NowMs() < until) {}
+			if (!finished.empty()) g_pluginManager.OnImagesFinished(finished);
+			if (g_assets.HasAsyncResults() && g_assetEvent) SetEvent(g_assetEvent);
 		}
 
 		// プラグインの更新。誰を回し、描き直しが要るかは段階と状態で決まる
@@ -2041,6 +2067,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 	WTSUnRegisterSessionNotification(g_hWnd);
 	if (g_displayNotify) UnregisterPowerSettingNotification(g_displayNotify);
 	if (g_waitTimer) CloseHandle(g_waitTimer);
+	g_assets.StopAsync();   // 作業スレッドを止めてから、起こす印を閉じる
+	if (g_assetEvent) CloseHandle(g_assetEvent);
+	g_assetEvent = nullptr;
 	g_pluginManager.UnloadAll();
 	g_fonts.Uninit();
 	g_font.Uninit();

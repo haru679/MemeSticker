@@ -231,19 +231,51 @@ HRESULT Renderer::CreateTexturePipeline()
 }
 
 //------------------------------------------------------------
-int Renderer::CreateTextureArray(const uint8_t* rgba, int width, int height, int frameCount)
+int Renderer::CreateTextureArray(const uint8_t* rgba, int width, int height, int frameCount,
+	bool premultiplied)
 {
-	if (!rgba || width <= 0 || height <= 0 || frameCount <= 0) return -1;
+	ComPtr<ID3D11ShaderResourceView> srv = BuildTextureArray(rgba, width, height, frameCount, premultiplied);
+	if (!srv) return -1;
+	m_textures.push_back(TexEntry{ srv, frameCount });
+	return (int)m_textures.size();   // 1始まり。取り出す側は -1 で引く
+}
 
-	// 全コマをプリマルチ済みに変換（DWM合成・ブレンドがプリマルチ前提）
+int Renderer::ReserveTexture()
+{
+	m_textures.push_back(TexEntry{ nullptr, 0 });   // 中身が入るまでは描かない
+	return (int)m_textures.size();
+}
+
+bool Renderer::FillTextureArray(int texIndex, const uint8_t* rgba, int width, int height, int frameCount,
+	bool premultiplied)
+{
+	const int i = texIndex - 1;
+	if (i < 0 || i >= (int)m_textures.size() || m_textures[i].srv) return false;
+	ComPtr<ID3D11ShaderResourceView> srv = BuildTextureArray(rgba, width, height, frameCount, premultiplied);
+	if (!srv) return false;
+	m_textures[i] = TexEntry{ srv, frameCount };
+	return true;
+}
+
+Renderer::ComPtr<ID3D11ShaderResourceView> Renderer::BuildTextureArray(const uint8_t* rgba, int width, int height,
+	int frameCount, bool premultiplied)
+{
+	if (!rgba || width <= 0 || height <= 0 || frameCount <= 0 || !m_device) return nullptr;
+
+	// 全コマをプリマルチ済みに変換（DWM合成・ブレンドがプリマルチ前提）。掛け済みならそのまま使う
 	const size_t frameBytes = (size_t)width * height * 4;
-	std::vector<uint8_t> premul(frameBytes * frameCount);
-	for (size_t i = 0; i < premul.size(); i += 4) {
-		float a = rgba[i + 3] / 255.0f;
-		premul[i + 0] = (uint8_t)(rgba[i + 0] * a);
-		premul[i + 1] = (uint8_t)(rgba[i + 1] * a);
-		premul[i + 2] = (uint8_t)(rgba[i + 2] * a);
-		premul[i + 3] = rgba[i + 3];
+	std::vector<uint8_t> premulBuf;
+	const uint8_t* pixels = rgba;
+	if (!premultiplied) {
+		premulBuf.resize(frameBytes * frameCount);
+		for (size_t i = 0; i < premulBuf.size(); i += 4) {
+			float a = rgba[i + 3] / 255.0f;
+			premulBuf[i + 0] = (uint8_t)(rgba[i + 0] * a);
+			premulBuf[i + 1] = (uint8_t)(rgba[i + 1] * a);
+			premulBuf[i + 2] = (uint8_t)(rgba[i + 2] * a);
+			premulBuf[i + 3] = rgba[i + 3];
+		}
+		pixels = premulBuf.data();
 	}
 
 	// ArraySize=frameCount のテクスチャ配列（静止画はframeCount=1）
@@ -260,12 +292,12 @@ int Renderer::CreateTextureArray(const uint8_t* rgba, int width, int height, int
 	// 各コマを別サブリソースとして渡す
 	std::vector<D3D11_SUBRESOURCE_DATA> subs(frameCount);
 	for (int f = 0; f < frameCount; ++f) {
-		subs[f].pSysMem = premul.data() + frameBytes * f;
+		subs[f].pSysMem = pixels + frameBytes * f;
 		subs[f].SysMemPitch = width * 4;
 	}
 
 	ComPtr<ID3D11Texture2D> tex;
-	if (FAILED(m_device->CreateTexture2D(&td, subs.data(), &tex))) return -1;
+	if (FAILED(m_device->CreateTexture2D(&td, subs.data(), &tex))) return nullptr;
 
 	// 配列テクスチャとして見るSRV
 	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
@@ -275,10 +307,8 @@ int Renderer::CreateTextureArray(const uint8_t* rgba, int width, int height, int
 	srvDesc.Texture2DArray.ArraySize = frameCount;
 
 	ComPtr<ID3D11ShaderResourceView> srv;
-	if (FAILED(m_device->CreateShaderResourceView(tex.Get(), &srvDesc, &srv))) return -1;
-
-	m_textures.push_back(TexEntry{ srv, frameCount });
-	return (int)m_textures.size();   // 1始まり。取り出す側は -1 で引く
+	if (FAILED(m_device->CreateShaderResourceView(tex.Get(), &srvDesc, &srv))) return nullptr;
+	return srv;
 }
 
 int Renderer::TextureFrameCount(int texIndex) const
@@ -298,6 +328,7 @@ void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex,
 	// texIndexは1始まり。実配列は0始まりなので -1 して引く。
 	const int i = texIndex - 1;
 	if (i < 0 || i >= (int)m_textures.size()) return;
+	if (!m_textures[i].srv) return;   // 番号だけ取って、まだ中身が無い（別の作業で読んでいる）
 
 	// frameIndexを範囲内にクランプ（不正なコマ番号でも落ちない）
 	int fc = m_textures[i].frameCount;

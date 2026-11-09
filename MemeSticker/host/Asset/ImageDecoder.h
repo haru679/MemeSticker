@@ -17,6 +17,7 @@ struct DecodedImage {
 	int height = 0;
 	int frameCount = 1;                // 静止画=1、GIF=コマ数
 	std::vector<int> frameDelaysMs;    // GIFのみ。各コマの表示時間(ms)。静止画は空
+	bool premultiplied = false;        // 色にアルファを掛け済み（PremultiplyAlpha の後）
 
 	bool IsValid() const { return width > 0 && height > 0 && frameCount >= 1 && !pixels.empty(); }
 
@@ -27,3 +28,8 @@ struct DecodedImage {
 // 成功時 outImage に結果を入れて true。失敗時は空のまま false。
 // GIFなら複数コマ＋遅延、それ以外は1コマとしてデコードする。
 bool DecodeImage(const uint8_t* data, size_t size, DecodedImage& outImage);
+
+// 全コマの色にアルファを掛ける（描画とDWMの合成が、掛け済みの色を前提にしているため）。
+// 大きい画像ほど重いので、別の作業で読む時はデコードと一緒にそちらで済ませる。
+// 掛け済みの物には何もしない。
+void PremultiplyAlpha(DecodedImage& image);

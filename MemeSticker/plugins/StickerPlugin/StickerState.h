@@ -21,6 +21,7 @@ struct Sticker {
 	float scale = 1.0f;      // 元解像度に対する既定の倍率
 	int   srcW = 0, srcH = 0;// 元の解像度
 	int   tex = 0;           // 読み込み済みテクスチャ（貼る時・一覧に出す時に初めて読む）
+	bool  texLoading = false;// 基盤が別の作業で読んでいる途中（読み終わるまで描かない）
 	int   frameCount = 1;    // 1なら静止画
 	std::vector<int> delays; // 各コマの表示時間(ms)
 	int   legacyInteract = kDraggable;   // 古い配置データを読む時だけ使う（以前は種類単位で持っていた）

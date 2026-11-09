@@ -203,6 +203,9 @@ static void LeaveFields(UiTextField* const* fields, int count, bool down, bool p
 static void Sticker_OnUpdate(void* self, double deltaMs) {
 	StickerState* st = (StickerState*)self;
 
+	// 基盤が読み終えた画像を受け取る（GIF のコマも分かるので、アニメの前に）
+	if (PollTextures(st) && st->host->time->RequestRedraw) st->host->time->RequestRedraw(st->host->host);
+
 	int wakeMs = AdvanceAnimations(st, deltaMs);
 
 	const bool down = st->input.IsDown(VK_LBUTTON);
@@ -315,7 +318,10 @@ static void Sticker_OnUpdate(void* self, double deltaMs) {
 // 貼った1枚を描く。編集中に選んでいる物は目立つ色の枠で囲む（どれを触っているか分かるように）
 static void DrawItem(StickerState* st, const Layout& L, const Item& it, const DrawContext* dc) {
 	const Sticker& s = st->stickers[it.sticker];
-	if (s.tex > 0 && dc->DrawImage) {
+	if (s.texLoading) {
+		// 読み終わるまで何も描かない（仮の四角が一瞬だけ出て、ちらつかないように）
+	}
+	else if (s.tex > 0 && dc->DrawImage) {
 		const int frame = (s.frameCount > 1) ? FrameAt(it.elapsedMs, s.delays, 1.0, true) : 0;
 		dc->DrawImage(dc->impl, Placement{ Anchor::TopLeft, 0, 0, dc->width, dc->height }, s.tex, frame);
 	}

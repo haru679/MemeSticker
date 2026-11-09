@@ -206,7 +206,7 @@ void DrawImageRow(StickerState* st, const DrawContext* dc, const RECT& row, cons
 	const int pad = 3;
 	const int size = (int)(row.bottom - row.top) - pad * 2;
 	const RECT box{ left + pad, row.top + pad, left + pad + size, row.top + pad + size };
-	if (k.tex > 0 && dc->DrawImage && k.srcW > 0 && k.srcH > 0) {
+	if (k.tex > 0 && !k.texLoading && dc->DrawImage && k.srcW > 0 && k.srcH > 0) {
 		const RECT f = UiFitRect(box, k.srcW, k.srcH);
 		dc->DrawImage(dc->impl, Placement{ Anchor::TopLeft, (int)f.left, (int)f.top,
 			(int)(f.right - f.left), (int)(f.bottom - f.top) }, k.tex, 0);

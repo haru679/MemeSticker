@@ -43,6 +43,10 @@ public:
     // 段階0のDLLは表示中どのみち毎フレーム回るので、起こしても変わらない。
     void Wake(int pluginId);
 
+    // 別の作業で読んでいた画像が終わった（読めた・読めなかった）。GPU識別子の一覧。
+    // LoadImageAsync で頼んだDLLを起こす（そのDLLが OnUpdate で受け取る）。
+    void OnImagesFinished(const std::vector<int>& gpuIds);
+
     // ループを毎フレーム回す必要があるか（表示中の段階0・一時的に常時のDLLがある）
     bool NeedsEveryFrame(bool overlayPaused, bool forceContinuous) const;
     // 描かずに更新だけを一定間隔で回すものがあるか（退避中も動き続けるDLL）
@@ -341,6 +345,8 @@ private:
                                   int* delaysMs, int maxDelays);
     static void ApiDestroySurface(void* host, int surfaceId);
     static int  ApiLoadImage(void* host, const char* utf8Path);
+    static int  ApiLoadImageAsync(void* host, const char* utf8Path);
+    static int  ApiGetImageState(void* host, int texIndex);
     static int  ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows);
     static int  ApiLoadSound(void* host, const char* utf8Path);
     static void ApiPlayBGM(void* host, int soundHandle);
@@ -418,6 +424,10 @@ private:
 
     // 自分から停止を申し出たプラグイン。フレームの切れ目でまとめて片付ける。
     std::vector<int> m_pendingStops;
+
+    // 別の作業で読んでいる画像と、読み終わったら起こすDLL
+    struct ImageWaiter { int gpuId; int pluginId; };
+    std::vector<ImageWaiter> m_imageWaiters;
 
     std::function<void()> m_onChanged;
     std::function<void(bool)> m_setCursorVisible;

@@ -56,7 +56,15 @@ public:
 	// --- テクスチャ描画（配列テクスチャで統一：静止画=1コマ, GIF/スプライト=Nコマ）---
 	// 全コマのピクセル(RGBA8連続)からテクスチャ配列を作り、インデックスを返す（1始まり、失敗=-1）。
 	// 実体はRendererが持ち、外へは番号だけ渡す。どの出力でも使える。
-	int  CreateTextureArray(const uint8_t* rgba, int width, int height, int frameCount);
+	//   premultiplied … rgba の色にアルファを掛け済み（false ならここで掛ける）
+	int  CreateTextureArray(const uint8_t* rgba, int width, int height, int frameCount,
+		bool premultiplied = false);
+	// 番号だけ先に取る（中身は後から FillTextureArray で入れる。別の作業で読む画像用）。
+	// 中身が入るまで、その番号は描いても何も出ない。失敗=-1
+	int  ReserveTexture();
+	// 取っておいた番号に中身を入れる。番号が無い・入れ済み・作れない時は false
+	bool FillTextureArray(int texIndex, const uint8_t* rgba, int width, int height, int frameCount,
+		bool premultiplied);
 	// texIndexの配列テクスチャの frameIndex 番目のコマを dst に描く。
 	//   tint     … 色と濃さの掛け算 {r,g,b,a}。nullptr なら {1,1,1,1}（元のまま）
 	//   additive … true なら光を足す（下の物を隠さず明るくする）。
@@ -122,4 +130,8 @@ private:
 		int frameCount = 1;
 	};
 	std::vector<TexEntry> m_textures;
+
+	// rgba から配列テクスチャを作って、見る口(SRV)を返す（失敗=空）
+	ComPtr<ID3D11ShaderResourceView> BuildTextureArray(const uint8_t* rgba, int width, int height,
+		int frameCount, bool premultiplied);
 };

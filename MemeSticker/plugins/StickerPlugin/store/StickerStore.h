@@ -20,6 +20,7 @@ bool WriteStickerJson(const std::string& dir, const Sticker& s, const std::strin
 bool LoadStickerFrom(StickerState* st, const std::string& folder, const std::string& owner);
 int LoadStickersIn(StickerState* st, const std::string& root, const std::string& owner);
 void EnsureTexture(StickerState* st, Sticker& s);
+bool PollTextures(StickerState* st);
 void ApplySize(StickerState* st, Item& it);
 void SaveState(StickerState* st);
 void SavePresets(StickerState* st);

@@ -14,7 +14,7 @@
 // 基盤は「大きい版が同じで、DLLの小さい版が基盤以下」のDLLだけを読む（MsSdkIsCompatible）。
 // なのでDLLは、自分がビルドした SDK にある関数を、確かめずにそのまま使ってよい。
 #define MEMESTICKER_SDK_MAJOR 1
-#define MEMESTICKER_SDK_MINOR 0
+#define MEMESTICKER_SDK_MINOR 1
 #define MEMESTICKER_SDK_VERSION ((unsigned int)((MEMESTICKER_SDK_MAJOR << 16) | MEMESTICKER_SDK_MINOR))
 
 // DLLが自分の SDK の版を答える関数。実体は各DLLの.cppが dllexport で定義する
@@ -337,6 +337,22 @@ extern "C" {
         // ・ファイルの中の最初のファミリを使う。可変フォントは既定の太さ。
         // 戻り値：番号（1以上）/ 0=失敗（ファイルが無い・読めない・大きさが範囲外・数の上限）
         int  (*LoadFont)(void* host, const char* utf8Path, int px);
+
+        //--- 別の作業で読む ------------------------------------------------------
+        // 画像を、基盤の別の作業（スレッド）で読む。番号(texIndex)はすぐに返る（0=失敗）。
+        // 同期の LoadImage は読み終わるまで戻らず、その間は基盤のループが止まる。基盤は
+        // PC全体のマウスとキーの見張りも同じループで回すので、大きいGIFを何枚も読むと
+        // PC全体の入力まで固まる。起動時や一覧など、まとめて読む所はこちらを使う。
+        // ・読み終わるまで、その番号は描いても何も出ず、GetImageSize / GetImageFrames は 0 を返す。
+        //   大きさだけ先に要る時は GetImageFileInfo（ヘッダだけ読む）。
+        // ・読み終わる（読めなかった時も）と、頼んだDLLを起こす（OnUpdate が呼ばれる）。
+        //   そこで GetImageState を見て受け取る。
+        // ・同じパスは LoadImage と同じ番号。読んでいる途中に LoadImage を呼ぶと、その場で読み終える。
+        int  (*LoadImageAsync)(void* host, const char* utf8Path);
+
+        // LoadImage / LoadImageAsync でもらった番号の状態。
+        // 戻り値：1=描ける / 0=読んでいる途中 / -1=読めなかった・知らない番号
+        int  (*GetImageState)(void* host, int texIndex);
     };
 
     // MsAudioApi：音：読み込み・BGM・効果音
@@ -490,7 +506,7 @@ extern "C" {
     typedef int (*CreatePluginFn)(IPlugin* out);
 #define MEMESTICKER_ENTRY_NAME "MemeStickerCreatePlugin"
 
-} // extern "C"
+} // extern "C"
 
 //------------------------------------------------------------
 // 表の並びの固定。並べ替えや途中への追加をすると、ここでビルドが止まる。
@@ -533,6 +549,8 @@ MS_SLOT(MsAssetApi, GetImageSize, GetImageFileInfo, 2);
 MS_SLOT(MsAssetApi, GetImageSize, LoadImage, 3);
 MS_SLOT(MsAssetApi, GetImageSize, LoadSprite, 4);
 MS_SLOT(MsAssetApi, GetImageSize, LoadFont, 5);
+MS_SLOT(MsAssetApi, GetImageSize, LoadImageAsync, 6);
+MS_SLOT(MsAssetApi, GetImageSize, GetImageState, 7);
 // MsAudioApi
 MS_SLOT(MsAudioApi, LoadSound, LoadSound, 0);
 MS_SLOT(MsAudioApi, LoadSound, PlayBGM, 1);

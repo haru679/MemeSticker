@@ -76,24 +76,62 @@ int LoadStickersIn(StickerState* st, const std::string& root, const std::string&
 	return added;
 }
 
-// 画像は貼る時・一覧に出す時に初めて読む（起動時に全部読むと固まる）。二重ロードはホストが防ぐ
-void EnsureTexture(StickerState* st, Sticker& s) {
-	if (s.tex != 0 || !st->host->asset->LoadImage) return;
-	const std::string rel = StickerRelDir(s) + "\\" + s.image;
-	s.tex = st->host->asset->LoadImage(st->host->host, rel.c_str());
-	if (s.tex > 0 && (s.srcW <= 0 || s.srcH <= 0) && st->host->asset->GetImageSize)
-		st->host->asset->GetImageSize(st->host->host, s.tex, &s.srcW, &s.srcH);
-	if (s.tex > 0 && st->host->asset->GetImageFrames) {
+// 読み終えた画像の大きさとコマを受け取る
+static void ReadTextureInfo(StickerState* st, Sticker& s) {
+	const MsAssetApi* a = st->host->asset;
+	if ((s.srcW <= 0 || s.srcH <= 0) && a->GetImageSize)
+		a->GetImageSize(st->host->host, s.tex, &s.srcW, &s.srcH);
+	if (a->GetImageFrames) {
 		int n = 1;
 		int buf[kMaxFrames] = {};
-		if (st->host->asset->GetImageFrames(st->host->host, s.tex, &n, buf, kMaxFrames)) {
+		if (a->GetImageFrames(st->host->host, s.tex, &n, buf, kMaxFrames)) {
 			s.frameCount = n;
 			s.delays.clear();
 			const int take = (n < kMaxFrames) ? n : kMaxFrames;
 			for (int i = 0; i < take; ++i) s.delays.push_back(buf[i] > 0 ? buf[i] : kFallbackDelayMs);
 		}
 	}
-	if (s.tex <= 0) s.tex = -1;   // 読めなかった。毎フレーム読み直さない
+}
+
+// 読んでいる途中の画像が終わっていれば受け取る。終わっていたら true
+static bool TakeTexture(StickerState* st, Sticker& s) {
+	const int state = st->host->asset->GetImageState(st->host->host, s.tex);
+	if (state == 0) return false;
+	s.texLoading = false;
+	if (state > 0) ReadTextureInfo(st, s);
+	else s.tex = -1;   // 読めなかった。読み直さない
+	return true;
+}
+
+// 画像は貼る時・一覧に出す時に初めて読む。読むのは基盤の別の作業で、ここはすぐ戻る
+//（その場で読むと、起動時に表示中の物を全部読む間、基盤ごとPCの入力まで固まる）。
+// 読み終わると基盤が起こしてくれるので、PollTextures で受け取る。二重ロードは基盤が防ぐ
+void EnsureTexture(StickerState* st, Sticker& s) {
+	if (s.tex != 0) return;
+	const MsAssetApi* a = st->host->asset;
+	const std::string rel = StickerRelDir(s) + "\\" + s.image;
+	if (a->LoadImageAsync && a->GetImageState) {
+		s.tex = a->LoadImageAsync(st->host->host, rel.c_str());
+		if (s.tex <= 0) { s.tex = -1; return; }
+		// 大きさはヘッダだけ読んで先に決める（貼る大きさが、読み終わるのを待たずに決まる）
+		if ((s.srcW <= 0 || s.srcH <= 0) && a->GetImageFileInfo)
+			a->GetImageFileInfo(st->host->host, rel.c_str(), &s.srcW, &s.srcH);
+		s.texLoading = true;
+		TakeTexture(st, s);   // もう読んである画像なら、ここで受け取れる
+		return;
+	}
+	if (!a->LoadImage) return;
+	s.tex = a->LoadImage(st->host->host, rel.c_str());
+	if (s.tex > 0) ReadTextureInfo(st, s);
+	else s.tex = -1;   // 読めなかった。毎フレーム読み直さない
+}
+
+// 読んでいる途中の画像を見て、終わった物を受け取る。1枚でも受け取ったら true（描き直しが要る）
+bool PollTextures(StickerState* st) {
+	bool changed = false;
+	for (Sticker& s : st->stickers)
+		if (s.texLoading && TakeTexture(st, s)) changed = true;
+	return changed;
 }
 
 // 表示サイズ ＝ 元解像度 × ステッカーの倍率 × 貼った1枚の倍率

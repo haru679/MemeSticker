@@ -507,6 +507,30 @@ int PluginManager::ApiLoadImage(void* host, const char* utf8Path)
     return ld->assets->LoadTexture(wpath);   // 二重ロード防止も効く
 }
 
+// 別の作業で読む版。番号はすぐ返し、読み終わったら頼んだDLLを起こす（OnImagesFinished）
+int PluginManager::ApiLoadImageAsync(void* host, const char* utf8Path)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !utf8Path || !ld->assets || !ld->manager) return 0;
+    std::wstring wpath = ResolveAssetPath(utf8Path, ld->dllDir);
+    if (wpath.empty()) return 0;
+    const int gpuId = ld->assets->LoadTextureAsync(wpath);
+    if (gpuId > 0 && ld->assets->StateOfGpuId(gpuId) == kAssetLoading) {
+        std::vector<ImageWaiter>& ws = ld->manager->m_imageWaiters;
+        bool known = false;
+        for (const ImageWaiter& w : ws) if (w.gpuId == gpuId && w.pluginId == ld->pluginId) known = true;
+        if (!known) ws.push_back(ImageWaiter{ gpuId, ld->pluginId });
+    }
+    return gpuId;
+}
+
+int PluginManager::ApiGetImageState(void* host, int texIndex)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->assets) return kAssetFailed;
+    return ld->assets->StateOfGpuId(texIndex);
+}
+
 // スプライト版。パス解決は共通ヘルパ（DLLフォルダ基準）、分割して読む。
 int PluginManager::ApiLoadSprite(void* host, const char* utf8Path, int cols, int rows)
 {
@@ -772,6 +796,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         .LoadImage = &PluginManager::ApiLoadImage,
         .LoadSprite = &PluginManager::ApiLoadSprite,
         .LoadFont = &PluginManager::ApiLoadFont,
+        .LoadImageAsync = &PluginManager::ApiLoadImageAsync,
+        .GetImageState = &PluginManager::ApiGetImageState,
     };
     static const MsAudioApi kAudioApi = {
         .size = sizeof(MsAudioApi),
@@ -986,6 +1012,19 @@ void PluginManager::Wake(int pluginId)
 {
     for (Loaded* ld : m_plugins)
         if (ld->pluginId == pluginId) { ld->woken = true; return; }
+}
+
+void PluginManager::OnImagesFinished(const std::vector<int>& gpuIds)
+{
+    for (size_t i = 0; i < m_imageWaiters.size();) {
+        const ImageWaiter w = m_imageWaiters[i];
+        bool done = false;
+        for (int id : gpuIds) if (id == w.gpuId) done = true;
+        if (!done) { ++i; continue; }
+        Wake(w.pluginId);
+        m_imageWaiters[i] = m_imageWaiters.back();
+        m_imageWaiters.pop_back();
+    }
 }
 
 bool PluginManager::NeedsEveryFrame(bool overlayPaused, bool forceContinuous) const
