@@ -1,7 +1,12 @@
 //============================================================
-// ConfigPaths — ユーザーの変更差分（config）の置き場所
+// ConfigPaths — ユーザーの物（設定・保存データ）の置き場所
 //
-//   持ち主ごとにフォルダを分ける：
+//   ユーザーの物は全部 user\ に集める。配布物（exe・assets・plugins\）と分けておくと、
+//   配る時は user\ を除くだけ、更新は user\ に触らないだけ、引き継ぎは user\ を持っていくだけで済む。
+//     user\config\  … 設定（下の通り）
+//     user\data\<name>\ … プラグインの保存データ（GetDataDir）
+//
+//   設定は持ち主ごとにフォルダを分ける（以下の config は user\config）：
 //     config/_host/config.json     … 基盤の設定
 //     config/_host/hotkey.json     … 基盤のホットキーの差分
 //     config/<name>/config.json    … プラグインの既定値の差分
@@ -32,6 +37,19 @@ inline std::wstring ConfigWide(const std::string& utf8)
 	std::wstring w((size_t)len, L'\0');
 	MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), (int)utf8.size(), &w[0], len);
 	return w;
+}
+
+// ユーザーの物の置き場所（exe のフォルダ\user）。以前は exe の隣に config\ を置いていたので、
+// あれば user\config\ へ移す（1回だけ。同じドライブなので名前の付け替えで済む）
+inline std::wstring UserDirPrepare(const std::wstring& exeDir)
+{
+	const std::wstring user = exeDir + L"\\user";
+	CreateDirectoryW(user.c_str(), nullptr);
+	const std::wstring oldConfig = exeDir + L"\\config", newConfig = user + L"\\config";
+	if (GetFileAttributesW(oldConfig.c_str()) != INVALID_FILE_ATTRIBUTES &&
+		GetFileAttributesW(newConfig.c_str()) == INVALID_FILE_ATTRIBUTES)
+		MoveFileExW(oldConfig.c_str(), newConfig.c_str(), 0);
+	return user;
 }
 
 inline bool ConfigFileExists(const std::wstring& path)

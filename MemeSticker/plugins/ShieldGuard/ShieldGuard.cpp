@@ -29,6 +29,7 @@
 #include "Plugin.h"
 #include "InputState.h"
 #include "BinaryData.h"
+#include "PluginData.h"
 #include <windows.h>
 #include <cmath>
 #include <cstdio>
@@ -157,7 +158,7 @@ namespace {
 		const HostApi* host = nullptr;
 		int surfaceId = 0;
 		InputState input;
-		std::string dir;            // このプラグインのフォルダ
+		std::string dir;            // 保存データの置き場所（user\data\ShieldGuard）
 
 		bool  started = false;      // 最初の説明を閉じたか
 		bool  paused = false;       // 窓が前面でない間は止める
@@ -551,7 +552,10 @@ namespace {
 		*st = ShieldState();
 		st->host = host;
 		char buf[1024] = {};
-		if (host->system->GetPluginDir && host->system->GetPluginDir(host->host, buf, sizeof(buf))) st->dir = buf;
+		if (host->system->GetPluginDir && host->system->GetPluginDir(host->host, buf, sizeof(buf))) {
+			st->dir = MsDataDir(host, buf);   // 記録は保存データの置き場所へ。前の版の分は移す
+			MsMoveToDataDir(buf, st->dir, { "best.bin", "best.bin.broken", "best.txt" });
+		}
 		st->rng = (unsigned)GetTickCount() | 1u;
 		LoadBest(st);
 		if (host->asset->LoadFont) {

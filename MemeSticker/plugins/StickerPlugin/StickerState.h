@@ -68,7 +68,7 @@ struct StickerState {
 	InputState input;
 	UiStyle style;
 
-	std::string dir;                 // このプラグインのフォルダ（末尾に \ なし）
+	std::string dir;                 // 保存データの置き場所（user\data\StickerPlugin。末尾に \ なし）
 	int  nextLocalId = kFirstItemId;
 
 	std::vector<Sticker> stickers;

@@ -231,6 +231,32 @@ int PluginManager::ApiGetPluginDir(void* host, char* out, int outSize)
     return 1;
 }
 
+// このプラグインの保存データの置き場所（user\data\<name>）。無ければ作る。
+// 配布物（プラグインのフォルダ）と分けておくと、更新・配る・引き継ぐ時に「user を含めるか」だけで済む
+int PluginManager::ApiGetDataDir(void* host, char* out, int outSize)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !out || outSize <= 0) return 0;
+    const std::wstring& root = ld->manager->m_dataRoot;
+    if (root.empty() || ld->name.empty()) return 0;
+    // name はフォルダ名になる。区切りや親フォルダを含む物は、置き場所の外へ出られるので断る
+    const std::wstring name = ConfigWide(ld->name);
+    if (name.empty() || name == L"." || name == L".." || name.find_first_of(L"\\/:*?\"<>|") != std::wstring::npos) return 0;
+
+    const size_t cut = root.find_last_of(L"\\/");
+    if (cut != std::wstring::npos) CreateDirectoryW(root.substr(0, cut).c_str(), nullptr);   // user
+    CreateDirectoryW(root.c_str(), nullptr);                                                   // user\data
+    const std::wstring dir = root + L"\\" + name;
+    CreateDirectoryW(dir.c_str(), nullptr);
+    const DWORD attr = GetFileAttributesW(dir.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) return 0;
+
+    const int n = WideCharToMultiByte(CP_UTF8, 0, dir.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (n <= 0 || n > outSize) return 0;
+    WideCharToMultiByte(CP_UTF8, 0, dir.c_str(), -1, out, n, nullptr, nullptr);
+    return 1;
+}
+
 // ファイル選択の申請。実際にダイアログを出すのはホストのウィンドウ側。
 // DLLに出させると、最前面のオーバーレイの裏に隠れる／フックがクリックを
 // 横取りする、の2つで操作できなくなる。
@@ -889,6 +915,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         .AddHotkey = &PluginManager::ApiAddHotkey,
         .RemoveHotkey = &PluginManager::ApiRemoveHotkey,
         .OpenHotkeySettings = &PluginManager::ApiOpenHotkeySettings,
+        .GetDataDir = &PluginManager::ApiGetDataDir,
     };
     ld->api = HostApi{};
     ld->api.size = sizeof(HostApi);

@@ -14,7 +14,7 @@
 // 基盤は「大きい版が同じで、DLLの小さい版が基盤以下」のDLLだけを読む（MsSdkIsCompatible）。
 // なのでDLLは、自分がビルドした SDK にある関数を、確かめずにそのまま使ってよい。
 #define MEMESTICKER_SDK_MAJOR 1
-#define MEMESTICKER_SDK_MINOR 4
+#define MEMESTICKER_SDK_MINOR 5
 #define MEMESTICKER_SDK_VERSION ((unsigned int)((MEMESTICKER_SDK_MAJOR << 16) | MEMESTICKER_SDK_MINOR))
 
 // DLLが自分の SDK の版を答える関数。実体は各DLLの.cppが dllexport で定義する
@@ -515,6 +515,15 @@ extern "C" {
         //（キーを決めるのはユーザーなので、DLL が直接キーを入れる窓口は無い）。
         // 戻り値：1=開いた / 0=その id が無い
         int  (*OpenHotkeySettings)(void* host, const char* id);
+
+        //--- 保存データの置き場所 ------------------------------------------------
+        // このプラグインの保存データの置き場所（user\data\<name>）をUTF-8で得る。無ければ作る。
+        // ユーザーが作った物・遊んだ記録（セーブ・作ったステッカー・記録・ユーザーの設定）はここに置く。
+        // プラグインのフォルダ（GetPluginDir）は配布物の置き場で、更新で上書きされ、配る時に
+        // そのまま渡される。こちらは更新でも配る時にも触られず、引き継ぎでまとめて持ち出される。
+        // 前の版でプラグインのフォルダに置いていた物は、PluginData.h の MsMoveToDataDir で移せる。
+        // 末尾に \ は付かない。戻り値：1=取れた / 0=入りきらない・作れない
+        int  (*GetDataDir)(void* host, char* out, int outSize);
     };
 
     // AddHotkey の flags（hotkey.json の同じ名前の項目と同じ意味）
@@ -663,6 +672,7 @@ MS_SLOT(MsSystemApi, RequestStop, GetHotkeyText, 3);
 MS_SLOT(MsSystemApi, RequestStop, AddHotkey, 4);
 MS_SLOT(MsSystemApi, RequestStop, RemoveHotkey, 5);
 MS_SLOT(MsSystemApi, RequestStop, OpenHotkeySettings, 6);
+MS_SLOT(MsSystemApi, RequestStop, GetDataDir, 7);
 // HostApi
 MS_SLOT(HostApi, surface, surface, 0);
 MS_SLOT(HostApi, surface, input, 1);

@@ -1,6 +1,6 @@
 {
   "hotkeys": [
-    { "id": "play", "name": "シールド 遊ぶ／閉じる", "key": "", "whileStopped": true,
+    { "id": "play", "name": "シールド 遊ぶ／閉じる", "key": "Ctrl+Alt+J", "whileStopped": true,
       "desc": "ミニゲーム「シールド」を起動します。遊んでいる時に押すと閉じます。" }
   ]
 }

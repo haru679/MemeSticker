@@ -54,6 +54,7 @@
 //  ui は部品の配置・押された時の受け付け・描画、logic は押された後の処理（ui から呼ぶ）。
 // ============================================================
 #include "platform/FileUtil.h"
+#include "PluginData.h"
 #include "store/StickerStore.h"
 #include "logic/Display.h"
 #include "logic/Editing.h"
@@ -90,8 +91,13 @@ static void Sticker_OnInit(void* self, const HostApi* host) {
 	st->armed = nullptr;
 	st->panelDrag[0] = st->panelDrag[1] = -1;
 
+	// 作ったステッカー・レイアウト・書き出した物・設定は全部ユーザーの物なので、保存データの置き場所に置く
+	// （著作権のある画像が、配る物に混ざらないように）。前の版でプラグインのフォルダに置いていた分は移す
 	char buf[1024] = {};
-	if (host->system->GetPluginDir && host->system->GetPluginDir(host->host, buf, sizeof(buf))) st->dir = buf;
+	if (host->system->GetPluginDir && host->system->GetPluginDir(host->host, buf, sizeof(buf))) {
+		st->dir = MsDataDir(host, buf);
+		MsMoveToDataDir(buf, st->dir, { "stickers", "layouts", "exports", "imported", "state.json", "presets.json" });
+	}
 
 	st->managerHostId = host->surface->CreateSurface(host->host, kManager, Placement{ Anchor::TopLeft, 60, 60, kManagerW, kManagerH });
 	st->editorHostId = host->surface->CreateSurface(host->host, kEditor, Placement{ Anchor::TopLeft, 60 + kManagerW + 20, 60, kEditorW, kEditorH });

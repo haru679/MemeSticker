@@ -76,7 +76,8 @@ struct DDState {
 	StashSizes      gridSizes;               // ストレージ・携帯メモリ・お店の在庫の大きさ（data\stash.json から読む）
 	std::vector<SpawnPoint> spawnPoints;     // 出現場所（おまかせで作る）
 
-	std::wstring dir;                        // このプラグインのフォルダ（空ならセーブしない）
+	std::wstring dir;                        // このプラグインのフォルダ（配布物。crack.json などを読む）
+	std::wstring dataDir;                    // 保存データの置き場所（user\data\DataDiver。空ならセーブしない）
 	// 文字のフォント（data\fonts.json から読む。HostApi.asset->LoadFont の番号。0 = 基盤の文字）
 	int fontBody = 0;                        // 本文（端末・ウィジェットの細かい文字）
 	int fontHead = 0;                        // 見出し

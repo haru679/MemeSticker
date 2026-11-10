@@ -116,7 +116,8 @@ namespace {
 	bool               g_layoutEditStatus = false;
 	bool               g_layoutEditNotify = false;            // 状態表示（フォーカス等）
 	std::wstring   g_pluginDir;              // plugins フォルダ。再読み込みで使う
-	std::wstring   g_configDir;              // config フォルダ。ユーザーの変更差分を置く
+	std::wstring   g_userDir;                // user フォルダ。ユーザーの物（設定・保存データ）を全部置く
+	std::wstring   g_configDir;              // user\config。ユーザーの変更差分を置く
 	int            g_cursorX = 0, g_cursorY = 0;   // 最後のカーソル位置（UIのホバー判定用）
 	int            g_wheelNotches = 0;             // 貯めたホイール回転量。UIが読んだら main が消す
 	// 画像台帳（常駐）。GPUアップロードは g_renderer に注入。
@@ -1497,11 +1498,13 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	}
 	g_pluginDir = dir + L"\\plugins";      // ← その中の plugins\ だけ見る
 
-	// ユーザーの変更差分の置き場。configは自動生成で、フォルダごと
-	// コピーすれば設定を引き継げる（コピーしなければ初期状態から始まる）。
+	// ユーザーの物（設定・保存データ）の置き場。user\ は自動で作られ、フォルダごと
+	// コピーすれば引き継げる（コピーしなければ初期状態から始まる）。配布物とは混ぜない。
 	// ホットキーの差分を読む前に決める（読む時に空だと、差分が当たらない）。
-	g_configDir = dir + L"\\config";
+	g_userDir = UserDirPrepare(dir);
+	g_configDir = g_userDir + L"\\config";
 	CreateDirectoryW(g_configDir.c_str(), nullptr);
+	g_pluginManager.SetDataRoot(g_userDir + L"\\data");
 	g_hostSettings.Load(g_configDir);       // 基盤の設定（無ければ既定のまま）
 
 	// 基盤のホットキーを先に読む。一覧の先頭＝発火も最優先になり、

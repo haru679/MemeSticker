@@ -86,6 +86,9 @@ public:
     // config フォルダ（SetHotkeys で差したもの）
     const std::wstring& ConfigDir() const { return m_hotkeyConfigDir; }
 
+    // 保存データの置き場所の根（user\data）。各プラグインは <根>\<name> を使う（GetDataDir）
+    void SetDataRoot(const std::wstring& dir) { m_dataRoot = dir; }
+
     // 基盤のスリープ（放置・ロック・画面の消灯）。眠っている間は誰も描かず、
     // keepUpdating のものだけを頼まれた時刻に起こす。眠る時、keepUpdating でないものは
     // 経過を0から始め直す（起きた時に眠っていた分を渡さない）。
@@ -377,6 +380,7 @@ private:
         const char* defaultKey, unsigned int flags);
     static int  ApiRemoveHotkey(void* host, const char* id);
     static int  ApiOpenHotkeySettings(void* host, const char* id);
+    static int  ApiGetDataDir(void* host, char* out, int outSize);
     static float ApiGetUpdateAlpha(void* host);
     static int   ApiSnapPlacement(void* host, Placement in, Placement* out);
     static int   ApiSetSurfaceLayer(void* host, int surfaceId, int layer);
@@ -442,6 +446,7 @@ private:
     // ホットキーの一覧（所有はホスト側）と、変更差分の置き場。
     HotkeyManager* m_hotkeys = nullptr;
     std::wstring   m_hotkeyConfigDir;
+    std::wstring   m_dataRoot;          // 保存データの置き場所の根（user\data）
 
     // 自分から停止を申し出たプラグイン。フレームの切れ目でまとめて片付ける。
     std::vector<int> m_pendingStops;

@@ -18,6 +18,7 @@
 #include "logic/desktop/CrackConfig.h"
 #include "logic/common/GridFit.h"
 #include "platform/SaveFile.h"
+#include "PluginData.h"
 #include "platform/WorkArea.h"
 #include "desktop/DesktopPanel.h"
 #include "desktop/CrackView.h"
@@ -59,11 +60,11 @@ std::string DDKeyText(const DDState* st, const char* id) {
 // セーブと設定
 //------------------------------------------------------------
 namespace {
-	std::wstring SavesDir(const DDState* st)       { return st->dir + L"\\saves"; }
+	std::wstring SavesDir(const DDState* st)       { return st->dataDir + L"\\saves"; }
 	std::wstring SavePath(const DDState* st)       { return SavesDir(st) + L"\\slot1.json"; }
 	std::wstring BrokenDir(const DDState* st)      { return SavesDir(st) + L"\\broken"; }
-	std::wstring LegacySavePath(const DDState* st) { return st->dir + L"\\save.json"; }   // 古い置き場所（フォルダ直下）
-	std::wstring SettingsPath(const DDState* st)   { return st->dir + L"\\settings.json"; }
+	std::wstring LegacySavePath(const DDState* st) { return st->dataDir + L"\\save.json"; }   // 古い置き場所（saves の外）
+	std::wstring SettingsPath(const DDState* st)   { return st->dataDir + L"\\settings.json"; }
 	std::wstring CrackConfigPath(const DDState* st) { return st->dir + L"\\crack.json"; }
 	std::wstring ItemsPath(const DDState* st)       { return st->dir + L"\\items.json"; }
 	std::wstring StallConfigPath(const DDState* st) { return st->dir + L"\\stall.json"; }
@@ -186,7 +187,7 @@ namespace {
 
 void DDSaveGame(DDState* st) {
 	DDAdvanceTime(st);
-	if (st->dir.empty()) return;
+	if (st->dataDir.empty()) return;
 	SaveFile::EnsureDir(SavesDir(st));
 	if (!SaveFile::WriteAtomic(SavePath(st), SaveCodec::EncodeSave(st->game)))
 		DDLog(L"save", L"セーブに失敗しました");
@@ -194,7 +195,7 @@ void DDSaveGame(DDState* st) {
 }
 
 void DDSaveSettings(DDState* st) {
-	if (st->dir.empty()) return;
+	if (st->dataDir.empty()) return;
 	if (!SaveFile::WriteAtomic(SettingsPath(st), SaveCodec::EncodeSettings(st->settings)))
 		DDLog(L"save", L"設定の保存に失敗しました");
 }
@@ -203,7 +204,7 @@ namespace {
 	void LoadAll(DDState* st) {
 		st->settings = DisplaySettings{};
 		NewGame(st);
-		if (st->dir.empty()) {
+		if (st->dataDir.empty()) {
 			st->notice = "フォルダが取れないため、セーブしません";
 			return;
 		}
@@ -296,10 +297,16 @@ static void DD_OnInit(void* self, const HostApi* host) {
 	DiveView::Forget(st);
 	st->notice.clear();
 	st->dir.clear();
+	st->dataDir.clear();
 
 	char dir[1024] = {};
-	if (host->system->GetPluginDir && host->system->GetPluginDir(host->host, dir, (int)sizeof(dir)))
+	if (host->system->GetPluginDir && host->system->GetPluginDir(host->host, dir, (int)sizeof(dir))) {
 		st->dir = SaveFile::Widen(dir);
+		// セーブと設定は保存データの置き場所へ（配る時・更新で混ざらないように）。前の版の分は移す
+		const std::string data = MsDataDir(host, dir);
+		MsMoveToDataDir(dir, data, { "saves", "settings.json", "save.json" });
+		st->dataDir = SaveFile::Widen(data.c_str());
+	}
 
 	// モヤに使う白い光の玉（色は描く時に掛ける）
 	st->glowTex = host->asset->LoadImage ? host->asset->LoadImage(host->host, "assets\\glow.png") : 0;
@@ -449,7 +456,7 @@ static void DD_OnHotkey(void* self, const char* id) {
 	}
 	else if (s == "debug_reset") {
 		// セーブを消して最初から。表示の設定と、壊れたセーブの記録は残す
-		if (!st->dir.empty()) SaveFile::Remove(SavePath(st));
+		if (!st->dataDir.empty()) SaveFile::Remove(SavePath(st));
 		CrackView::Deselect(st);
 		StorageView::Close(st);
 		NewGame(st);

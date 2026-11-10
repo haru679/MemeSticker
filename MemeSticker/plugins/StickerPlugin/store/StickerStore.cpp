@@ -13,7 +13,7 @@ std::string ExportsRoot(StickerState* st) { return st->dir + "\\exports"; }
 
 std::string LayoutDir(StickerState* st, const std::string& name) { return LayoutsRoot(st) + "\\" + name; }
 
-// ステッカーのフォルダ（プラグインのフォルダからの相対。LoadImage にそのまま渡せる）
+// ステッカーのフォルダ（保存データの置き場所からの相対）
 static std::string StickerRelDir(const Sticker& s) {
 	return s.owner.empty() ? "stickers\\" + s.name : "layouts\\" + s.owner + "\\stickers\\" + s.name;
 }
@@ -109,19 +109,20 @@ static bool TakeTexture(StickerState* st, Sticker& s) {
 void EnsureTexture(StickerState* st, Sticker& s) {
 	if (s.tex != 0) return;
 	const MsAssetApi* a = st->host->asset;
-	const std::string rel = StickerRelDir(s) + "\\" + s.image;
+	// 基盤は相対パスをプラグインのフォルダから引くので、保存データの置き場所の物は絶対パスで渡す
+	const std::string path = StickerDir(st, s) + "\\" + s.image;
 	if (a->LoadImageAsync && a->GetImageState) {
-		s.tex = a->LoadImageAsync(st->host->host, rel.c_str());
+		s.tex = a->LoadImageAsync(st->host->host, path.c_str());
 		if (s.tex <= 0) { s.tex = -1; return; }
 		// 大きさはヘッダだけ読んで先に決める（貼る大きさが、読み終わるのを待たずに決まる）
 		if ((s.srcW <= 0 || s.srcH <= 0) && a->GetImageFileInfo)
-			a->GetImageFileInfo(st->host->host, rel.c_str(), &s.srcW, &s.srcH);
+			a->GetImageFileInfo(st->host->host, path.c_str(), &s.srcW, &s.srcH);
 		s.texLoading = true;
 		TakeTexture(st, s);   // もう読んである画像なら、ここで受け取れる
 		return;
 	}
 	if (!a->LoadImage) return;
-	s.tex = a->LoadImage(st->host->host, rel.c_str());
+	s.tex = a->LoadImage(st->host->host, path.c_str());
 	if (s.tex > 0) ReadTextureInfo(st, s);
 	else s.tex = -1;   // 読めなかった。毎フレーム読み直さない
 }
