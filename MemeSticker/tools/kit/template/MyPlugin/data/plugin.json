@@ -1,0 +1,12 @@
+{
+  "name": "MyPlugin",
+  "displayName": "マイプラグイン",
+  "author": "",
+  "version": "0.1.0",
+  "description": "MemeSticker のプラグインの雛形。ボタンを押した回数を数えて残す。",
+  "permissions": { "showcase": true, "bundle": true, "modify": false, "video": true },
+  "contentTags": [],
+  "defaults": {
+    "autoStart": true
+  }
+}

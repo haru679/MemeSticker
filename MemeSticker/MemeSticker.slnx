@@ -5,20 +5,19 @@
   </Configurations>
   <Folder Name="/SDK/">
     <File Path="sdk/AnimationPlayer.h" />
+    <File Path="sdk/BinaryData.h" />
     <File Path="sdk/Hotkey.h" />
     <File Path="sdk/InputState.h" />
     <File Path="sdk/Json.h" />
     <File Path="sdk/JsonWriter.h" />
     <File Path="sdk/Placement.h" />
     <File Path="sdk/Plugin.h" />
+    <File Path="sdk/PluginData.h" />
     <File Path="sdk/UiWidgets.h" />
     <File Path="sdk/Utf8.h" />
   </Folder>
   <Project Path="host/host.vcxproj" Id="3e1635e8-206f-43f9-8bae-8b0c645c77ca" />
   <Project Path="MemeSticker_Tests/MemeSticker_Tests.vcxproj" Id="b745d6fb-57bb-42d1-856f-9f1841e98eca" />
-  <Project Path="plugins/HelloSurface/HelloSurface.vcxproj" Id="4ac38f9b-7a2b-412d-994c-3bca5c4b7adf" />
-  <Project Path="plugins/HelloSurface2/HelloSurface2.vcxproj" Id="05b1b921-ad54-4dea-83b5-2498295c4415" />
-  <Project Path="plugins/SkeletonPlugin/SkeletonPlugin.vcxproj" Id="44e06449-8eb3-49de-8b7a-762aaa2e92f3" />
   <Project Path="plugins/DataDiver/DataDiver.vcxproj" Id="6f2b8c1e-3d47-4a9b-9e15-0c7a5d2e8b41" />
   <Project Path="plugins/ShieldGuard/ShieldGuard.vcxproj" Id="f1c0f621-7f68-493f-9c2e-619df782b036" />
   <Project Path="plugins/SniperPlugin/SniperPlugin.vcxproj" Id="771cbee9-8434-46d8-9cd6-5168fd17c837" />

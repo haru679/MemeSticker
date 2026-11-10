@@ -23,6 +23,9 @@
     <ClCompile Include="..\host\Asset\AssetManager.cpp" />
     <ClCompile Include="..\host\Asset\ImageDecoder.cpp" />
     <ClCompile Include="..\host\Surface\SurfaceManager.cpp" />
+    <ClCompile Include="..\host\Core\Updater.cpp" />
+    <ClCompile Include="..\host\Core\ZipFile.cpp" />
+    <ClCompile Include="..\host\External\miniz.c" />
     <ClCompile Include="..\host\External\stb_image.cpp" />
     <ClCompile Include="ui_tests.cpp">
       <Filter>tests</Filter>
@@ -46,6 +49,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="pad_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="update_tests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="TextInputTest.cpp">

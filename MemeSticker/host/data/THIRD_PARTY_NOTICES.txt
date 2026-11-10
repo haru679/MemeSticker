@@ -1,0 +1,59 @@
+﻿MemeSticker（基盤）が使っているライブラリと素材
+============================================================
+
+基盤は、次のライブラリと素材を使っています。それぞれの作者に感謝します。
+プラグインが使っている素材のクレジットは、各プラグインのフォルダ
+（plugins\<名前>\credits.txt）にあります。
+
+------------------------------------------------------------
+miniz 3.0.2（zip の読み書き）
+https://github.com/richgel999/miniz
+MIT License
+------------------------------------------------------------
+Copyright 2013-2014 RAD Game Tools and Valve Software
+Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+
+All Rights Reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+------------------------------------------------------------
+stb_image 2.27（画像の読み込み）
+https://github.com/nothings/stb
+Sean Barrett。パブリックドメイン（Unlicense）と MIT License の2つから選べる。
+ここではパブリックドメインとして使っています。
+------------------------------------------------------------
+
+------------------------------------------------------------
+Noto Sans JP（基盤の文字）
+https://fonts.google.com/noto/specimen/Noto+Sans+JP
+SIL Open Font License 1.1
+全文は assets\OFL.txt にあります。
+------------------------------------------------------------
+
+------------------------------------------------------------
+既定のアイコン（assets\default_icon.png。アイコンの無いプラグインに使う）
+MemeSticker の開発者が、生成AI（Claude）を使って作った物
+------------------------------------------------------------
+
+それ以外の基盤の素材は、MemeSticker の開発者が作った物です。
+
+Windows・DirectX などの OS の機能（Win32 / DirectX 11 / DirectComposition /
+Direct2D / DirectWrite / WIC / XAudio2 / XInput / DirectInput）は、
+Windows に入っている物を呼び出しているだけで、同梱していません。
