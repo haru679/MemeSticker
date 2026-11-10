@@ -818,7 +818,7 @@ void NotifyRejectedIfIncreased()
 {
 	int count = 0;
 	for (const PluginManager::PluginInfo& p : g_pluginManager.ListPlugins(true))
-		if (!p.valid) ++count;
+		if (!p.valid && !p.blocked) ++count;   // 読み込まない設定で見送った物は失敗ではない
 	if (count > g_rejectedCount) {
 		g_notify.Show("読み込めないプラグインがあります（ランチャーの「読込失敗も表示」で確認）",
 			{ "ランチャーを開く" }, [](int index) {
@@ -1624,6 +1624,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 				img.frameCount, img.premultiplied);
 		},
 		[]() { if (g_assetEvent) SetEvent(g_assetEvent); });
+	g_pluginManager.SetBlockedTags(g_hostSettings.blockedTags);   // 中身の注意で読み込まない物
 	g_pluginManager.LoadAll(g_pluginDir, g_surfaces, g_assets, g_audio);
 
 
@@ -1695,7 +1696,13 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		g_pluginManager.DispatchHotkey(owner, id.c_str(), deliverOnStart);
 		g_needsRedraw = true;
 	});
-	g_settingsPanel.SetOnSaved([]() { g_notify.Show("設定を保存しました"); });
+	g_settingsPanel.SetOnSaved([]() {
+		// 中身の注意が変わったら、当てはまるプラグインを外す・読み込み直す（一覧は SetOnChanged で取り直す）
+		if (!HostSettings::SameTags(g_pluginManager.BlockedTags(), g_hostSettings.blockedTags))
+			g_pluginManager.ApplyBlockedTags(g_hostSettings.blockedTags, g_pluginDir, g_surfaces, g_assets, g_audio);
+		g_notify.Show("設定を保存しました");
+		g_needsRedraw = true;
+	});
 	g_settingsPanel.SetOnQuit([]() { DestroyWindow(g_hWnd); });
 	g_settingsPanel.SetOnAction([](const std::string& key) { StartUserAction(key); });
 

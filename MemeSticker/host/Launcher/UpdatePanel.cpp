@@ -48,6 +48,19 @@ namespace {
 	int TextW(const DrawContext* dc, const std::string& s) {
 		return dc->TextWidth ? dc->TextWidth(dc->impl, s.c_str()) : (int)s.size() * 9;
 	}
+
+	// 入る物が「読み込まない」中身の注意に当たる時の一言（当たらなければ空）。
+	// 入れること自体は止めない（設定を変えれば動く）
+	std::string BlockedWarning(const Updater::Analysis& a, const std::vector<std::string>& blocked) {
+		for (const Updater::PluginRow& p : a.plugins) {
+			if (p.state == Updater::PluginRow::kSame) continue;
+			const std::string t = PluginMeta::FirstBlocked(p.contentTags, blocked);
+			if (!t.empty())
+				return "「" + PluginMeta::Label(t) + "」は読み込まない設定なので、" + p.displayName
+					+ " は入れても動きません（設定の「中身の注意」で変えられます）。";
+		}
+		return std::string();
+	}
 }
 
 UpdatePanel::~UpdatePanel()
@@ -364,6 +377,7 @@ void UpdatePanel::Layout()
 			h += kRowH * m_visibleRows;
 			if ((int)m_upd.plugins.size() > kMaxRows) h += kLineH;
 		}
+		if (!BlockedWarning(m_upd, m_plugins->BlockedTags()).empty()) h += kLineH * 2;
 		h += kNoteH;
 		break;
 	}
@@ -482,6 +496,9 @@ void UpdatePanel::Draw(const DrawContext* dc)
 				const RECT r{ kPad + 8, y, w - kPad, y + kRowH };
 				const bool same = p.state == Updater::PluginRow::kSame;
 				UiDrawTextColored(dc, p.displayName.c_str(), (int)r.left, UiTextTop(dc, r), same ? m_style.faint : white);
+				if (!p.contentTags.empty())   // 中身の注意は名前の横に（入れる前に気づけるように）
+					UiDrawSmall(dc, r, (int)r.left + TextW(dc, p.displayName) + 12,
+						PluginMeta::JoinLabels(p.contentTags).c_str(), m_style.warn, m_style);
 				int x = w - kPad;
 				if (same) {
 					const std::string s = p.newVersion + "  変わらない";
@@ -515,6 +532,11 @@ void UpdatePanel::Draw(const DrawContext* dc)
 			}
 		}
 
+		const std::string blockedNote = BlockedWarning(m_upd, m_plugins->BlockedTags());
+		if (!blockedNote.empty()) {
+			DrawWrapped(dc, RECT{ kPad, y + 6, w - kPad, y + 6 + kLineH * 2 }, blockedNote, m_style.warn, m_style.fontText);
+			y += kLineH * 2;
+		}
 		std::string note;
 		if (m_upd.files.empty()) note = "今と同じです。入れ替える物はありません。";
 		else if (m_upd.hostChanged) note = "設定と保存データ（user）はそのままです。入れ替えたら再起動します（" + Bytes(m_upd.bytes) + "）。";

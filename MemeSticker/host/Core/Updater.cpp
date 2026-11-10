@@ -3,6 +3,7 @@
 #include "ZipFile.h"
 #include "Json.h"
 #include "JsonWriter.h"
+#include "PluginMeta.h"
 #include <algorithm>
 #include <map>
 
@@ -35,7 +36,7 @@ namespace {
 		return nullptr;
 	}
 
-	struct PluginJson { std::string name, version, displayName; };
+	struct PluginJson { std::string name, version, displayName; std::vector<std::string> contentTags; };
 	bool ReadPluginJson(ZipReader& z, unsigned index, PluginJson& out) {
 		std::string text;
 		if (!z.ReadText(index, text)) return false;
@@ -44,6 +45,7 @@ namespace {
 		out.name = j.GetString("name");
 		out.version = j.GetString("version");
 		out.displayName = j.GetString("displayName", out.name);
+		out.contentTags = PluginMeta::ReadTags(j);
 		return !out.name.empty();
 	}
 }
@@ -154,6 +156,7 @@ Analysis Analyze(const fs::path& zip, const fs::path& exeDir, const Installed& n
 		row.name = pj.name;
 		row.displayName = pj.displayName;
 		row.newVersion = pj.version;
+		row.contentTags = pj.contentTags;
 		const Installed::Plugin* cur = FindByName(now, pj.name);
 		if (!cur) cur = FindByFolder(now, folder);
 		if (cur) {

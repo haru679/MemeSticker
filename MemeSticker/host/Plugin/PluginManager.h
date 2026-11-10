@@ -8,6 +8,7 @@
 #include "Plugin.h"
 #include "FrameScheduler.h"
 #include "PluginSettings.h"
+#include "PluginMeta.h"
 #include "Json.h"
 
 class SurfaceManager;
@@ -171,6 +172,10 @@ public:
         bool sdkChecked = false;   // SDK の版を確かめたか（DLLを開く前に読めなかった物は false）
         unsigned int sdkVersion = 0;   // DLLが作られた SDK の版（0=版を答えない古いDLL）
         std::wstring dir;          // DLL のあるフォルダ（更新で、どのプラグインの物かを見分ける）
+        std::vector<std::string> contentTags;   // 中身の注意（plugin.json の contentTags）
+        PluginMeta::Permissions permissions;    // 作者の許可（書かれていなければ declared=false）
+        std::wstring creditsPath;  // 素材のクレジット（credits.txt。無ければ空）
+        bool blocked = false;      // 中身の注意で読み込まない設定に当たった（失敗ではない。valid=false）
     };
     // 一覧を返す。includeRejected を立てると、読み込めなかったものを後ろに続ける。
     // 既定で返さないのは、操作できないものが普段の一覧に混ざらないようにするため。
@@ -178,6 +183,14 @@ public:
 
     // 全プラグインをロードの逆順でアンロード（所有サーフェス破棄→OnShutdown→FreeLibrary）。
     void UnloadAll();
+
+    // 読み込まない中身の注意（contentTags）。LoadAll より先に差す。
+    // 当てはまるプラグインは DLL を開かずに見送り、理由を添えて「読み込めなかった物」に並べる
+    void SetBlockedTags(const std::vector<std::string>& tags) { m_blockedTags = tags; }
+    const std::vector<std::string>& BlockedTags() const { return m_blockedTags; }
+    // 設定を変えた後に呼ぶ。新しく当てはまる物を外し、当てはまらなくなった物を読み込む
+    void ApplyBlockedTags(const std::vector<std::string>& tags, const std::wstring& pluginDir,
+                          SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio);
 
     // 1つだけアンロードする（一覧からも外す）。DLL を置き換える前に、掴んでいる DLL を手放すため。
     // 読み直すには Reload。プラグインの呼び出しの中からは呼ばない（自分を消すことになる）
@@ -289,6 +302,9 @@ private:
         std::string author;         // 作者（表示のみ。識別には使わない）
         std::string version;        // バージョン（文字列。比較はしない＝表示のみ）
         std::string description;   // 説明
+        std::vector<std::string> contentTags;   // 中身の注意
+        PluginMeta::Permissions permissions;    // 作者の許可
+        std::wstring creditsPath;  // credits.txt（無ければ空）
         unsigned int sdkVersion = 0;   // DLLが作られた SDK の版（ランチャーで基盤の版と見比べる）
         // defaults（plugin.json の defaults 配下。ランチャーから変更できる範囲）
         bool autoStart    = true;  // 起動時に自動で開始するか
@@ -425,12 +441,15 @@ private:
         std::string  reason;        // 一覧の詳細に出す文
         bool         sdkChecked = false;   // SDK の版を確かめたか
         unsigned int sdkVersion = 0;
+        std::vector<std::string> contentTags;
+        bool         blocked = false;      // 中身の注意で見送った（失敗ではない）
     };
     std::vector<Rejected> m_rejected;
+    std::vector<std::string> m_blockedTags;   // 読み込まない中身の注意
     // sdkChecked … SDK の版まで確かめた時だけ立てる（版の合わない物は、ランチャーで版を見比べられるように）
     void LoadHotkeyOverrides(Loaded* ld);   // ユーザーのキーの変更差分を当てる
     void AddRejected(const std::wstring& path, const Json& meta, const char* reason,
-        bool sdkChecked = false, unsigned int sdkVersion = 0);
+        bool sdkChecked = false, unsigned int sdkVersion = 0, bool blocked = false);
 
     std::vector<Loaded*> m_plugins;   // ポインタ保持＝アドレス安定（トークンに使うため）
 

@@ -167,6 +167,9 @@
     <ClInclude Include="Plugin\PluginManager.h">
       <Filter>Plugin</Filter>
     </ClInclude>
+    <ClInclude Include="Plugin\PluginMeta.h">
+      <Filter>Plugin</Filter>
+    </ClInclude>
     <ClInclude Include="Surface\SurfaceManager.h">
       <Filter>Surface</Filter>
     </ClInclude>

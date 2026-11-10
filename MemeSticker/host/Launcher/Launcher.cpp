@@ -168,6 +168,7 @@ bool Launcher::ClearHoverStates()
     clear(m_btnHotkeys);
     clear(m_btnClose);
     clear(m_btnUpdate);
+    clear(m_btnCredit);
     for (auto& b : m_btnVis) clear(b);
     for (auto& b : m_btnRun) clear(b);
 
@@ -366,6 +367,15 @@ bool Launcher::Update()
     }
     if (m_btnOpenDir.hovered != prevOpenHover) changed = true;
 
+    // クレジット：選んだプラグインの credits.txt を開く（いつものテキストの窓で）
+    const bool prevCreditHover = m_btnCredit.hovered;
+    if (m_btnCredit.Update(mx, my, down, pressed, released)) {
+        if (m_list.selected >= 0 && m_list.selected < (int)m_items.size() && !m_items[m_list.selected].creditsPath.empty())
+            ShellExecuteW(nullptr, L"open", m_items[m_list.selected].creditsPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        changed = true;
+    }
+    if (m_btnCredit.hovered != prevCreditHover) changed = true;
+
     // 更新…：zip を選ぶのは main（ファイルの窓は基盤の窓を持ち主にして出すため）
     const bool prevUpdateHover = m_btnUpdate.hovered;
     if (m_btnUpdate.Update(mx, my, down, pressed, released)) {
@@ -528,6 +538,7 @@ void Launcher::Draw(const DrawContext* dc)
     const RECT det = DetailRect();
     dc->FillRect(dc->impl, det, m_style.item.r, m_style.item.g, m_style.item.b, 0.25f);
     UiDrawFrame(dc, det, UiColor{ m_style.dim.r, m_style.dim.g, m_style.dim.b, 0.35f });
+    m_btnCredit.rect = RECT{ 0, 0, 0, 0 };   // 選んだ物に credits.txt がある時だけ、下で置く
     if (m_list.selected < 0 || m_list.selected >= (int)m_items.size()) {
         UiDrawTextColored(dc, "一覧の名前を押すと、ここに詳しく出ます", (int)det.left + 10,
             (int)det.top + 10, m_style.dim);
@@ -539,28 +550,71 @@ void Launcher::Draw(const DrawContext* dc)
 
         DrawIcon(dc, RECT{ det.left + 8, y, det.left + 8 + kIconBig, y + kIconBig }, it.iconAsset);
 
-        // アイコンの右に名前と版（行の高さはフォント依存なので、実測値から積み上げる）
+        // アイコンの右に、名前・版・中身の注意の3行（行の高さはフォント依存なので、実測値から積み上げる）。
+        // 2・3行目は補足の大きさなので、その高さで詰めてアイコンの高さに収める
+        UiFont(dc, m_style.fontSmall);
+        const LONG sh = dc->TextHeight ? dc->TextHeight(dc->impl) : 18;
+        UiFont(dc, 0);
         const LONG tx = det.left + 8 + kIconBig + kGap * 2;
-        const RECT line1{ tx, y + 4, det.right - 8, y + 4 + lh };
-        const RECT line2{ tx, y + 4 + lh, det.right - 8, y + 4 + lh * 2 };
+        const RECT line1{ tx, y, det.right - 8, y + lh };
+        const RECT line2{ tx, line1.bottom, det.right - 8, line1.bottom + sh };
+        const RECT line3{ tx, line2.bottom, det.right - 8, line2.bottom + sh };
+
+        // 右上：クレジット（credits.txt がある時だけ）。名前はその手前で見切る
+        RECT nameBox = line1;
+        if (!it.creditsPath.empty()) {
+            UiFont(dc, m_style.fontSmall);
+            const int cw = (dc->TextWidth ? dc->TextWidth(dc->impl, "クレジット") : 70) + 20;
+            m_btnCredit.rect = RECT{ det.right - 8 - cw, y, det.right - 8, y + 26 };
+            UiDrawButton(dc, m_btnCredit, "クレジット", m_style);
+            UiFont(dc, 0);
+            nameBox.right = m_btnCredit.rect.left - kGap;
+        }
 
         // 1行目：正式な名前（一覧では見切れるのでここで全部見せる）
-        UiDrawTextClipped(dc, line1, it.displayName.c_str(), 0);
+        UiDrawTextClipped(dc, nameBox, it.displayName.c_str(), 0);
 
         // 2行目：版と作者と、DLLが作られた SDK の版（下の基盤の版と見比べられるように）。
         // 読めない組み合わせ（大きい版が違う・基盤より新しい）の時だけ赤くして × を付ける。
-        // 小さい版が基盤より古いだけなら、そのまま動くので何も付けない
-        if (!it.author.empty())
-            sprintf_s(buf, "v%s  /  %s",
-                it.version.empty() ? "-" : it.version.c_str(), it.author.c_str());
-        else
-            sprintf_s(buf, "v%s", it.version.empty() ? "-" : it.version.c_str());
-        const int vw = UiDrawSmall(dc, line2, (int)line2.left, buf, m_style.dim, m_style);
+        // 小さい版が基盤より古いだけなら、そのまま動くので何も付けない。
+        // 右端に作者の許可（利用者に関係する動画・改変だけ。書いた物だけ）。
+        // 幅が足りない時は作者の名前を「..」で詰める（SDK の版と許可は削らない）
+        const std::string perm = PluginMeta::PermissionsText(it.permissions);
+        const int permW = perm.empty() ? 0 : UiSmallWidth(dc, perm.c_str(), m_style);
+        if (permW > 0)
+            UiDrawSmall(dc, line2, (int)(line2.right - permW), perm.c_str(), m_style.faint, m_style);
+
+        std::string sdk;
+        bool sdkOk = true;
         if (it.sdkChecked) {
-            const bool ok = MsSdkIsCompatible(it.sdkVersion);
-            const std::string sdk = "  /  SDK " + (it.sdkVersion ? SdkVersionText(it.sdkVersion) : std::string("?"))
-                + (ok ? "" : " ×");
-            UiDrawSmall(dc, line2, (int)line2.left + vw, sdk.c_str(), ok ? m_style.dim : m_style.danger, m_style);
+            sdkOk = MsSdkIsCompatible(it.sdkVersion);
+            sdk = "  /  SDK " + (it.sdkVersion ? SdkVersionText(it.sdkVersion) : std::string("?")) + (sdkOk ? "" : " ×");
+        }
+        const int leftMax = (int)(line2.right - line2.left) - (permW > 0 ? permW + 16 : 0)
+            - (sdk.empty() ? 0 : UiSmallWidth(dc, sdk.c_str(), m_style));
+        std::string head = "v" + (it.version.empty() ? std::string("-") : it.version);
+        if (!it.author.empty()) head += "  /  " + it.author;
+        UiFont(dc, m_style.fontSmall);
+        head = UiEllipsize(dc, head.c_str(), leftMax);
+        UiFont(dc, 0);
+        const int vw = UiDrawSmall(dc, line2, (int)line2.left, head.c_str(), m_style.dim, m_style);
+        if (!sdk.empty())
+            UiDrawSmall(dc, line2, (int)line2.left + vw, sdk.c_str(), sdkOk ? m_style.dim : m_style.danger, m_style);
+
+        // 3行目：中身の注意（橙。避けたい人が気づけるように）。入りきらない分は「ほか N」にまとめる
+        if (!it.contentTags.empty()) {
+            const int maxW = (int)(line3.right - line3.left);
+            std::string tags = PluginMeta::JoinLabels(it.contentTags);
+            if (UiSmallWidth(dc, tags.c_str(), m_style) > maxW) {
+                std::string fit;
+                for (size_t n = it.contentTags.size(); n-- > 0; ) {
+                    const std::vector<std::string> part(it.contentTags.begin(), it.contentTags.begin() + n);
+                    fit = PluginMeta::JoinLabels(part) + (n ? "　" : "") + "ほか" + std::to_string(it.contentTags.size() - n);
+                    if (UiSmallWidth(dc, fit.c_str(), m_style) <= maxW) break;
+                }
+                tags = fit;
+            }
+            UiDrawSmall(dc, line3, (int)line3.left, tags.c_str(), m_style.warn, m_style);
         }
 
         // 説明：アイコンの下に、折り返した行をスクロール位置から枠に入るぶんだけ描く。
@@ -581,11 +635,16 @@ void Launcher::Draw(const DrawContext* dc)
         }
         m_descLines = (int)lines.size();
 
+        // 読めなかった理由は先頭の1行。読まない設定に当たっただけなら橙、失敗なら赤
+        const bool hasReason = !it.valid;
         for (int k = 0; k < rows; ++k) {
             const int idx = m_descScroll + k;
             if (idx < 0 || idx >= (int)lines.size()) break;
-            dc->DrawText(dc->impl, lines[idx].c_str(),
-                (int)descBox.left + 6, (int)descBox.top + 2 + k * dlh);
+            const int lx = (int)descBox.left + 6, ly = (int)descBox.top + 2 + k * dlh;
+            if (hasReason && idx == 0)
+                UiDrawTextColored(dc, lines[idx].c_str(), lx, ly, it.blocked ? m_style.warn : m_style.danger);
+            else
+                dc->DrawText(dc->impl, lines[idx].c_str(), lx, ly);
         }
         UiFont(dc, 0);
         // 説明のスクロール（はみ出している時だけ目立つ）

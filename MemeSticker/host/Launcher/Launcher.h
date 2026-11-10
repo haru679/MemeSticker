@@ -107,6 +107,7 @@ private:
     UiButton m_btnHotkeys;      // キー設定画面を開く
     UiButton m_btnClose;        // ×：ランチャーをしまう（ホットキーと同じ）
     UiButton m_btnUpdate;       // 更新…：新しい版の zip を選ぶ（友達が迷わないよう、版の表示の横に置く）
+    UiButton m_btnCredit;       // クレジット：選んだプラグインの credits.txt を開く（ある時だけ）
     std::function<void()> m_openSettings;
     std::function<void()> m_openHotkeys;
     std::function<void()> m_onUpdate;

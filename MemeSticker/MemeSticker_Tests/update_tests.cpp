@@ -197,6 +197,25 @@ TEST(Updater, AnalyzeSinglePluginZip) {
 	for (const auto& f : a.files) EXPECT_EQ(PluginFolderOf(f.target), "DataDiver");
 }
 
+// 入る側の plugin.json の中身の注意を、入れる前に見せられるように拾う
+TEST(Updater, AnalyzeReadsContentTags) {
+	TempDir t;
+	const fs::path exe = t.path / "app";
+	MakeExeDir(exe);
+	const fs::path zip = t.path / "horror.zip";
+	MakeZip(zip, {
+		{ "Horror/plugin.json", "{ \"name\": \"Horror\", \"version\": \"0.1.0\", \"contentTags\": [\"Violence\", \"intense\"] }" },
+		{ "Horror/Horror.dll", "h" },
+	});
+	const Updater::Analysis a = Updater::Analyze(zip, exe, Installed());
+	ASSERT_TRUE(a.ok) << a.error;
+	ASSERT_EQ(a.plugins.size(), 1u);
+	EXPECT_EQ(a.plugins[0].state, Updater::PluginRow::kAdded);
+	ASSERT_EQ(a.plugins[0].contentTags.size(), 2u);
+	EXPECT_EQ(a.plugins[0].contentTags[0], "violence");
+	EXPECT_EQ(a.plugins[0].contentTags[1], "intense");
+}
+
 TEST(Updater, RejectsUnsafeOrForeignZip) {
 	TempDir t;
 	const fs::path exe = t.path / "app";

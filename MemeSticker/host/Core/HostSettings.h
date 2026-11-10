@@ -10,11 +10,13 @@
 //============================================================
 #pragma once
 #include <string>
+#include <vector>
 #include <cstdio>
 #include "ConfigPaths.h"
 #include "Json.h"
 #include "JsonWriter.h"
 #include "AutoStart.h"
+#include "PluginMeta.h"
 
 struct HostSettings
 {
@@ -71,9 +73,35 @@ struct HostSettings
 		return buf;
 	}
 
+	// 読み込まない中身の注意（plugin.json の contentTags）。既定は性的表現だけ。
+	// 苦手な人が避けられるようにする物で、見たい人は自分で外す
+	std::vector<std::string> blockedTags = PluginMeta::DefaultBlocked();
+
+	bool IsTagBlocked(const std::string& tag) const {
+		for (const std::string& t : blockedTags) if (t == tag) return true;
+		return false;
+	}
+	void SetTagBlocked(const std::string& tag, bool blocked) {
+		std::vector<std::string> out;
+		for (const std::string& t : blockedTags) if (t != tag) out.push_back(t);
+		if (blocked) out.push_back(tag);
+		blockedTags = out;
+	}
+
 	bool IsDefault() const {
 		const HostSettings d;
-		return sleepSeconds == d.sleepSeconds && renderLimit == d.renderLimit;   // autoStart はファイルに無い
+		return sleepSeconds == d.sleepSeconds && renderLimit == d.renderLimit   // autoStart はファイルに無い
+			&& SameTags(blockedTags, d.blockedTags);
+	}
+	// 並びに関係なく、同じタグの組か
+	static bool SameTags(const std::vector<std::string>& a, const std::vector<std::string>& b) {
+		if (a.size() != b.size()) return false;
+		for (const std::string& t : a) {
+			bool found = false;
+			for (const std::string& u : b) if (u == t) found = true;
+			if (!found) return false;
+		}
+		return true;
 	}
 
 	void Load(const std::wstring& configDir) {
@@ -87,6 +115,8 @@ struct HostSettings
 		if (sleepSeconds < 0) sleepSeconds = 0;
 		renderLimit = j.GetInt("renderLimit", renderLimit);
 		if (renderLimit < 0) renderLimit = 0;
+		// 書いていなければ既定のまま（空の文字＝全部読み込む、と区別する）
+		if (j.Has("blockedTags")) blockedTags = PluginMeta::SplitTags(j.GetString("blockedTags"));
 	}
 
 	// 既定と同じならファイルを消す（手で消したのと同じ状態に揃える）
@@ -101,6 +131,7 @@ struct HostSettings
 		w.BeginObject();
 		w.Int("sleepSeconds", sleepSeconds);
 		w.Int("renderLimit", renderLimit);
+		w.Str("blockedTags", PluginMeta::JoinTags(blockedTags));   // "sexual,violence"（並びに意味は無い）
 		w.EndObject();
 		ConfigWriteText(path, w.Result());
 	}

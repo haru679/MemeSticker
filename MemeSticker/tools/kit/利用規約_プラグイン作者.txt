@@ -30,8 +30,9 @@
 
 ■ 中身の注意（contentTags）
 ・当てはまる中身があるプラグインは、plugin.json の "contentTags" に必ず書いてください。
-  "r18"（性的な表現） "gore"（強い暴力・流血） "religion"（宗教） "politics"（政治） "flashing"（激しい点滅）
-  例："contentTags": ["flashing"]
+  "sexual"（性的表現） "violence"（暴力・流血） "politics_religion"（政治・宗教）
+  "intense"（激しい演出：強い光の点滅・急な大きな音など）
+  例："contentTags": ["intense"]
 ・こういう中身そのものは禁止しません。苦手な人が避けられるようにするための約束です。
   基盤は、書かれたタグを表示し、利用者が読み込まない設定にできるようにします。
 ・当てはまるのに書いていないプラグインは、紹介・同梱しません。

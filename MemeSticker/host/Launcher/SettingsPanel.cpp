@@ -34,6 +34,11 @@ namespace {
 
     const char* const kFilterLabel[] = { "全部", "変更済み" };
 
+    // 中身の注意の行のキー（"tag:sexual" など）。基盤の設定の blockedTags を読み書きする
+    const char* const kTagKeyPrefix = "tag:";
+    bool IsTagKey(const std::string& key) { return key.rfind(kTagKeyPrefix, 0) == 0; }
+    std::string TagOf(const std::string& key) { return key.substr(4); }
+
     RECT TitleRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kTitleH }; }
     RECT CloseRect() { const RECT t = TitleRect(); return RECT{ t.right - kCloseW, t.top, t.right, t.bottom }; }
     RECT SaveRect() { const RECT c = CloseRect(); return RECT{ c.left - kGap - kSaveW, c.top, c.left - kGap, c.bottom }; }
@@ -256,6 +261,23 @@ void SettingsPanel::RefreshRows()
         m_rows.push_back(r);
     }
 
+    // 中身の注意（plugin.json の contentTags）。読み込まないタグを選ぶ。基盤の項目だが見出しを分ける
+    {
+        int n = 0;
+        const PluginMeta::TagInfo* tags = PluginMeta::KnownTags(n);
+        for (int i = 0; i < n; ++i) {
+            Row r;
+            r.owner = MEMESTICKER_HOST_PLUGINID;
+            r.key = std::string(kTagKeyPrefix) + tags[i].tag;
+            r.ownerName = "中身の注意（読み込むプラグイン）";
+            r.label = tags[i].longLabel;
+            r.note = "この注意が書かれたプラグインを読み込むか。「読み込まない」にすると、入っていても動かず、"
+                     "一覧にも出ません（ランチャーの「読込失敗も出す」で理由が見られます）。Save で反映";
+            r.choice = true;
+            m_rows.push_back(r);
+        }
+    }
+
     // 動作中・停止中のプラグイン。読み込めなかったものは出さない
     std::vector<PluginManager::PluginInfo> list = m_plugins->ListPlugins(false);
     std::sort(list.begin(), list.end(), [](const PluginManager::PluginInfo& a,
@@ -294,9 +316,11 @@ void SettingsPanel::RebuildView()
     }
     m_view.clear();
     for (size_t k = 0; k < hits.size(); ) {
-        const int owner = m_rows[(size_t)hits[k]].owner;
+        // 持ち主と見出しの名前が同じ間を1つの組にする（基盤の項目は「基盤」と「中身の注意」に分かれる）
+        const Row& first = m_rows[(size_t)hits[k]];
         size_t end = k;
-        while (end < hits.size() && m_rows[(size_t)hits[end]].owner == owner) ++end;
+        while (end < hits.size() && m_rows[(size_t)hits[end]].owner == first.owner
+            && m_rows[(size_t)hits[end]].ownerName == first.ownerName) ++end;
         ViewRow h;
         h.isHeader = true;
         h.title = m_rows[(size_t)hits[k]].ownerName;
@@ -734,6 +758,7 @@ bool SettingsPanel::ChoiceIsDefault(const std::string& key) const
     if (key == "renderLimit")  return m_host->renderLimit == d.renderLimit;
     if (key == "statusPos")    return !m_layout || !m_layout->status.custom;
     if (key == "notifyPos")    return !m_layout || !m_layout->notify.custom;
+    if (IsTagKey(key))         return m_host->IsTagBlocked(TagOf(key)) == d.IsTagBlocked(TagOf(key));
     return true;
 }
 
@@ -742,6 +767,7 @@ void SettingsPanel::ChoiceNext(const std::string& key)
     if (key == "autoStart") m_host->autoStart = !m_host->autoStart;
     else if (key == "sleepSeconds") m_host->sleepSeconds = HostSettings::NextSleepChoice(m_host->sleepSeconds);
     else if (key == "renderLimit") m_host->renderLimit = HostSettings::NextRenderLimit(m_host->renderLimit);
+    else if (IsTagKey(key)) m_host->SetTagBlocked(TagOf(key), !m_host->IsTagBlocked(TagOf(key)));
 }
 
 void SettingsPanel::ChoiceReset(const std::string& key)
@@ -750,6 +776,7 @@ void SettingsPanel::ChoiceReset(const std::string& key)
     if (key == "autoStart") m_host->autoStart = d.autoStart;
     else if (key == "sleepSeconds") m_host->sleepSeconds = d.sleepSeconds;
     else if (key == "renderLimit") m_host->renderLimit = d.renderLimit;
+    else if (IsTagKey(key)) m_host->SetTagBlocked(TagOf(key), d.IsTagBlocked(TagOf(key)));
     else if (IsLayoutKey(key) && m_layout) {
         // 置き場所は Save を待たずにすぐ保存し、画面にも当てる
         if (key == "statusPos") m_layout->status = PanelPosition();
@@ -764,6 +791,7 @@ std::string SettingsPanel::ChoiceLabel(const std::string& key) const
     if (key == "autoStart")    return m_host->autoStart ? "ON" : "OFF";
     if (key == "sleepSeconds") return HostSettings::SleepLabel(m_host->sleepSeconds);
     if (key == "renderLimit")  return HostSettings::RenderLimitLabel(m_host->renderLimit, m_refreshHz);
+    if (IsTagKey(key))         return m_host->IsTagBlocked(TagOf(key)) ? "読み込まない" : "読み込む";
     if (key == "statusPos" || key == "notifyPos") {
         if (key == m_editingKey) return "移動中";
         if (!m_layout) return "Default";

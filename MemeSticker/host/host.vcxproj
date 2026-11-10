@@ -103,6 +103,7 @@
     <ClInclude Include="Launcher\UpdatePanel.h" />
     <ClInclude Include="Launcher\StatusPanel.h" />
     <ClInclude Include="Plugin\PluginManager.h" />
+    <ClInclude Include="Plugin\PluginMeta.h" />
     <ClInclude Include="Plugin\PluginSettings.h" />
     <ClInclude Include="Surface\SurfaceManager.h" />
   </ItemGroup>

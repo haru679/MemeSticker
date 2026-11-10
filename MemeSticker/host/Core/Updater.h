@@ -44,6 +44,7 @@ namespace Updater {
 		std::string folder, name, displayName, oldVersion, newVersion;
 		State state = kSame;
 		bool versionNotRaised = false;   // 中身は変わったのに版の番号が同じ
+		std::vector<std::string> contentTags;   // 入る側の plugin.json の中身の注意（入れる前に見せる）
 	};
 
 	struct Analysis {

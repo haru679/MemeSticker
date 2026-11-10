@@ -701,9 +701,11 @@ static bool ReadPluginJson(const std::wstring& dllPath, Json& out, bool* parseOk
 
 // 読み込めなかったものを控える。理由はそのまま一覧の詳細に出す。
 void PluginManager::AddRejected(const std::wstring& path, const Json& meta, const char* reason,
-    bool sdkChecked, unsigned int sdkVersion)
+    bool sdkChecked, unsigned int sdkVersion, bool blocked)
 {
     Rejected r;
+    r.contentTags = PluginMeta::ReadTags(meta);
+    r.blocked = blocked;
     r.path = path;
     r.name = meta.GetString("name");
     r.displayName = meta.GetString("displayName");
@@ -735,6 +737,16 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     // plugin.json はあるのに読めない＝プラグインのつもりで置かれている。
     // 直せば動くので、理由を添えて一覧に出す。
     if (!parseOk) { AddRejected(path, meta, "plugin.json が読めません"); return; }
+
+    // 中身の注意で読み込まない設定なら、DLL を開かずに見送る（中のコードを一度も動かさない）
+    {
+        const std::string hit = PluginMeta::FirstBlocked(PluginMeta::ReadTags(meta), m_blockedTags);
+        if (!hit.empty()) {
+            const std::string why = "「" + PluginMeta::Label(hit) + "」を読み込まない設定です（設定の「中身の注意」で変えられます）";
+            AddRejected(path, meta, why.c_str(), false, 0, true);
+            return;
+        }
+    }
 
     HMODULE dll = LoadLibraryW(path.c_str());
     if (!dll) {
@@ -783,6 +795,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     ld->author      = meta.GetString("author");
     ld->version     = meta.GetString("version");
     ld->description = meta.GetString("description");
+    ld->contentTags = PluginMeta::ReadTags(meta);
+    ld->permissions = PluginMeta::ReadPermissions(meta);
     ld->sdkVersion  = dllSdk;
     // defaults。設定画面から変更できるのはこの配下だけ（作者が固定したものを除く）。
     //   autoStart    … 起動時に自動で開始するか
@@ -830,6 +844,12 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     {
         size_t slash = path.find_last_of(L"\\/");
         ld->dllDir = (slash != std::wstring::npos) ? path.substr(0, slash) : L".";
+    }
+    // 素材のクレジット（作者が data\credits.txt に書いた物。ランチャーから開く）
+    {
+        const std::wstring credits = ld->dllDir + L"\\credits.txt";
+        const DWORD a = GetFileAttributesW(credits.c_str());
+        if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) ld->creditsPath = credits;
     }
     // アイコンを読む。DLLフォルダ基準なので、フォルダを記録した後で読む。
     // 無ければ 0 のままで、描く側が基盤の既定アイコンで代替する。
@@ -1378,6 +1398,9 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins(bool includeRe
         info.sdkChecked = true;
         info.sdkVersion = ld->sdkVersion;
         info.dir = ld->dllDir;
+        info.contentTags = ld->contentTags;
+        info.permissions = ld->permissions;
+        info.creditsPath = ld->creditsPath;
         out.push_back(std::move(info));
     }
 
@@ -1397,6 +1420,8 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins(bool includeRe
             info.visible = false;
             info.valid = false;
             info.reason = r.reason;
+            info.contentTags = r.contentTags;
+            info.blocked = r.blocked;
             const size_t cut = r.path.find_last_of(L"\\/");
             if (cut != std::wstring::npos) info.dir = r.path.substr(0, cut);
             out.push_back(std::move(info));
@@ -1471,6 +1496,22 @@ void PluginManager::UnloadAll()
         m_plugins.pop_back();
         UnloadOne(ld);
     }
+}
+
+void PluginManager::ApplyBlockedTags(const std::vector<std::string>& tags, const std::wstring& pluginDir,
+    SurfaceManager& surfaces, AssetManager& assets, AudioManager& audio)
+{
+    m_blockedTags = tags;
+    // 新しく当てはまる物を外す（止める時に保存させる）
+    for (size_t i = 0; i < m_plugins.size(); ) {
+        Loaded* ld = m_plugins[i];
+        if (PluginMeta::FirstBlocked(ld->contentTags, m_blockedTags).empty()) { ++i; continue; }
+        m_plugins.erase(m_plugins.begin() + i);
+        UnloadOne(ld);
+    }
+    // 走査し直す：当てはまらなくなった物はここで読み込まれ、当てはまる物は理由を添えて並ぶ
+    Reload(pluginDir, surfaces, assets, audio);
+    NotifyChanged();   // 読み込みも外しも無く、理由だけ変わった時も一覧を取り直させる
 }
 
 bool PluginManager::UnloadPlugin(int pluginId)
