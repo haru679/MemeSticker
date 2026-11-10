@@ -40,6 +40,9 @@
 #include "AnchorSnap.h"
 #include "PlacementResolve.h"
 #include "SettingsPanel.h"
+#include "UpdatePanel.h"
+#include "Updater.h"
+#include "AppVersion.h"
 #include "HostSettings.h"
 #include "ConfigPaths.h"
 #include "DesktopZ.h"
@@ -166,6 +169,8 @@ namespace {
 	const GUID     kConsoleDisplayState =
 		{ 0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 } };
 	SettingsPanel  g_settingsPanel;         // 設定画面
+	UpdatePanel    g_updatePanel;           // 更新と引き継ぎの画面
+	std::wstring   g_exeDir;                // exe のあるフォルダ（更新で入れ替える所）
 	TrayIcon       g_tray;                  // 通知領域のアイコン
 	bool           g_restartRequested = false;   // 終わった後に、同じ exe を起動し直す
 	long long      g_nowMs = 0;             // このフレームの時刻(ms)。NowMs() でループの頭に更新
@@ -1341,16 +1346,105 @@ static bool IsDevModeLaunch()
 #endif
 }
 
+// 起動の引数に name があるか。value を渡すと、その次の引数を入れる（無ければ空）
+static bool LaunchArg(const wchar_t* name, std::wstring* value = nullptr)
+{
+	int argc = 0;
+	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	if (!argv) return false;
+	bool found = false;
+	for (int i = 1; i < argc; ++i) {
+		if (lstrcmpiW(argv[i], name) != 0) continue;
+		found = true;
+		if (value) *value = (i + 1 < argc) ? argv[i + 1] : L"";
+		break;
+	}
+	LocalFree(argv);
+	return found;
+}
+
+// 新しい exe を起動して、自分を閉じる（更新・引き継ぎの後）。
+// 新しい方は、こちらが閉じ終わるのを待ってから立ち上がる（多重起動の印を待つ）
+static void RestartSelf(const std::wstring& args)
+{
+	wchar_t exe[MAX_PATH] = {};
+	GetModuleFileNameW(nullptr, exe, MAX_PATH);   // 起動した時の場所。更新では、ここに新しい exe が置かれている
+	std::wstring cmd = L"\"" + std::wstring(exe) + L"\" " + args;
+	if (LaunchArg(L"--dev")) cmd += L" --dev";
+	STARTUPINFOW si{};
+	si.cb = sizeof(si);
+	PROCESS_INFORMATION pi{};
+	if (!CreateProcessW(exe, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, g_exeDir.c_str(), &si, &pi)) {
+		g_notify.Show("再起動できませんでした。もう一度起動してください");
+		return;
+	}
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
+	DestroyWindow(g_hWnd);
+}
+
+// zip を選ばせる（開く・保存する）。基盤の窓を持ち主にして、オーバーレイより手前に出す
+static bool AskZipPath(bool save, const wchar_t* title, const std::wstring& defName, std::wstring& out)
+{
+	wchar_t buf[MAX_PATH] = {};
+	if (!defName.empty()) wcsncpy_s(buf, defName.c_str(), _TRUNCATE);
+	OPENFILENAMEW ofn = {};
+	ofn.lStructSize = sizeof(ofn);
+	ofn.hwndOwner = g_hWnd;
+	ofn.lpstrFilter = L"zip\0*.zip\0\0";
+	ofn.lpstrFile = buf;
+	ofn.nMaxFile = MAX_PATH;
+	ofn.lpstrTitle = title;
+	ofn.lpstrDefExt = L"zip";
+	ofn.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+	g_modalOpen = true;
+	const BOOL ok = save ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn);
+	g_modalOpen = false;
+	g_needsRedraw = true;
+	if (!ok) return false;
+	out = buf;
+	return true;
+}
+
+// 更新・引き継ぎの入口（ランチャーの「更新…」と、設定の3つの項目）
+static void StartUserAction(const std::string& key)
+{
+	if (g_updatePanel.IsBusy()) { g_notify.Show("ほかの作業の途中です"); return; }
+	std::wstring path;
+	if (key == "update") {
+		if (AskZipPath(false, L"新しい版の zip を選ぶ", L"", path)) g_updatePanel.OpenUpdate(path);
+	}
+	else if (key == "importUser") {
+		if (AskZipPath(false, L"読み込む引き継ぎの zip を選ぶ", L"", path)) g_updatePanel.OpenImport(path);
+	}
+	else if (key == "exportUser") {
+		SYSTEMTIME t{};
+		GetLocalTime(&t);
+		wchar_t name[64];
+		swprintf_s(name, L"MemeSticker_引き継ぎ_%04d%02d%02d.zip", t.wYear, t.wMonth, t.wDay);
+		if (AskZipPath(true, L"引き継ぎの書き出し先", name, path)) g_updatePanel.StartExport(path);
+	}
+	g_needsRedraw = true;
+}
+
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)   // 注釈は Windows の宣言とそろえる
 {
 	// 多重起動を止める。2つ動くと、フック・ホットキー・プラグインの保存が二重になり、同じ物が重なって見える。
 	// 2つ目は、動いている方にランチャーを出してもらって終わる。印はこのプロセスが終わるまで持つ（閉じない）
 	g_msgSecondLaunch = RegisterWindowMessageW(L"MemeSticker.SecondLaunch");
-	HANDLE single = CreateMutexW(nullptr, FALSE, kSingleInstanceName);
-	if (single && GetLastError() == ERROR_ALREADY_EXISTS) {
-		if (HWND running = FindWindowW(kClassName, nullptr)) PostMessageW(running, g_msgSecondLaunch, 0, 0);
+	// 更新・引き継ぎの後に起動された時は、前の基盤が閉じ終わるのを待つ（最大10秒）
+	const bool afterRestart = LaunchArg(L"--after-update") || LaunchArg(L"--after-import");
+	HANDLE single = nullptr;
+	for (int tries = 0; ; ++tries) {
+		single = CreateMutexW(nullptr, FALSE, kSingleInstanceName);
+		if (!(single && GetLastError() == ERROR_ALREADY_EXISTS)) break;
+		if (!afterRestart || tries >= 100) {
+			if (HWND running = FindWindowW(kClassName, nullptr)) PostMessageW(running, g_msgSecondLaunch, 0, 0);
+			CloseHandle(single);
+			return 0;
+		}
 		CloseHandle(single);
-		return 0;
+		Sleep(100);
 	}
 
 	// DPIスケーリング環境でも物理ピクセルで扱う宣言（マニフェストでも可）
@@ -1477,6 +1571,9 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	GetModuleFileNameW(nullptr, exePath, MAX_PATH);
 	std::wstring dir = exePath;
 	dir = dir.substr(0, dir.find_last_of(L"\\/"));   // exe のあるフォルダ
+	g_exeDir = dir;
+	// 前の更新の残り（入れ替えた古い exe・DLL）を消す。動いている間は消せないので、起動した時に
+	Updater::CleanupLeftovers(std::filesystem::path(dir));
 
 	// フォントの初期化（DirectWrite）。exe隣の Noto Sans JP を読む（可変フォント版）。
 	// グリフのGPUアップロードは Renderer に委譲（画像と同じテクスチャ経路）。
@@ -1600,6 +1697,22 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	});
 	g_settingsPanel.SetOnSaved([]() { g_notify.Show("設定を保存しました"); });
 	g_settingsPanel.SetOnQuit([]() { DestroyWindow(g_hWnd); });
+	g_settingsPanel.SetOnAction([](const std::string& key) { StartUserAction(key); });
+
+	// === 更新と引き継ぎの画面（既定では出さない）===
+	{
+		UpdatePanel::Hooks hooks;
+		hooks.notify = [](const std::string& s) { g_notify.Show(s); g_needsRedraw = true; };
+		hooks.reloadPlugins = []() {
+			g_pluginManager.Reload(g_pluginDir, g_surfaces, g_assets, g_audio);
+			g_launcher.Refresh();
+			g_needsRedraw = true;
+		};
+		hooks.restart = [](const std::wstring& args) { RestartSelf(args); };
+		hooks.wake = []() { PostMessageW(g_hWnd, WM_NULL, 0, 0); };   // 別の作業から。ループを起こす
+		g_updatePanel.Create(g_surfaces, g_pluginManager, g_hostInput, g_cursorX, g_cursorY,
+			g_exeDir, AppVersionNumber(), std::move(hooks));
+	}
 	g_hotkeyPanel.SetOnSaved([]() { g_notify.Show("キー設定を保存しました"); });
 	g_pluginManager.SetOpenHotkeySettings([](int owner, const std::string& id) {
 		const bool ok = g_hotkeyPanel.OpenAt(owner, id);
@@ -1613,6 +1726,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	});
 	g_launcher.SetOpenSettings([]() { g_settingsPanel.SetVisible(true); g_needsRedraw = true; });
 	g_launcher.SetOpenHotkeys([]() { g_hotkeyPanel.SetVisible(true); g_needsRedraw = true; });
+	g_launcher.SetOnUpdate([]() { StartUserAction("update"); });
 	
 	// 一覧が変わったら画面側を取り直す。ランチャーのボタン以外（ホットキーでの
 	// 起動、DLL自身の RequestStop）でも状態が変わるため、通知で追従させる。
@@ -1624,6 +1738,15 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		g_needsRedraw = true;
 		});
 	NotifyRejectedIfIncreased();       // 起動時に読めなかったもの
+	// 更新・引き継ぎの後の起動なら、何が起きたかを知らせる
+	{
+		std::wstring from;
+		if (LaunchArg(L"--after-update", &from)) {
+			std::string f(from.begin(), from.end());
+			g_notify.Show(f.empty() ? "更新しました（" + AppVersionNumber() + "）" : "更新しました（" + f + " → " + AppVersionNumber() + "）");
+		}
+		else if (LaunchArg(L"--after-import")) g_notify.Show("引き継ぎを読み込みました");
+	}
 
 	// === 通知領域のアイコン ===
 	g_tray.Create(hInstance, L"APPICON", L"MemeSticker（メメステ）", OnTrayCommand);
@@ -1952,6 +2075,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		if (g_launcher.Update()) g_needsRedraw = true;
 		if (g_hotkeyPanel.Update()) g_needsRedraw = true;
 		if (g_settingsPanel.Update()) g_needsRedraw = true;
+		if (g_updatePanel.Update()) g_needsRedraw = true;
 		// 状態表示に、フォーカス中のプラグインを渡す（状態表示は台帳を知らない）
 		{
 			const int fid = g_surfaces.FocusedPluginId();

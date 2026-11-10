@@ -170,6 +170,39 @@ void SettingsPanel::RefreshRows()
     {
         Row r;
         r.owner = MEMESTICKER_HOST_PLUGINID;
+        r.key = "update";
+        r.ownerName = "基盤";
+        r.label = "更新";
+        r.note = "新しい版の zip（MakeRelease で作った物か、プラグイン1つの zip）を選ぶと、何が変わるかを"
+                 "見せてから入れ替えます。設定と保存データ（user）はそのままです。ランチャーの「更新…」と同じ";
+        r.action = true;
+        m_rows.push_back(r);
+    }
+    {
+        Row r;
+        r.owner = MEMESTICKER_HOST_PLUGINID;
+        r.key = "exportUser";
+        r.ownerName = "基盤";
+        r.label = "引き継ぎ：書き出す";
+        r.note = "設定と保存データ（user フォルダ）を丸ごと1つの zip にします。別の PC の「読み込む」で持っていけます。"
+                 "作ったステッカーの画像も入るので、人に渡す時は気をつけてください";
+        r.action = true;
+        m_rows.push_back(r);
+    }
+    {
+        Row r;
+        r.owner = MEMESTICKER_HOST_PLUGINID;
+        r.key = "importUser";
+        r.ownerName = "基盤";
+        r.label = "引き継ぎ：読み込む";
+        r.note = "書き出した zip を選ぶと、中身（基盤・プラグインごと）を見せて、選んだ物だけ置き換えます。"
+                 "今の物は backup フォルダに残します。読み込んだら再起動します";
+        r.action = true;
+        m_rows.push_back(r);
+    }
+    {
+        Row r;
+        r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "autoStart";
         r.ownerName = "基盤";
         r.label = "PCの起動時に自動で起動";
@@ -401,7 +434,7 @@ bool SettingsPanel::Update()
     if (m_quitArmed && pressed) {
         bool onQuit = false;
         for (size_t i = 0; i < m_view.size(); ++i)
-            if (!m_view[i].isHeader && m_rows[(size_t)m_view[i].row].action && UiHit(m_btnToggle[i].rect, mx, my)) onQuit = true;
+            if (!m_view[i].isHeader && m_rows[(size_t)m_view[i].row].key == "quit" && UiHit(m_btnToggle[i].rect, mx, my)) onQuit = true;
         if (!onQuit) { m_quitArmed = false; changed = true; }
     }
 
@@ -452,9 +485,10 @@ bool SettingsPanel::Update()
         const int ri = m_view[i].row;
         const Row& row = m_rows[(size_t)ri];
 
-        // 押すと実行するだけの項目（終了）。1回目は構えるだけ
+        // 押すと実行するだけの項目。終了は1回目は構えるだけ（間違えて押しても止まらないように）
         if (row.action) {
             if (button(m_btnToggle[i])) {
+                if (row.key != "quit") { if (m_onAction) m_onAction(row.key); return true; }
                 if (m_quitArmed && m_onQuit) { m_quitArmed = false; m_onQuit(); }
                 else m_quitArmed = true;
                 return true;
@@ -640,7 +674,8 @@ void SettingsPanel::Draw(const DrawContext* dc)
         };
 
         if (row.action) {
-            if (m_quitArmed) {
+            if (row.key != "quit") drawAt(m_btnToggle[i], r.toggle, row.key == "exportUser" ? "書き出す…" : "zip を選ぶ…");
+            else if (m_quitArmed) {
                 dc->FillRect(dc->impl, r.toggle, m_style.danger.r * 0.75f, m_style.danger.g * 0.6f, m_style.danger.b * 0.6f, 0.95f);
                 UiDrawTextCentered(dc, r.toggle, "もう一度押す");
             }

@@ -22,6 +22,13 @@ inline std::string SdkVersionText(unsigned int v) {
     return buf;
 }
 
+// 基盤の版の数字だけ（"1.5.0"）。更新の比べ・引き継ぎの記録に使う
+inline std::string AppVersionNumber() {
+    char buf[32];
+    sprintf_s(buf, "%d.%d.%d", kAppVersionMajor, kAppVersionMinor, kAppVersionPatch);
+    return buf;
+}
+
 // 基盤の版の文字（例 "MemeSticker 1.1.0（SDK 1.1）"）
 inline std::string AppVersionText() {
     char buf[64];

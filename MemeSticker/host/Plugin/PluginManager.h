@@ -170,6 +170,7 @@ public:
         std::string reason;        // 読み込めなかった理由（valid=false の時だけ）
         bool sdkChecked = false;   // SDK の版を確かめたか（DLLを開く前に読めなかった物は false）
         unsigned int sdkVersion = 0;   // DLLが作られた SDK の版（0=版を答えない古いDLL）
+        std::wstring dir;          // DLL のあるフォルダ（更新で、どのプラグインの物かを見分ける）
     };
     // 一覧を返す。includeRejected を立てると、読み込めなかったものを後ろに続ける。
     // 既定で返さないのは、操作できないものが普段の一覧に混ざらないようにするため。
@@ -177,6 +178,10 @@ public:
 
     // 全プラグインをロードの逆順でアンロード（所有サーフェス破棄→OnShutdown→FreeLibrary）。
     void UnloadAll();
+
+    // 1つだけアンロードする（一覧からも外す）。DLL を置き換える前に、掴んでいる DLL を手放すため。
+    // 読み直すには Reload。プラグインの呼び出しの中からは呼ばない（自分を消すことになる）
+    bool UnloadPlugin(int pluginId);
 
     // デスクトップ層の台帳を差す。LoadAll より先に呼ぶこと。
     // DLLの窓口はサーフェスIDで、通常の台帳とこの台帳の両方を引く

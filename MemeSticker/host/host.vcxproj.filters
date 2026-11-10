@@ -63,6 +63,9 @@
     <ClCompile Include="Core\RenderManager.cpp">
       <Filter>Core</Filter>
     </ClCompile>
+    <ClCompile Include="External\miniz.c">
+      <Filter>External</Filter>
+    </ClCompile>
     <ClCompile Include="External\stb_image.cpp">
       <Filter>External</Filter>
     </ClCompile>
@@ -93,6 +96,9 @@
     <ClCompile Include="Launcher\SettingsPanel.cpp">
       <Filter>Launcher</Filter>
     </ClCompile>
+    <ClCompile Include="Launcher\UpdatePanel.cpp">
+      <Filter>Launcher</Filter>
+    </ClCompile>
     <ClCompile Include="Core\NotificationCenter.cpp">
       <Filter>Core</Filter>
     </ClCompile>
@@ -112,6 +118,12 @@
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="Core\TrayIcon.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\Updater.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\ZipFile.cpp">
       <Filter>Core</Filter>
     </ClCompile>
   </ItemGroup>
@@ -145,6 +157,9 @@
     </ClInclude>
     <ClInclude Include="Core\RenderManager.h">
       <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="External\miniz.h">
+      <Filter>External</Filter>
     </ClInclude>
     <ClInclude Include="External\stb_image.h">
       <Filter>External</Filter>
@@ -197,6 +212,9 @@
     <ClInclude Include="Launcher\SettingsPanel.h">
       <Filter>Launcher</Filter>
     </ClInclude>
+    <ClInclude Include="Launcher\UpdatePanel.h">
+      <Filter>Launcher</Filter>
+    </ClInclude>
     <ClInclude Include="Plugin\PluginSettings.h">
       <Filter>Plugin</Filter>
     </ClInclude>
@@ -234,6 +252,15 @@
       <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="Core\TrayIcon.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\UpdateCore.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\Updater.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\ZipFile.h">
       <Filter>Core</Filter>
     </ClInclude>
   </ItemGroup>

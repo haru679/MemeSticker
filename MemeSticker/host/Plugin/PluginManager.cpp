@@ -1377,6 +1377,7 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins(bool includeRe
             ld->running, ld->visible };
         info.sdkChecked = true;
         info.sdkVersion = ld->sdkVersion;
+        info.dir = ld->dllDir;
         out.push_back(std::move(info));
     }
 
@@ -1396,6 +1397,8 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins(bool includeRe
             info.visible = false;
             info.valid = false;
             info.reason = r.reason;
+            const size_t cut = r.path.find_last_of(L"\\/");
+            if (cut != std::wstring::npos) info.dir = r.path.substr(0, cut);
             out.push_back(std::move(info));
         }
     }
@@ -1468,6 +1471,18 @@ void PluginManager::UnloadAll()
         m_plugins.pop_back();
         UnloadOne(ld);
     }
+}
+
+bool PluginManager::UnloadPlugin(int pluginId)
+{
+    for (size_t i = 0; i < m_plugins.size(); ++i) {
+        if (m_plugins[i]->pluginId != pluginId) continue;
+        Loaded* ld = m_plugins[i];
+        m_plugins.erase(m_plugins.begin() + i);   // 外してから片付ける（UnloadAll と同じ理由）
+        UnloadOne(ld);
+        return true;
+    }
+    return false;
 }
 
 bool PluginManager::IsLoadedName(const std::string& name) const

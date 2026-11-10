@@ -40,11 +40,11 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
 # 入れない物
-#   フォルダ：ユーザーの物（user・前の版の config）、更新の途中の物、
+#   フォルダ：ユーザーの物（user・前の版の config・引き継ぎの backup）、更新の途中の物、
 #             前の版でプラグインのフォルダに置いていた保存データ
 #   ファイル：開発の物、前の版の保存データ
 $excludeDirs = @(
-	"user", "config", "_update_new", "_update_old",
+	"user", "config", "backup", "_update_new", "_update_old",
 	"stickers", "layouts", "exports", "imported", "saves"
 )
 $excludeFiles = @(

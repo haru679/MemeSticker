@@ -60,6 +60,10 @@ public:
     // 「アプリを終了」を押した時の処理（main がウィンドウを閉じる）
     void SetOnQuit(std::function<void()> fn) { m_onQuit = std::move(fn); }
 
+    // 押すと動く項目（更新・引き継ぎの書き出し／読み込み）を押した時の処理。key は
+    // "update" "exportUser" "importUser"。zip を選ばせるのは main
+    void SetOnAction(std::function<void(const std::string& key)> fn) { m_onAction = std::move(fn); }
+
     // モニターのリフレッシュレート。描画の上限の表示（実際に何fpsになるか）に使う。
     void SetRefreshHz(int hz) { m_refreshHz = hz; m_dirty = true; }
 
@@ -110,6 +114,7 @@ private:
     bool m_dirty = true;
     std::function<void()> m_onSaved;
     std::function<void()> m_onQuit;
+    std::function<void(const std::string&)> m_onAction;
     bool m_quitArmed = false;    // 終了を1回押した（もう一度押すと終了。他を押したらやめる）
     bool m_unsaved = false;      // 未保存の変更があるか（Save の表示と、閉じた時の破棄に使う）
     int  m_refreshHz = 0;
@@ -158,7 +163,7 @@ private:
         std::string ownerName;       // 持ち主の名前（見出し・検索・詳細欄）
         bool        running = true;  // 持ち主が動いているか（停止中は見出しに薄く出す）
         bool        choice = false;  // 選択肢から選ぶ項目（押すたびに次へ）。基盤のスリープ等
-        bool        action = false;  // 押すと実行するだけの項目（値も既定に戻すも無い）。終了
+        bool        action = false;  // 押すと実行するだけの項目（値も既定に戻すも無い）。終了・更新・引き継ぎ
     };
     std::vector<Row> m_rows;
 

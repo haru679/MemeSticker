@@ -39,6 +39,9 @@
     <ClCompile Include="Core\RenderManager.cpp" />
     <ClCompile Include="Core\RenderOutput.cpp" />
     <ClCompile Include="Core\TrayIcon.cpp" />
+    <ClCompile Include="Core\Updater.cpp" />
+    <ClCompile Include="Core\ZipFile.cpp" />
+    <ClCompile Include="External\miniz.c" />
     <ClCompile Include="External\stb_image.cpp" />
     <ClCompile Include="Hotkey\HotkeyManager.cpp" />
     <ClCompile Include="Input\PadInput.cpp" />
@@ -46,6 +49,7 @@
     <ClCompile Include="Launcher\HotkeyPanel.cpp" />
     <ClCompile Include="Launcher\Launcher.cpp" />
     <ClCompile Include="Launcher\SettingsPanel.cpp" />
+    <ClCompile Include="Launcher\UpdatePanel.cpp" />
     <ClCompile Include="Launcher\StatusPanel.cpp" />
     <ClCompile Include="Plugin\PluginManager.cpp" />
     <ClCompile Include="Surface\SurfaceManager.cpp" />
@@ -81,6 +85,10 @@
     <ClInclude Include="Core\RenderManager.h" />
     <ClInclude Include="Core\RenderOutput.h" />
     <ClInclude Include="Core\TrayIcon.h" />
+    <ClInclude Include="Core\UpdateCore.h" />
+    <ClInclude Include="Core\Updater.h" />
+    <ClInclude Include="Core\ZipFile.h" />
+    <ClInclude Include="External\miniz.h" />
     <ClInclude Include="External\stb_image.h" />
     <ClInclude Include="Hotkey\HotkeyManager.h" />
     <ClInclude Include="Input\PadCore.h" />
@@ -92,6 +100,7 @@
     <ClInclude Include="Launcher\HotkeyPanel.h" />
     <ClInclude Include="Launcher\Launcher.h" />
     <ClInclude Include="Launcher\SettingsPanel.h" />
+    <ClInclude Include="Launcher\UpdatePanel.h" />
     <ClInclude Include="Launcher\StatusPanel.h" />
     <ClInclude Include="Plugin\PluginManager.h" />
     <ClInclude Include="Plugin\PluginSettings.h" />

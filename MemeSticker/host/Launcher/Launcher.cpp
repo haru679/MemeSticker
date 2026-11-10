@@ -47,7 +47,8 @@ namespace {
 
 
     const int kDetailH = 186;   // 詳細欄（アイコン＋名前/版＋説明）
-    const int kVersionH = 24;   // 詳細欄の下の、基盤と SDK の版の行
+    const int kVersionH = 34;   // 詳細欄の下の、基盤と SDK の版の行（「更新…」のボタンが入る高さ）
+    const int kUpdateW = 86;    // 更新…
 
     RECT TitleRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kTitleH }; }
     RECT CloseRect() { const RECT t = TitleRect(); return RECT{ t.right - kCloseW, t.top, t.right, t.bottom }; }
@@ -166,6 +167,7 @@ bool Launcher::ClearHoverStates()
     clear(m_btnSettings);
     clear(m_btnHotkeys);
     clear(m_btnClose);
+    clear(m_btnUpdate);
     for (auto& b : m_btnVis) clear(b);
     for (auto& b : m_btnRun) clear(b);
 
@@ -364,6 +366,14 @@ bool Launcher::Update()
     }
     if (m_btnOpenDir.hovered != prevOpenHover) changed = true;
 
+    // 更新…：zip を選ぶのは main（ファイルの窓は基盤の窓を持ち主にして出すため）
+    const bool prevUpdateHover = m_btnUpdate.hovered;
+    if (m_btnUpdate.Update(mx, my, down, pressed, released)) {
+        if (m_onUpdate) m_onUpdate();
+        return true;
+    }
+    if (m_btnUpdate.hovered != prevUpdateHover) changed = true;
+
     // リロード
     const bool prevReloadHover = m_btnReload.hovered;
     if (m_btnReload.Update(mx, my, down, pressed, released)) {
@@ -506,6 +516,12 @@ void Launcher::Draw(const DrawContext* dc)
         const RECT vr = VersionRect();
         const int vw = UiSmallWidth(dc, v.c_str(), m_style);
         UiDrawSmall(dc, vr, (int)vr.right - vw - 2, v.c_str(), m_style.faint, m_style);
+        // 更新…：版の文字の左。位置は文字の幅で決まるので、ここで決めて次の Update の当たり判定に使う
+        const LONG ur = vr.right - vw - 2 - 10;
+        m_btnUpdate.rect = RECT{ ur - kUpdateW, vr.top + 5, ur, vr.bottom - 3 };
+        UiFont(dc, m_style.fontText);
+        UiDrawButton(dc, m_btnUpdate, "更新…", m_style);
+        UiFont(dc, 0);
     }
 
     // 詳細（選択中のもの）：枠の中に、左に大きいアイコン、右に名前・版・作者、下に説明

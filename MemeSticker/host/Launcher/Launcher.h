@@ -50,6 +50,8 @@ public:
     // ランチャーは他の画面を知らない。開き方は main が決める。
     void SetOpenSettings(std::function<void()> fn) { m_openSettings = std::move(fn); }
     void SetOpenHotkeys(std::function<void()> fn)  { m_openHotkeys = std::move(fn); }
+    // 「更新…」（版の表示の左）を押した時の処理。zip を選ばせるのは main
+    void SetOnUpdate(std::function<void()> fn)     { m_onUpdate = std::move(fn); }
 
     // 表示/非表示の切り替え（ホットキーから呼ぶ）
     void SetVisible(bool v);
@@ -104,8 +106,10 @@ private:
     UiButton m_btnSettings;     // 設定画面を開く
     UiButton m_btnHotkeys;      // キー設定画面を開く
     UiButton m_btnClose;        // ×：ランチャーをしまう（ホットキーと同じ）
+    UiButton m_btnUpdate;       // 更新…：新しい版の zip を選ぶ（友達が迷わないよう、版の表示の横に置く）
     std::function<void()> m_openSettings;
     std::function<void()> m_openHotkeys;
+    std::function<void()> m_onUpdate;
 
     // 行ごとのボタン。項目数に合わせて作り直す（押下状態を行ごとに持つため）
     std::vector<UiButton> m_btnVis;     // 表示／非表示のトグル
