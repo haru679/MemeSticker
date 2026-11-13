@@ -516,6 +516,13 @@ int PluginManager::ApiOpenHotkeySettings(void* host, const char* id)
     return ld->manager->m_openHotkeySettings(ld->pluginId, id) ? 1 : 0;
 }
 
+int PluginManager::ApiOpenSettings(void* host, const char* key)
+{
+    Loaded* ld = (Loaded*)host;
+    if (!ld || !ld->manager || !key || !ld->manager->m_openSettings) return 0;
+    return ld->manager->m_openSettings(ld->pluginId, key) ? 1 : 0;
+}
+
 // 描画の補間に使う割合。固定型で interpolate を立てたものだけ、刻みの途中の位置を返す
 float PluginManager::ApiGetUpdateAlpha(void* host)
 {
@@ -936,6 +943,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
         .RemoveHotkey = &PluginManager::ApiRemoveHotkey,
         .OpenHotkeySettings = &PluginManager::ApiOpenHotkeySettings,
         .GetDataDir = &PluginManager::ApiGetDataDir,
+        .OpenSettings = &PluginManager::ApiOpenSettings,
     };
     ld->api = HostApi{};
     ld->api.size = sizeof(HostApi);

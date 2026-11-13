@@ -54,6 +54,10 @@ public:
     // 一覧を取り直す。プラグインの読み込み・アンロード・起動・停止の後に呼ぶ。
     void RefreshRows();
 
+    // 持ち主 owner の項目 key の行まで送って開き、その行を青い枠で示す（DLL の OpenSettings）。
+    // 絞り込みは外す。枠は、ほかの行を押すか閉じるまで残す。戻り値：その項目があったか
+    bool OpenAt(int owner, const std::string& key);
+
     // Save した時に呼ぶ処理（main が通知を出す）
     void SetOnSaved(std::function<void()> fn) { m_onSaved = std::move(fn); }
 
@@ -152,6 +156,10 @@ private:
     std::string m_appliedQuery;
     int  m_filter = kAll;
     int  m_noteRow = -1;          // 詳細欄に出している行（m_rows の添字。カーソルが外れても残す）
+    // OpenAt で示している行（持ち主と key で覚える。一覧を取り直しても同じ行を指すように）
+    int         m_markOwner = -1;
+    std::string m_markKey;
+    bool IsMarked(int row) const;
     int  m_lineHeight = 20;
 
     // 全部の項目（見出しは持たない）。保存・取り消しはこちらを見る。

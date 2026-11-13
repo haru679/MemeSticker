@@ -14,7 +14,7 @@
 // 基盤は「大きい版が同じで、DLLの小さい版が基盤以下」のDLLだけを読む（MsSdkIsCompatible）。
 // なのでDLLは、自分がビルドした SDK にある関数を、確かめずにそのまま使ってよい。
 #define MEMESTICKER_SDK_MAJOR 1
-#define MEMESTICKER_SDK_MINOR 5
+#define MEMESTICKER_SDK_MINOR 6
 #define MEMESTICKER_SDK_VERSION ((unsigned int)((MEMESTICKER_SDK_MAJOR << 16) | MEMESTICKER_SDK_MINOR))
 
 // DLLが自分の SDK の版を答える関数。実体は各DLLの.cppが dllexport で定義する
@@ -524,6 +524,12 @@ extern "C" {
         // 前の版でプラグインのフォルダに置いていた物は、PluginData.h の MsMoveToDataDir で移せる。
         // 末尾に \ は付かない。戻り値：1=取れた / 0=入りきらない・作れない
         int  (*GetDataDir)(void* host, char* out, int outSize);
+
+        // 基盤の設定画面を開き、自分の設定項目 key（"autoStart" など。plugin.json の defaults の名前）の
+        // 行まで送って枠で示す。DLL の画面に「自動で出さない…」のようなボタンを置き、押した人を
+        // その項目の所まで連れて行くため（値を決めて Save するのはユーザー。DLL が設定を書く窓口は無い）。
+        // 開けるのは自分の項目だけ。戻り値：1=開いた / 0=その項目が無い
+        int  (*OpenSettings)(void* host, const char* key);
     };
 
     // AddHotkey の flags（hotkey.json の同じ名前の項目と同じ意味）
@@ -673,6 +679,7 @@ MS_SLOT(MsSystemApi, RequestStop, AddHotkey, 4);
 MS_SLOT(MsSystemApi, RequestStop, RemoveHotkey, 5);
 MS_SLOT(MsSystemApi, RequestStop, OpenHotkeySettings, 6);
 MS_SLOT(MsSystemApi, RequestStop, GetDataDir, 7);
+MS_SLOT(MsSystemApi, RequestStop, OpenSettings, 8);
 // HostApi
 MS_SLOT(HostApi, surface, surface, 0);
 MS_SLOT(HostApi, surface, input, 1);

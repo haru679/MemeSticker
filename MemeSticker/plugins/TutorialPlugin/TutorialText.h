@@ -7,7 +7,8 @@
 //           "summary": "{_host:launcher} で出し入れ。…",   … 要点（1〜2行）
 //           "image": "assets/launcher.png",               … 図（任意）
 //           "detail": "…",                                … 詳しく（任意・長くてよい）
-//           "reference": true }                           … 見返した時に開くページ（任意）
+//           "reference": true,                            … 見返した時に開くページ（任意）
+//           "action": "autostart" }                       … そのページに出すボタン（任意。下の TutorialAction）
 //     ] }
 //
 //   {持ち主:id} を、今の割り当てのキーに置き換える。持ち主は "_host"（基盤）か、
@@ -28,7 +29,16 @@ struct TutorialPage
 	std::string image;
 	std::string detail;
 	bool reference = false;
+	std::string action;   // "autostart"＝「次から自動で出さない…」（設定のその項目を開く）。知らない物は出さない
 };
+
+// ページのボタンの種類。文は pages.json のまま直せるよう、ボタンの有無だけをここで決める
+enum class TutorialAction { kNone, kAutoStart };
+inline TutorialAction TutorialActionOf(const TutorialPage& p)
+{
+	if (p.action == "autostart") return TutorialAction::kAutoStart;
+	return TutorialAction::kNone;
+}
 
 // pages.json を読む。壊れていても読めた分だけ返す（落とさない）。
 inline std::vector<TutorialPage> TutorialParsePages(const std::string& text)
@@ -45,6 +55,7 @@ inline std::vector<TutorialPage> TutorialParsePages(const std::string& text)
 		p.image     = j.GetString(base + "image");
 		p.detail    = j.GetString(base + "detail");
 		p.reference = j.GetBool(base + "reference", false);
+		p.action    = j.GetString(base + "action");
 		if (p.title.empty() && p.summary.empty() && p.detail.empty()) continue;   // 空のページは飛ばす
 		pages.push_back(p);
 	}

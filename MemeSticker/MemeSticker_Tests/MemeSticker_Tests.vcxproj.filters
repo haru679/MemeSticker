@@ -57,6 +57,9 @@
     <ClCompile Include="plugin_meta_tests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tutorial_text_tests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="TextInputTest.cpp">
       <Filter>tests</Filter>
     </ClCompile>

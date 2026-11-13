@@ -69,7 +69,7 @@ MemeSticker（メメステ）は、デスクトップの上に透明な層を重
 | `asset` | `LoadImage` / `LoadImageAsync`（PNG・GIF）・`LoadFont` |
 | `audio` | `LoadSound`・`PlaySE`（WAV） |
 | `time` | `RequestUpdateAfter`・`SetContinuous`（眠らせたい時だけ。普段は気にしなくてよい） |
-| `system` | `RequestStop`（自分を止める）・`GetPluginDir`・`GetDataDir`（保存データの置き場所）・`AddHotkey` |
+| `system` | `RequestStop`（自分を止める）・`GetPluginDir`・`GetDataDir`（保存データの置き場所）・`AddHotkey`・`OpenSettings` / `OpenHotkeySettings`（基盤の設定・キー設定を、自分の項目の所で開く） |
 
 `dc`（描く）：`FillRect`・`DrawImage`・`DrawText` / `DrawTextColor`・`TextWidth`・`SetFont`・`SetClip`
 

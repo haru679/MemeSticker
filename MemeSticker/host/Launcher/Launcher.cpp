@@ -48,7 +48,7 @@ namespace {
 
     const int kDetailH = 186;   // 詳細欄（アイコン＋名前/版＋説明）
     const int kVersionH = 34;   // 詳細欄の下の、基盤と SDK の版の行（「更新…」のボタンが入る高さ）
-    const int kUpdateW = 86;    // 更新…
+    const int kUpdateW = 112;   // 追加・更新…
 
     RECT TitleRect() { return RECT{ kPad, kPad, kPanelW - kPad, kPad + kTitleH }; }
     RECT CloseRect() { const RECT t = TitleRect(); return RECT{ t.right - kCloseW, t.top, t.right, t.bottom }; }
@@ -530,7 +530,7 @@ void Launcher::Draw(const DrawContext* dc)
         const LONG ur = vr.right - vw - 2 - 10;
         m_btnUpdate.rect = RECT{ ur - kUpdateW, vr.top + 5, ur, vr.bottom - 3 };
         UiFont(dc, m_style.fontText);
-        UiDrawButton(dc, m_btnUpdate, "更新…", m_style);
+        UiDrawButton(dc, m_btnUpdate, "追加・更新…", m_style);
         UiFont(dc, 0);
     }
 

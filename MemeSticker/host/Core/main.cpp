@@ -1412,7 +1412,7 @@ static void StartUserAction(const std::string& key)
 	if (g_updatePanel.IsBusy()) { g_notify.Show("ほかの作業の途中です"); return; }
 	std::wstring path;
 	if (key == "update") {
-		if (AskZipPath(false, L"新しい版の zip を選ぶ", L"", path)) g_updatePanel.OpenUpdate(path);
+		if (AskZipPath(false, L"追加・更新する zip を選ぶ", L"", path)) g_updatePanel.OpenUpdate(path);
 	}
 	else if (key == "importUser") {
 		if (AskZipPath(false, L"読み込む引き継ぎの zip を選ぶ", L"", path)) g_updatePanel.OpenImport(path);
@@ -1723,6 +1723,11 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	g_hotkeyPanel.SetOnSaved([]() { g_notify.Show("キー設定を保存しました"); });
 	g_pluginManager.SetOpenHotkeySettings([](int owner, const std::string& id) {
 		const bool ok = g_hotkeyPanel.OpenAt(owner, id);
+		g_needsRedraw = true;
+		return ok;
+	});
+	g_pluginManager.SetOpenSettings([](int owner, const std::string& key) {
+		const bool ok = g_settingsPanel.OpenAt(owner, key);
 		g_needsRedraw = true;
 		return ok;
 	});

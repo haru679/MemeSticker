@@ -137,6 +137,7 @@ void SettingsPanel::StopLayoutEdit()
 void SettingsPanel::SetVisible(bool v)
 {
     if (!v) StopLayoutEdit();   // 閉じたら位置の変更も終える
+    if (!v) { m_markOwner = -1; m_markKey.clear(); }   // 示していた枠も閉じたら消す
     m_quitArmed = false;
     // 保存せずに閉じたら、保存してある状態に戻す（×・ホットキー・ランチャーのどれでも同じ）
     if (!v && m_visible && m_unsaved) DiscardAll();
@@ -152,6 +153,40 @@ void SettingsPanel::SetVisible(bool v)
     if (v) RefreshRows();
     m_surfaces->BringToFront(m_surfaceId, MEMESTICKER_HOST_PLUGINID);   // 奥に隠れると操作できない
     m_dirty = true;
+}
+
+bool SettingsPanel::IsMarked(int row) const
+{
+    if (m_markKey.empty() || row < 0 || row >= (int)m_rows.size()) return false;
+    return m_rows[(size_t)row].owner == m_markOwner && m_rows[(size_t)row].key == m_markKey;
+}
+
+bool SettingsPanel::OpenAt(int owner, const std::string& key)
+{
+    if (!m_visible) SetVisible(true);   // 一覧を取り直してから探す（止まっていた持ち主も並ぶ）
+    else m_surfaces->BringToFront(m_surfaceId, MEMESTICKER_HOST_PLUGINID);
+    int found = -1;
+    for (size_t r = 0; r < m_rows.size(); ++r)
+        if (m_rows[r].owner == owner && m_rows[r].key == key && !m_rows[r].action) { found = (int)r; break; }
+    if (found < 0) return false;
+
+    // 絞り込みを外して、その行が必ず一覧に出るようにする
+    m_search.text.clear();
+    m_search.caret = 0;
+    m_filter = kAll;
+    RebuildView();
+    m_markOwner = owner;
+    m_markKey = key;
+    m_noteRow = found;   // 詳細欄にもその項目の説明を出す
+    for (size_t v = 0; v < m_view.size(); ++v) {
+        if (m_view[v].isHeader || m_view[v].row != found) continue;
+        m_list.scroll = (int)v - 1;   // 上に持ち主の見出しが見えるように
+        if (m_list.scroll > m_list.MaxScroll()) m_list.scroll = m_list.MaxScroll();
+        if (m_list.scroll < 0) m_list.scroll = 0;
+        break;
+    }
+    m_dirty = true;
+    return true;
 }
 
 // 全部の項目を組み直す。基盤を先頭に、プラグインは表示名の A-Z 順（キー設定画面と同じ並び）。
@@ -177,9 +212,9 @@ void SettingsPanel::RefreshRows()
         r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "update";
         r.ownerName = "基盤";
-        r.label = "更新";
-        r.note = "新しい版の zip（MakeRelease で作った物か、プラグイン1つの zip）を選ぶと、何が変わるかを"
-                 "見せてから入れ替えます。設定と保存データ（user）はそのままです。ランチャーの「更新…」と同じ";
+        r.label = "追加・更新";
+        r.note = "新しい版の zip（MakeRelease で作った物か、プラグイン1つの zip）を選ぶと、何が増える・変わるかを"
+                 "見せてから入れます。設定と保存データ（user）はそのままです。ランチャーの「追加・更新…」と同じ";
         r.action = true;
         m_rows.push_back(r);
     }
@@ -232,7 +267,7 @@ void SettingsPanel::RefreshRows()
         r.owner = MEMESTICKER_HOST_PLUGINID;
         r.key = "statusPos";
         r.ownerName = "基盤";
-        r.label = "状態表示の位置";
+        r.label = "デバッグ情報の位置";
         r.note = "値を押すと位置の変更を始め、ドラッグで動かせます。もう一度押すと終わります。"
                  "離した位置がすぐ保存され、起動した時の位置になります。Default で既定（右上）に戻します";
         r.choice = true;
@@ -299,6 +334,8 @@ void SettingsPanel::RefreshRows()
             m_rows.push_back(r);
         }
     }
+    // 示している行があれば、取り直した後も詳細欄に出し続ける
+    for (size_t r = 0; r < m_rows.size(); ++r) if (IsMarked((int)r)) m_noteRow = (int)r;
     RebuildView();
 }
 
@@ -496,6 +533,13 @@ bool SettingsPanel::Update()
     m_list.hoveredRow = m_list.RowAt(mx, my);
     if (m_list.hoveredRow >= 0 && my >= ListHotBottom()) m_list.hoveredRow = -1;   // 帯の上は行ではない
     if (m_list.hoveredRow != prevHover) changed = true;
+    // 示している枠は、ほかの行を押したら消す（示した行を押す間は残す）
+    if (pressed && !m_markKey.empty() && m_list.hoveredRow >= 0 && m_list.hoveredRow < (int)m_view.size()
+        && !m_view[(size_t)m_list.hoveredRow].isHeader && !IsMarked(m_view[(size_t)m_list.hoveredRow].row)) {
+        m_markOwner = -1;
+        m_markKey.clear();
+        changed = true;
+    }
     // 詳細欄：カーソルのある行を出し、外れても最後の行を残す（読んでいる途中で消えないように）
     if (m_list.hoveredRow >= 0 && m_list.hoveredRow < (int)m_view.size() && !m_view[(size_t)m_list.hoveredRow].isHeader
         && m_view[(size_t)m_list.hoveredRow].row != m_noteRow) {
@@ -688,6 +732,12 @@ void SettingsPanel::Draw(const DrawContext* dc)
         if (IsChanged(ri))
             dc->FillRect(dc->impl, RECT{ rowRc.left, rowRc.top + 4, rowRc.left + 3, rowRc.bottom - 4 },
                 m_style.accent.r, m_style.accent.g, m_style.accent.b, m_style.accent.a);
+        // OpenAt で示している行：青い面と2本の枠（どこを触ればよいか一目で分かるように）
+        if (IsMarked(ri)) {
+            dc->FillRect(dc->impl, rowRc, m_style.selected.r, m_style.selected.g, m_style.selected.b, 0.25f);
+            UiDrawFrame(dc, rowRc, m_style.selected);
+            UiDrawFrame(dc, RECT{ rowRc.left + 1, rowRc.top + 1, rowRc.right - 1, rowRc.bottom - 1 }, m_style.selected);
+        }
         UiDrawTextClipped(dc, RECT{ r.name.left + 4, r.name.top, r.name.right, r.name.bottom }, row.label.c_str(), 4);
 
         // 押せない（帯の下に隠れた）行のボタンも、見た目は同じ所に描く

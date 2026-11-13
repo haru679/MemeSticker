@@ -4,6 +4,7 @@
   "author": "",
   "version": "0.3.0",
   "description": "矢印キーか WASD（パッドなら十字キーかスティック）で盾を回して、上下左右から飛んでくる弾からコアを守る。外しても止まらず、連続（コンボ）を伸ばしていく。待ち時間のあいだ、集中して好きなだけ遊べるミニゲーム。",
+  "icon": "assets/icon.png",
   "updateRate": 60,
   "defaults": {
     "autoStart": false,

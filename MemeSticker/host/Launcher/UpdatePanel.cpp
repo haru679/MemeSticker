@@ -241,10 +241,10 @@ void UpdatePanel::ApplyPluginOnly()
 	for (const Updater::PluginRow& r : m_upd.plugins) {
 		if (r.state == Updater::PluginRow::kSame) continue;
 		++changed;
-		if (msg.empty()) msg = r.displayName + (r.state == Updater::PluginRow::kAdded ? " を入れました" : " を入れ替えました")
+		if (msg.empty()) msg = r.displayName + (r.state == Updater::PluginRow::kAdded ? " を追加しました" : " を入れ替えました")
 			+ (r.oldVersion.empty() || r.oldVersion == r.newVersion ? "" : "（" + r.oldVersion + " → " + r.newVersion + "）");
 	}
-	if (changed > 1) msg = std::to_string(changed) + " 個のプラグインを入れ替えました";
+	if (changed > 1) msg = std::to_string(changed) + " 個のプラグインを追加・更新しました";
 	if (msg.empty()) msg = "プラグインを入れ替えました";
 	Hide();
 	if (m_hooks.notify) m_hooks.notify(msg);
@@ -425,7 +425,7 @@ void UpdatePanel::Draw(const DrawContext* dc)
 	const int w = m_width;
 	UiDrawPanel(dc, RECT{ 0, 0, dc->width, dc->height }, m_style);
 
-	const char* title = (m_state == kImpAnalyzing || m_state == kImpPlan || m_state == kImporting) ? "引き継ぎを読み込む" : "更新";
+	const char* title = (m_state == kImpAnalyzing || m_state == kImpPlan || m_state == kImporting) ? "引き継ぎを読み込む" : "追加・更新";
 	UiDrawTitle(dc, RECT{ kPad, kPad, w - kPad, kPad + kTitleH }, title, m_style);
 	const bool working = m_state == kUpdAnalyzing || m_state == kUpdStaging || m_state == kImpAnalyzing || m_state == kImporting;
 	if (!working) UiDrawButton(dc, m_btnClose, "×", m_style);
@@ -537,12 +537,17 @@ void UpdatePanel::Draw(const DrawContext* dc)
 			DrawWrapped(dc, RECT{ kPad, y + 6, w - kPad, y + 6 + kLineH * 2 }, blockedNote, m_style.warn, m_style.fontText);
 			y += kLineH * 2;
 		}
+		// 新しいプラグインが増えるだけなら「追加」と言う（入れ替える物が無いのに「入れ替える」と言わない）
+		bool onlyAdded = !m_upd.hostChanged;
+		for (const Updater::PluginRow& p : m_upd.plugins)
+			if (p.state == Updater::PluginRow::kChanged) onlyAdded = false;
 		std::string note;
-		if (m_upd.files.empty()) note = "今と同じです。入れ替える物はありません。";
+		if (m_upd.files.empty()) note = "今と同じです。入れる物はありません。";
 		else if (m_upd.hostChanged) note = "設定と保存データ（user）はそのままです。入れ替えたら再起動します（" + Bytes(m_upd.bytes) + "）。";
+		else if (onlyAdded) note = "設定と保存データ（user）はそのままです。新しいプラグインを足します。再起動はしません。";
 		else note = "設定と保存データ（user）はそのままです。変わるプラグインだけ止めて入れ替えます。再起動はしません。";
 		DrawWrapped(dc, RECT{ kPad, y + 6, w - kPad, y + kNoteH }, note, m_style.dim, m_style.fontText);
-		footer(m_upd.hostChanged ? "更新して再起動" : "入れ替える", !m_upd.files.empty());
+		footer(m_upd.hostChanged ? "更新して再起動" : (onlyAdded ? "追加する" : "入れ替える"), !m_upd.files.empty());
 		return;
 	}
 

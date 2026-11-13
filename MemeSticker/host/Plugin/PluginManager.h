@@ -239,6 +239,8 @@ public:
     void SetOnChanged(std::function<void()> fn) { m_onChanged = std::move(fn); }
     // DLL の OpenHotkeySettings で、キー設定を開く手段（main が差す。PluginManager は画面を知らない）
     void SetOpenHotkeySettings(std::function<bool(int owner, const std::string& id)> fn) { m_openHotkeySettings = std::move(fn); }
+    // DLL の OpenSettings で、設定画面をその項目の行で開く手段（main が差す）
+    void SetOpenSettings(std::function<bool(int owner, const std::string& key)> fn) { m_openSettings = std::move(fn); }
 
     // ファイル選択ダイアログを出す手段を差す（ホストのウィンドウ側の仕事）。
     // 戻り値 true のとき outPath に選ばれたパスがUTF-8で入る。
@@ -401,6 +403,7 @@ private:
         const char* defaultKey, unsigned int flags);
     static int  ApiRemoveHotkey(void* host, const char* id);
     static int  ApiOpenHotkeySettings(void* host, const char* id);
+    static int  ApiOpenSettings(void* host, const char* key);
     static int  ApiGetDataDir(void* host, char* out, int outSize);
     static float ApiGetUpdateAlpha(void* host);
     static int   ApiSnapPlacement(void* host, Placement in, Placement* out);
@@ -481,6 +484,7 @@ private:
 
     std::function<void()> m_onChanged;
     std::function<bool(int owner, const std::string& id)> m_openHotkeySettings;
+    std::function<bool(int owner, const std::string& key)> m_openSettings;
     std::function<void(bool)> m_setCursorVisible;
     std::function<bool(bool)> m_takeKeyboard;    // キーボードの受け取り（ホスト側の手段）
     std::function<bool()> m_isKeyboardFocused;

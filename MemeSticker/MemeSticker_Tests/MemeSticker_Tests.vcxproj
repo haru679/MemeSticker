@@ -150,6 +150,7 @@
     <ClCompile Include="pad_tests.cpp" />
     <ClCompile Include="update_tests.cpp" />
     <ClCompile Include="plugin_meta_tests.cpp" />
+    <ClCompile Include="tutorial_text_tests.cpp" />
     <ClCompile Include="PluginSettingsTest.cpp" />
     <ClCompile Include="sdk_version_tests.cpp" />
     <ClCompile Include="ShellUiTest.cpp" />
