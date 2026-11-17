@@ -206,6 +206,10 @@ namespace {
 	bool           g_hookActive = true;    // マウスフックが有効か（鑑賞モードでOFF）
 } // namespace
 
+// プロトタイプ宣言
+// 多重起動
+static bool IsFirstInstance();
+
 //------------------------------------------------------------
 // 時刻(ms)。時刻の取得はここ1か所に集約する（64bit・差分で扱う）。
 //------------------------------------------------------------
@@ -1427,24 +1431,50 @@ static void StartUserAction(const std::string& key)
 	g_needsRedraw = true;
 }
 
-int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)   // 注釈は Windows の宣言とそろえる
+/// <summary>
+/// 1つ目の起動かを調べる。
+/// 1つ目なら起動中を示す名前付きMutexを持ち続け、既に起動中なら動いている方へ合図を送る。
+/// 再起動（起動時の引数で判断）では、前の基盤が終わるのを最大10秒待つ。
+/// </summary>
+/// <returns>true：1つ目　false：既に起動中</returns>
+static bool IsFirstInstance()
 {
-	// 多重起動を止める。2つ動くと、フック・ホットキー・プラグインの保存が二重になり、同じ物が重なって見える。
-	// 2つ目は、動いている方にランチャーを出してもらって終わる。印はこのプロセスが終わるまで持つ（閉じない）
+	// 2つ目の起動を知らせるメッセージの番号を、名前でWindowsに登録してもらう。
+	// 同じ名前なら1つ目と2つ目で同じ番号になるので、2つ目が送り、1つ目のWndProcで受け取れる
 	g_msgSecondLaunch = RegisterWindowMessageW(L"MemeSticker.SecondLaunch");
-	// 更新・引き継ぎの後に起動された時は、前の基盤が閉じ終わるのを待つ（最大10秒）
-	const bool afterRestart = LaunchArg(L"--after-update") || LaunchArg(L"--after-import");
+
+	// 再起動の時は、前の基盤が終わりきっておらずMutexが残っていることがあるので、消えるのを待つ
+	const bool afterRestart = LaunchArg(L"--after-update")   // 更新で新しい版に入れ替えた後
+		|| LaunchArg(L"--after-import");                      // 引き継ぎを読み込んだ後
+
 	HANDLE single = nullptr;
 	for (int tries = 0; ; ++tries) {
+		// 既にあれば開いてERROR_ALREADY_EXISTSになる。
+		// 「あるか調べる」と「作る」を1回でやるので、同時に起動しても両方が1つ目にならない
 		single = CreateMutexW(nullptr, FALSE, kSingleInstanceName);
-		if (!(single && GetLastError() == ERROR_ALREADY_EXISTS)) break;
+		if (!(single && GetLastError() == ERROR_ALREADY_EXISTS)) break;   // 作れた＝1つ目
+
+		// 再起動ではない、または待ちすぎた：既に起動中と判断し、動いている方のウィンドウへ合図を送る
 		if (!afterRestart || tries >= 100) {
 			if (HWND running = FindWindowW(kClassName, nullptr)) PostMessageW(running, g_msgSecondLaunch, 0, 0);
 			CloseHandle(single);
-			return 0;
+			return false;
 		}
+
+		// 0.1秒ごとに見に行く（最大10秒）。ハンドルを開いたまま待つとMutexが消えないので、閉じてから待つ
 		CloseHandle(single);
 		Sleep(100);
+	}
+
+	// Mutexは閉じずに持ち続ける。持っている間は、後から起動した物が2つ目だと分かる
+	return true;
+}
+
+int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)   // 注釈は Windows の宣言とそろえる
+{
+	// 多重起動を防止
+	if (!IsFirstInstance()) {
+		return 0;
 	}
 
 	// DPIスケーリング環境でも物理ピクセルで扱う宣言（マニフェストでも可）
@@ -2226,6 +2256,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		}
 	}
 
+
+	//終了処理として分ける。
 	// 監視を止めてから片付ける
 	g_tray.Destroy();
 	g_watchdogQuit.store(true);
