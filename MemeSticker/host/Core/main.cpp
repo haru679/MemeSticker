@@ -209,6 +209,11 @@ namespace {
 // プロトタイプ宣言
 // 多重起動
 static bool IsFirstInstance();
+// スリープ
+static void RegisterSleepNotify(HWND hWnd);
+static void UnregisterSleepNotify(HWND hWnd);
+void UpdateSleep();
+static LRESULT OnSleepNotify(UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 //------------------------------------------------------------
 // 時刻(ms)。時刻の取得はここ1か所に集約する（64bit・差分で扱う）。
@@ -832,41 +837,6 @@ void NotifyRejectedIfIncreased()
 	g_rejectedCount = count;
 }
 
-//------------------------------------------------------------
-// スリープ（ダーティの3段階目）の判断。ループの中で、時刻を取った直後に呼ぶ。
-//   ロック中・画面が消えている … 設定に関係なく眠る（ユーザーが確実にいない）
-//   放置                       … 設定の時間を超えたら眠る（0=無効）
-// 眠っている間は誰も描かず、keepUpdating のプラグインだけを頼まれた時刻に起こす。
-//------------------------------------------------------------
-void UpdateSleep()
-{
-	bool idle = IdleExpired(g_nowMs, g_lastInputMs, g_hostSettings.sleepSeconds);
-	if (idle) {
-		// フックに届かない入力（管理者権限で動くアプリへの入力など）もあるので、
-		// OS全体の最後の入力でも確かめる。
-		// GetLastInputInfo は32bitのミリ秒しか返さない。3.5章では32bitの時刻を禁止しているが、
-		// 同じ32bitどうしの「差」は桁あふれ（49.7日）を跨いでも正しいので、差を取るだけに使う。
-		LASTINPUTINFO li{ sizeof(li) };
-		if (GetLastInputInfo(&li)) {
-			const DWORD since = GetTickCount() - li.dwTime;
-			const long long osLast = g_nowMs - (long long)since;
-			if (osLast > g_lastInputMs) {
-				g_lastInputMs = osLast;
-				idle = IdleExpired(g_nowMs, g_lastInputMs, g_hostSettings.sleepSeconds);
-			}
-		}
-	}
-
-	const bool want = g_locked || g_displayOff || idle;
-	if (want == g_sleeping) return;
-	g_sleeping = want;
-	g_pluginManager.SetAsleep(want);
-	g_statusPanel.SetSleeping(want);
-	if (want) g_drawSleepFrame = true;   // 眠る直前に1回だけ描く（状態表示を「スリープ中」にする）
-	else      g_needsRedraw = true;      // 起きたら1回描き直す
-	g_statWindowReset = true;            // 集計は眠っていた時間を含めずに始め直す
-}
-
 void ValidateTextInput()
 {
 	if (!g_textInput.IsAnyActive()) return;
@@ -1146,19 +1116,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	// スリープの合図：ロック・解除、画面の消灯・点灯
 	//--------------------------------------------------------
 	case WM_WTSSESSION_CHANGE:
-		if (wParam == WTS_SESSION_LOCK) g_locked = true;
-		else if (wParam == WTS_SESSION_UNLOCK) { g_locked = false; g_lastInputMs = NowMs(); }
-		return 0;
 	case WM_POWERBROADCAST:
-		if (wParam == PBT_POWERSETTINGCHANGE) {
-			const POWERBROADCAST_SETTING* ps = (const POWERBROADCAST_SETTING*)lParam;
-			if (ps && ps->PowerSetting == kConsoleDisplayState && ps->DataLength >= sizeof(DWORD)) {
-				const DWORD state = *(const DWORD*)ps->Data;   // 0=消灯 / 1=点灯 / 2=暗くなっただけ
-				g_displayOff = (state == 0);
-				if (state != 0) g_lastInputMs = NowMs();
-			}
-		}
-		return TRUE;
+		return OnSleepNotify(uMsg, wParam, lParam);
 	case WM_DEVICECHANGE:
 		// 機器の抜き差し。DirectInput のパッドは探し直さないと見つからない（XInput は自分で見つける）
 		if (wParam == 0x0007 /* DBT_DEVNODES_CHANGED */) g_pads.DevicesChanged();
@@ -1433,13 +1392,13 @@ static void StartUserAction(const std::string& key)
 
 /// <summary>
 /// 1つ目の起動かを調べる。
-/// 1つ目なら起動中を示す名前付きMutexを持ち続け、既に起動中なら動いている方へ合図を送る。
-/// 再起動（起動時の引数で判断）では、前の基盤が終わるのを最大10秒待つ。
+/// 1つ目なら起動中を示す名前付きMutexを持ち続け、既に起動中なら動いている方へ合図を送る
+/// 再起動（起動時の引数で判断）では、前の基盤が終わるのを最大10秒待つ
 /// </summary>
 /// <returns>true：1つ目　false：既に起動中</returns>
 static bool IsFirstInstance()
 {
-	// 2つ目の起動を知らせるメッセージの番号を、名前でWindowsに登録してもらう。
+	// 2つ目の起動を知らせるメッセージの番号を、名前でWindowsに登録してもらう
 	// 同じ名前なら1つ目と2つ目で同じ番号になるので、2つ目が送り、1つ目のWndProcで受け取れる
 	g_msgSecondLaunch = RegisterWindowMessageW(L"MemeSticker.SecondLaunch");
 
@@ -1469,6 +1428,101 @@ static bool IsFirstInstance()
 	// Mutexは閉じずに持ち続ける。持っている間は、後から起動した物が2つ目だと分かる
 	return true;
 }
+
+//------------------------------------------------------------
+// スリープ
+//   誰も見ていない間は、無駄に回さずに基盤を眠らせる
+//   RegisterSleepNotify  ：ロックと画面の消灯の通知を、Windowsに頼む
+//   OnSleepNotify        ：通知を受け取り、ロック中・消灯中のフラグを書き換える
+//   UpdateSleep          ：フラグと放置の時間を見て、眠るか起きるかを決める
+//   UnregisterSleepNotify：通知を頼むのをやめる
+//   眠るかの判定はUpdateSleepの1か所で行う。OnSleepNotifyはフラグを書くだけにして、
+//   3つの条件をまとめて、ループの決まった所で1回だけ判断する
+//   眠っている間は、基盤もプラグインも描かない。更新も止まり、
+//   keepUpdatingのプラグインだけを頼まれた時刻に起こす
+//------------------------------------------------------------
+
+/// <summary>
+/// ロック・解除と、画面の消灯・点灯を、このウィンドウに知らせてもらうよう、Windowsに登録する
+/// </summary>
+static void RegisterSleepNotify(HWND hWnd)
+{
+	WTSRegisterSessionNotification(hWnd, NOTIFY_FOR_THIS_SESSION);
+	g_displayNotify = RegisterPowerSettingNotification(hWnd, &kConsoleDisplayState,
+		DEVICE_NOTIFY_WINDOW_HANDLE);
+}
+
+/// <summary>
+/// ロック・解除と、画面の消灯・点灯の通知を受け取り、ロック中・消灯中のフラグを書き換える。
+/// 解除・点灯の時は、最後の入力時刻を今にする。
+/// WndProcから、WM_WTSSESSION_CHANGEとWM_POWERBROADCASTの時に呼ぶ。
+/// </summary>
+/// <returns>WndProcがWindowsへ返す値</returns>
+static LRESULT OnSleepNotify(UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+	switch (uMsg) {
+	case WM_WTSSESSION_CHANGE:
+		if (wParam == WTS_SESSION_LOCK) g_locked = true;
+		else if (wParam == WTS_SESSION_UNLOCK) { g_locked = false; g_lastInputMs = NowMs(); }
+		return 0;
+	case WM_POWERBROADCAST:
+		if (wParam == PBT_POWERSETTINGCHANGE) {
+			const POWERBROADCAST_SETTING* ps = (const POWERBROADCAST_SETTING*)lParam;
+			if (ps && ps->PowerSetting == kConsoleDisplayState && ps->DataLength >= sizeof(DWORD)) {
+				const DWORD state = *(const DWORD*)ps->Data;   // 0=消灯 / 1=点灯 / 2=暗くなっただけ
+				g_displayOff = (state == 0);
+				if (state != 0) g_lastInputMs = NowMs();
+			}
+		}
+		return TRUE;
+	}
+	return 0;
+}
+
+/// <summary>
+/// 眠るか起きるかを決める。メインループの中で、時刻を取った直後に呼ぶ。
+/// ロック中か画面が消えていれば、設定に関係なく眠る。放置は、設定の時間を超えたら眠る（0なら無効）。
+/// 眠る・起きるが変わった時だけ、プラグインと状態表示に伝え、描き直しを頼む。
+/// </summary>
+void UpdateSleep()
+{
+	bool idle = IdleExpired(g_nowMs, g_lastInputMs, g_hostSettings.sleepSeconds);
+	if (idle) {
+		// フックは、管理者権限で動くアプリへの入力などを受け取れない。
+		// 使われているのに放置と判断しないよう、OS全体の最後の入力時刻でも確かめる。
+		// GetLastInputInfoの時刻は32bitで、約49.7日で一周して0に戻る。
+		// ただ、32bit同士の差（今 − 最後の入力）は、一周を跨いでも正しく出るので、差だけを使って64bitの時刻に直す。
+		LASTINPUTINFO li{ sizeof(li) };
+		if (GetLastInputInfo(&li)) {
+			const DWORD since = GetTickCount() - li.dwTime;
+			const long long osLast = g_nowMs - (long long)since;
+			if (osLast > g_lastInputMs) {
+				g_lastInputMs = osLast;
+				idle = IdleExpired(g_nowMs, g_lastInputMs, g_hostSettings.sleepSeconds);
+			}
+		}
+	}
+
+	const bool want = g_locked || g_displayOff || idle;
+	if (want == g_sleeping) return;
+	g_sleeping = want;
+	g_pluginManager.SetAsleep(want);
+	g_statusPanel.SetSleeping(want);
+	if (want) g_drawSleepFrame = true;   // 眠る直前に1回だけ描かせて状態表示を「スリープ中」にする
+	else      g_needsRedraw = true;      // 起きたら1回描き直す
+	g_statWindowReset = true;            // 集計は眠っていた時間を含めずに始め直す
+}
+
+/// <summary>
+/// ロック・解除と、画面の消灯・点灯の通知を解除する
+/// </summary>
+static void UnregisterSleepNotify(HWND hWnd)
+{
+	WTSUnRegisterSessionNotification(hWnd);
+	if (g_displayNotify) UnregisterPowerSettingNotification(g_displayNotify);
+}
+
+
 
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)   // 注釈は Windows の宣言とそろえる
 {
@@ -1546,10 +1600,9 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		nullptr, nullptr, hInstance, nullptr);
 	if (!g_hFullWnd) return -1;
 
-	// スリープの合図を受け取る（ロック・解除、画面の消灯・点灯）。見張り続けずに済む
-	WTSRegisterSessionNotification(hWnd, NOTIFY_FOR_THIS_SESSION);
-	g_displayNotify = RegisterPowerSettingNotification(hWnd, &kConsoleDisplayState,
-		DEVICE_NOTIFY_WINDOW_HANDLE);
+	// スリープ通知の登録
+	RegisterSleepNotify(hWnd);
+
 	// 文字入力の受付。ここでオーバーレイのIMEを無効にしておく（既定は無効）
 	g_textInput.Init(hWnd, &g_surfaces);
 	g_textInput.SetDesktopSurfaces(&g_desktopSurfaces);   // デスクトップ層の欄でも打てるように
@@ -2266,8 +2319,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
 	if (g_keyHook)   UnhookWindowsHookEx(g_keyHook);
 	DesktopWatch::Stop();
-	WTSUnRegisterSessionNotification(g_hWnd);
-	if (g_displayNotify) UnregisterPowerSettingNotification(g_displayNotify);
+	UnregisterSleepNotify(g_hWnd);
 	if (g_waitTimer) CloseHandle(g_waitTimer);
 	g_pads.Stop();
 	g_assets.StopAsync();   // 作業スレッドを止めてから、起こす印を閉じる
