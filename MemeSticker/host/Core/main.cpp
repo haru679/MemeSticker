@@ -214,6 +214,11 @@ static void RegisterSleepNotify(HWND hWnd);
 static void UnregisterSleepNotify(HWND hWnd);
 void UpdateSleep();
 static LRESULT OnSleepNotify(UINT uMsg, WPARAM wParam, LPARAM lParam);
+// 文字入力
+static void InitTextInput(HWND hWnd);
+static bool OnTextInputMessage(UINT uMsg, WPARAM wParam, LPARAM);
+static void ValidateTextInput();
+
 
 //------------------------------------------------------------
 // 時刻(ms)。時刻の取得はここ1か所に集約する（64bit・差分で扱う）。
@@ -759,12 +764,6 @@ int CursorTargetPluginId()
 }
 
 //------------------------------------------------------------
-// 文字入力の見張り。毎フレーム1回。
-//   持ち主が入力を続けられない状態になっていたら取り消す（DLLの外で
-//   起きたことは一律で取り消す）。停止・退避・サーフェス破棄・フォーカス移動・
-//   非表示・前面喪失を、それぞれの処理に書き足さずにここ1か所で拾う。
-//------------------------------------------------------------
-//------------------------------------------------------------
 // 層4（基盤専用の台帳）の画面の置き場所
 //------------------------------------------------------------
 // 通知の既定の位置：下の中央、タスクバーの少し上。タスクバーの高さは、
@@ -835,30 +834,6 @@ void NotifyRejectedIfIncreased()
 			});
 	}
 	g_rejectedCount = count;
-}
-
-void ValidateTextInput()
-{
-	if (!g_textInput.IsAnyActive()) return;
-
-	const int owner = g_textInput.Owner();
-	const bool alive = (owner == MEMESTICKER_HOST_PLUGINID)
-		|| (g_pluginManager.IsRunning(owner) && g_pluginManager.IsPluginVisible(owner));
-
-	// 欄はオーバーレイ・デスクトップ層のどちらにもありうる（層を移っても入力は続く）
-	const int sid = g_textInput.SurfaceId();
-	const int surfaceOwner = g_surfaces.Contains(sid) ? g_surfaces.PluginIdOf(sid)
-		: g_desktopSurfaces.PluginIdOf(sid);
-	const bool ok = alive
-		&& g_overlayVisible
-		&& GetForegroundWindow() == g_hWnd
-		&& g_surfaces.FocusedPluginId() == owner
-		&& surfaceOwner == owner;
-
-	if (!ok) {
-		g_textInput.Cancel();
-		g_needsRedraw = true;
-	}
 }
 
 // 台帳の中身が前回見た時から変わったか。変わっていたら覚え直して true。
@@ -1082,36 +1057,21 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	}
 	//--------------------------------------------------------
 	// 文字入力（テキスト欄に打っている間だけ受ける）
-	//   IMEの確定文字列も、OSが WM_CHAR にして送ってくる。
 	//--------------------------------------------------------
 	case WM_CHAR:
-		if (g_textInput.OnChar(wParam)) { WakeOwner(g_textInput.Owner()); return 0; }
-		break;
 	case WM_KEYDOWN:
-		if (g_textInput.OnKeyDown(wParam)) { WakeOwner(g_textInput.Owner()); return 0; }
-		break;
 	case WM_ACTIVATE:
-		// 前面でなくなった（別アプリへ移った）ら、文字入力は取り消し
-		if (LOWORD(wParam) == WA_INACTIVE && g_textInput.IsAnyActive()) {
-			g_textInput.Cancel();
-			g_needsRedraw = true;
-		}
+		if (OnTextInputMessage(uMsg, wParam, lParam)) return 0;
 		break;
+
+	//--------------------------------------------------------
+	// カーソルの表示（プラグインが隠すよう頼んでいる間は出さない）
+	//--------------------------------------------------------
 	case WM_SETCURSOR:
 		if (!g_cursorVisible) { SetCursor(nullptr); return TRUE; }
 		break;
 
-	//--------------------------------------------------------
-	// グローバルホットキー（フォーカス不要・常時受付）
-	//   Ctrl+Alt+Q: 終了 / Ctrl+Alt+S: 表示トグル / Ctrl+Alt+D: 対話-鑑賞トグル
-	//--------------------------------------------------------
-		//--------------------------------------------------------
-		// 画面解像度・モニタ構成の変更（WM_DISPLAYCHANGE）
-		//   基準モニタ矩形を取り直して台帳へ渡す。位置の真実は placement 側に
-		//   あるので、基準を更新すれば次の描画で全サーフェスが角基準の
-		//   正しい絶対位置へ収まる（台帳のデータ自体は触らない）。
-		//   ※窓リサイズ／スワップチェーン再構築は別途（解像度対応の本実装で）。
-		//--------------------------------------------------------
+
 	//--------------------------------------------------------
 	// スリープの合図：ロック・解除、画面の消灯・点灯
 	//--------------------------------------------------------
@@ -1522,7 +1482,78 @@ static void UnregisterSleepNotify(HWND hWnd)
 	if (g_displayNotify) UnregisterPowerSettingNotification(g_displayNotify);
 }
 
+//------------------------------------------------------------
+// 文字入力
+//   入力欄（ランチャーの検索欄や、プラグインの文字を打つ欄）に打っている間だけ、キーと文字を受け取る。
+//   InitTextInput     ：使うウィンドウ（IMEとクリップボード用）と、入力欄の場所を調べるSurfaceManagerを渡し、IMEを無効にして始める
+//   OnTextInputMessage：WndProcから、文字・キー・前面の切り替わりを受け取る
+//   ValidateTextInput ：今の状態が、文字入力を続けられる条件を満たしているかを調べ、満たしていなければ終わらせる
+//   他の機能（フック、ホットキー、設定画面）は、文字入力を使うだけで、ここには置かない
+//------------------------------------------------------------
 
+/// <summary>
+/// オーバーレイのウィンドウ（IMEとクリップボード用）と、入力欄の場所を調べるSurfaceManagerを渡し、IMEを無効にして始める
+/// </summary>
+static void InitTextInput(HWND hWnd)
+{
+	// 入力欄にいない時にキーを押しても、IMEの変換窓が出ないように、最初は無効にする
+	g_textInput.Init(hWnd, &g_surfaces);
+	g_textInput.SetDesktopSurfaces(&g_desktopSurfaces);	// デスクトップ層の入力欄でも打てるように
+	g_pluginManager.SetTextInput(&g_textInput);	// プラグインからも文字入力を使えるようにする
+}
+
+/// <summary>
+/// 文字・キー・前面の切り替わりを受け取る
+/// </summary>
+/// <returns>true：処理した（WndProcは0を返す）　false：処理していない（Windowsの普通の処理に任せる）</returns>
+static bool OnTextInputMessage(UINT uMsg, WPARAM wParam, LPARAM)
+{
+	switch (uMsg) {
+	case WM_CHAR: // 打たれた文字。IMEで確定した文字列も、WindowsがWM_CHARにして送ってくる
+		// 入力欄の持ち主に起きるフラグを立てる。次の更新で持ち主が文字を受け取り、入力欄を描き直す（変化がない時は更新しない作りのため）
+		if (g_textInput.OnChar(wParam)) { WakeOwner(g_textInput.Owner()); return true; }
+		return false;
+	case WM_KEYDOWN: // 文字にならないキー（Backspace、矢印など）
+		if (g_textInput.OnKeyDown(wParam)) { WakeOwner(g_textInput.Owner()); return true; }
+		return false;
+	case WM_ACTIVATE: // 別のアプリへ移ったら、打っている途中でも取り消す。Windowsの普通の処理も要るのでfalse
+		if (LOWORD(wParam) == WA_INACTIVE && g_textInput.IsAnyActive()) {
+			g_textInput.Cancel();
+			g_needsRedraw = true;
+		}
+		return false;
+	}
+	return false;
+}
+
+/// <summary>
+/// 今の状態が、文字入力を続けられる条件を満たしているかを調べ、満たしていなければ終わらせる（変換途中の文字を捨て、IMEを無効に戻す）。
+/// 終わらせる判断はここに一任するので、止める・しまう等の処理の側で終わらせる必要はない。メインループで毎回呼ぶ。
+/// </summary>
+static void ValidateTextInput()
+{
+	if (!g_textInput.IsAnyActive()) return;     // 文字入力していない時は調べない
+
+	// 入力欄の持ち主が、まだ文字を受け取れる状態か。基盤の画面は常に受け取れる。プラグインは、動いていて画面に見えている時だけ
+	const int owner = g_textInput.Owner();
+	const bool alive = (owner == MEMESTICKER_HOST_PLUGINID)
+		|| (g_pluginManager.IsRunning(owner) && g_pluginManager.IsPluginVisible(owner));
+
+	// 入力欄の持ち主を、オーバーレイとデスクトップ層の両方から探す（層を移っても入力を続けるため）
+	const int sid = g_textInput.SurfaceId();
+	const int surfaceOwner = g_surfaces.Contains(sid) ? g_surfaces.PluginIdOf(sid)
+		: g_desktopSurfaces.PluginIdOf(sid);
+	const bool ok = alive
+		&& g_overlayVisible                          // オーバーレイが表示されている
+		&& GetForegroundWindow() == g_hWnd           // オーバーレイが前面にいる（前面でないと文字が届かない）
+		&& g_surfaces.FocusedPluginId() == owner     // フォーカスが入力欄の持ち主にある
+		&& surfaceOwner == owner;                    // 入力欄がまだあり、持ち主の物のまま
+
+	if (!ok) {
+		g_textInput.Cancel();
+		g_needsRedraw = true;                        // 入力欄が閉じた見た目にする
+	}
+}
 
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)   // 注釈は Windows の宣言とそろえる
 {
@@ -1603,10 +1634,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	// スリープ通知の登録
 	RegisterSleepNotify(hWnd);
 
-	// 文字入力の受付。ここでオーバーレイのIMEを無効にしておく（既定は無効）
-	g_textInput.Init(hWnd, &g_surfaces);
-	g_textInput.SetDesktopSurfaces(&g_desktopSurfaces);   // デスクトップ層の欄でも打てるように
-	g_pluginManager.SetTextInput(&g_textInput);
+	// 文字入力の受付
+	InitTextInput(hWnd);
 
 	//--- レンダラ初期化（D3D11 + DirectComposition）と、オーバーレイへの出力（合成用スワップチェーン）
 	if (FAILED(g_renderer.Init()) || !(g_overlayOut = g_renderer.CreateOutput(hWnd, screenW, screenH))) {
