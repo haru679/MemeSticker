@@ -85,6 +85,9 @@ void TrayIcon::ShowMenu(int x, int y)
 	AppendMenuW(menu, MF_STRING, kQuit, L"終了");
 	SetMenuDefaultItem(menu, kLauncher, FALSE);   // 左クリックと同じ項目を太字に
 
+	// メニューは閉じるまで戻ってこないので、その前後を知らせる
+	if (m_onMenuOpen) m_onMenuOpen();
+
 	// 前面にしないと、メニューの外を押しても閉じない（通知領域のメニューの決まり）
 	SetForegroundWindow(m_hwnd);
 	const UINT align = GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
@@ -92,6 +95,8 @@ void TrayIcon::ShowMenu(int x, int y)
 		x, y, m_hwnd, nullptr);
 	PostMessageW(m_hwnd, WM_NULL, 0, 0);
 	DestroyMenu(menu);
+
+	if (m_onMenuClose) m_onMenuClose();
 
 	if (cmd > 0 && m_onCommand) m_onCommand((Command)cmd);
 }

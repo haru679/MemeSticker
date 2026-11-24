@@ -23,6 +23,10 @@ public:
 	bool Create(HINSTANCE instance, const wchar_t* iconName, const wchar_t* tip, CommandFn onCommand);
 	void Destroy();
 
+	// メニューを開く前と、閉じた後に呼ぶ関数を渡す（メニューを開いている間は、メインスレッドが止まるため）
+	void SetOnMenuOpen(std::function<void()> fn) { m_onMenuOpen = std::move(fn); }
+	void SetOnMenuClose(std::function<void()> fn) { m_onMenuClose = std::move(fn); }
+
 private:
 	static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 	LRESULT Handle(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -35,6 +39,8 @@ private:
 	std::wstring m_iconName;
 	std::wstring m_tip;
 	CommandFn    m_onCommand;
+	std::function<void()> m_onMenuOpen;
+	std::function<void()> m_onMenuClose;
 	UINT         m_taskbarCreated = 0;   // エクスプローラーが再起動した時に届く
 	bool         m_added = false;
 };

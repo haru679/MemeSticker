@@ -210,7 +210,8 @@ static void WatchdogMain();
 static void StartWatchdog();
 static void StopWatchdog();
 static void CountWatchdogLoop();
-static void SetWatchdogIdle(bool idle);
+static void PauseWatchdog();
+static void ResumeWatchdog();
 
 
 //------------------------------------------------------------
@@ -1313,8 +1314,11 @@ static bool AskZipPath(bool save, const wchar_t* title, const std::wstring& defN
 	ofn.lpstrTitle = title;
 	ofn.lpstrDefExt = L"zip";
 	ofn.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+	// ダイアログを閉じるまでの間、フックは横取りせず、監視スレッドは計測を止める
 	g_modalOpen = true;
+	PauseWatchdog();
 	const BOOL ok = save ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn);
+	ResumeWatchdog();
 	g_modalOpen = false;
 	g_needsRedraw = true;
 	if (!ok) return false;
@@ -1555,13 +1559,14 @@ static void ValidateTextInput()
 //   StartWatchdog    ：スレッドを始める
 //   StopWatchdog     ：終わりの合図を出し、終わるまで待機
 //   CountWatchdogLoop：メインループが回っていることを伝える
-//   SetWatchdogIdle  ：メインループが止まっても固まったと判断しない状態に出来る
+//   PauseWatchdog    ：固まったと判断するのを止める（止まる処理の前）
+//   ResumeWatchdog   ：止めた判断を戻す（止まる処理の後）
 //------------------------------------------------------------
 
 // メインループが回っているかを、監視スレッドが知るためのカウント。前回読んだ値から変化していれば回っている
 static std::atomic<unsigned> g_loopCount{ 0 };
-// trueの間は、ループカウントが変化しなくても固まったと判断しない（SetWatchdogIdleで切り替える）
-static std::atomic<bool>     g_idleWaiting{ false };
+// 0より大きい間は、ループカウントが変化しなくても固まったと判断しない（PauseWatchdog・ResumeWatchdogで増減する）
+static std::atomic<int>      g_pauseCount{ 0 };
 // 監視スレッドを終わらせる合図
 static std::atomic<bool>     g_watchdogQuit{ false };
 
@@ -1572,7 +1577,7 @@ static std::thread g_watchdogThread;
 
 /// <summary>
 /// メインループが固まっていないかを見張る、監視スレッドの本体。
-/// ループカウントが一定時間変化しなければ、固まったと判断して終了するか聞く（SetWatchdogIdleの間とダイアログ中は除く）
+/// ループカウントが一定時間変化しなければ、固まったと判断して終了するか聞く（PauseWatchdogで止められている間は除く）
 /// </summary>
 static void WatchdogMain()
 {
@@ -1587,10 +1592,8 @@ static void WatchdogMain()
 		const unsigned now = g_loopCount.load();
 		if (now != last) { last = now; stalled = 0; continue; }
 
-		// ダイアログ中は、閉じるまでメインループが止まるので数えない
-		if (g_modalOpen) { stalled = 0; continue; }
-		// SetWatchdogIdleでtrueの間は数えない
-		if (g_idleWaiting.load()) { stalled = 0; continue; }
+		// PauseWatchdogで止められている間は数えない
+		if (g_pauseCount.load() > 0) { stalled = 0; continue; }
 
 		if (++stalled < kWatchdogTimeoutSec || asked) continue;
 		asked = true;
@@ -1632,12 +1635,24 @@ static void CountWatchdogLoop()
 }
 
 /// <summary>
-/// trueの間は、ループカウントが変化しなくても、監視スレッドは固まったと判断しない。
-/// メインループがわざと止まる処理の前後で切り替える
+/// 監視スレッドが、固まったと判断するのを止める。止まる処理の前に呼び、終わったらResumeWatchdogを呼ぶ。
+/// 重なっても、全部Resumeされるまで止めたまま。メインスレッドからだけ呼ぶ
 /// </summary>
-static void SetWatchdogIdle(bool idle)
+static void PauseWatchdog()
 {
-	g_idleWaiting.store(idle);
+	g_pauseCount.fetch_add(1);
+}
+
+/// <summary>
+/// PauseWatchdogで止めた判断を戻す。メインスレッドからだけ呼ぶ
+/// </summary>
+static void ResumeWatchdog()
+{
+	if (g_pauseCount.load() <= 0) {
+		OutputDebugStringW(L"[MemeSticker] PauseWatchdogより多くResumeWatchdogが呼ばれた\n");
+		return;   // 0より下げない（下げると、次のPauseで止まらなくなる）
+	}
+	g_pauseCount.fetch_sub(1);
 }
 
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)   // 注釈は Windows の宣言とそろえる
@@ -1959,6 +1974,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 
 	// === 通知領域のアイコン ===
 	g_tray.Create(hInstance, L"APPICON", L"MemeSticker（メメステ）", OnTrayCommand);
+	g_tray.SetOnMenuOpen(PauseWatchdog);
+	g_tray.SetOnMenuClose(ResumeWatchdog);
 
 	// カーソルの表示／非表示はホストのウィンドウの仕事。DLLは申請するだけ。
 	// キーボードの受け取り。全画面で遊ぶプラグインが、キーを他のアプリへ流さないために使う
@@ -2009,8 +2026,11 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 			ofn.nMaxFile = MAX_PATH;
 			ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 
+			// ダイアログを閉じるまでの間、フックは横取りせず、監視スレッドは計測を止める
 			g_modalOpen = true;
+			PauseWatchdog();
 			const BOOL ok = GetOpenFileNameW(&ofn);
+			ResumeWatchdog();
 			g_modalOpen = false;
 			g_needsRedraw = true;            // ダイアログが被っていた分を描き直す
 
@@ -2164,7 +2184,9 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		}
 		if (g_assetEvent) handles[count++] = g_assetEvent;   // 画像を読み終えたら起きる
 		const DWORD timeout = timerSet ? INFINITE : (wait < 0 ? INFINITE : (DWORD)wait);
-		SetWatchdogIdle(wait != 0 && frameIndex == (DWORD)-1 && desktopIndex == (DWORD)-1 && fullIndex == (DWORD)-1);
+		// 入力などが来るまで待つ周回か（待つ間はメインループが止まるので、監視に数えさせない）
+		const bool idleWait = wait != 0 && frameIndex == (DWORD)-1 && desktopIndex == (DWORD)-1 && fullIndex == (DWORD)-1;
+		if (idleWait) PauseWatchdog();
 		const DWORD r = MsgWaitForMultipleObjectsEx(count, count ? handles : nullptr, timeout,
 			QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 		if (timerSet) CancelWaitableTimer(g_waitTimer);
@@ -2173,7 +2195,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		if (fullIndex != (DWORD)-1 && r == WAIT_OBJECT_0 + fullIndex) g_fullFrameSlot = true;
 		// 待っていたのに、入力のメッセージで起きた周回か（予定の時刻・毎フレームで回った周回は含めない）
 		const bool wokeByMessage = (wait != 0) && (r == WAIT_OBJECT_0 + count);
-		SetWatchdogIdle(false);
+		if (idleWait) ResumeWatchdog();
 
 		// メッセージを捌く。フックもここで呼ばれ、起こす相手が決まる
 		MSG msg;
