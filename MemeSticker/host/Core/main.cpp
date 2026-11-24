@@ -180,19 +180,6 @@ namespace {
 	// この間はフックでクリックを横取りしない（ダイアログが操作できなくなるため）。
 	bool g_modalOpen = false;
 
-	// メインループを毎ループカウント。監視はこれが止まっているかだけを見る。
-	std::atomic<unsigned> g_heartbeat{ 0 };
-	// 何も起きていないので眠っている間は true。眠っている間は心拍が進まないのが正常なので、
-	// 監視はこの間を数えない（数えると、放置しているだけで「応答なし」と誤爆する）。
-	std::atomic<bool>     g_idleWaiting{ false };
-	// 監視を終わらせる合図（正常終了時に立てる）。
-	std::atomic<bool>     g_watchdogQuit{ false };
-
-	namespace {
-		// 何秒止まったら呼び出すか。短いと重い処理を誤検知するので長めに取る。
-		const int  kWatchdogTimeoutSec = 10;
-	}
-
 	// ホスト側のアニメ確認用シーン（ランチャー想定の最小版）。
 	// アニメセットは共有の定義集、objは複数キャラ。各objが独立した経過時間を持つ。
 	// ゲーム本体ではこの構造がDLL側に入る（ここはホストで同じ形を試すだけ）。
@@ -218,6 +205,12 @@ static LRESULT OnSleepNotify(UINT uMsg, WPARAM wParam, LPARAM lParam);
 static void InitTextInput(HWND hWnd);
 static bool OnTextInputMessage(UINT uMsg, WPARAM wParam, LPARAM);
 static void ValidateTextInput();
+// 監視スレッド
+static void WatchdogMain();
+static void StartWatchdog();
+static void StopWatchdog();
+static void CountWatchdogLoop();
+static void SetWatchdogIdle(bool idle);
 
 
 //------------------------------------------------------------
@@ -1555,6 +1548,98 @@ static void ValidateTextInput()
 	}
 }
 
+//------------------------------------------------------------
+// 監視スレッド
+//   メインループの固まりを検知し、終了するか聞く（プラグインの無限ループなどで操作できなくなるのを防ぐ）
+//   WatchdogMain     ：スレッドの本体
+//   StartWatchdog    ：スレッドを始める
+//   StopWatchdog     ：終わりの合図を出し、終わるまで待機
+//   CountWatchdogLoop：メインループが回っていることを伝える
+//   SetWatchdogIdle  ：メインループが止まっても固まったと判断しない状態に出来る
+//------------------------------------------------------------
+
+// メインループが回っているかを、監視スレッドが知るためのカウント。前回読んだ値から変化していれば回っている
+static std::atomic<unsigned> g_loopCount{ 0 };
+// trueの間は、ループカウントが変化しなくても固まったと判断しない（SetWatchdogIdleで切り替える）
+static std::atomic<bool>     g_idleWaiting{ false };
+// 監視スレッドを終わらせる合図
+static std::atomic<bool>     g_watchdogQuit{ false };
+
+// 何秒変化がなければ固まったと判断するか。短いと、重い処理を固まったと間違える
+static const int  kWatchdogTimeoutSec = 10;
+// 監視スレッド。StartWatchdogで作り、StopWatchdogで終わるのを待つ
+static std::thread g_watchdogThread;
+
+/// <summary>
+/// メインループが固まっていないかを見張る、監視スレッドの本体。
+/// ループカウントが一定時間変化しなければ、固まったと判断して終了するか聞く（SetWatchdogIdleの間とダイアログ中は除く）
+/// </summary>
+static void WatchdogMain()
+{
+	unsigned last = g_loopCount.load();
+	int stalled = 0;         // 変化がなかった秒数
+	bool asked = false;      // 断られた後に再度ダイアログを出さない
+
+	while (!g_watchdogQuit.load()) {
+		Sleep(1000);
+		if (g_watchdogQuit.load()) break;
+
+		const unsigned now = g_loopCount.load();
+		if (now != last) { last = now; stalled = 0; continue; }
+
+		// ダイアログ中は、閉じるまでメインループが止まるので数えない
+		if (g_modalOpen) { stalled = 0; continue; }
+		// SetWatchdogIdleでtrueの間は数えない
+		if (g_idleWaiting.load()) { stalled = 0; continue; }
+
+		if (++stalled < kWatchdogTimeoutSec || asked) continue;
+		asked = true;
+
+		// ダイアログを出す前に消したカーソルを戻す。(プラグインなどで消されている場合があるため)
+		while (ShowCursor(TRUE) < 0) {}
+
+		// 持ち主のウィンドウは指定しない。固まったメインスレッドのウィンドウを持ち主にすると、こちらも止まる。
+		// TOPMOSTは、オーバーレイに隠れないため
+		const int r = MessageBoxW(nullptr,
+			L"MemeSticker が応答していません。\n"
+			L"プラグインが停止している可能性があります。終了しますか？",
+			L"MemeSticker",
+			MB_YESNO | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+
+		// メインループが固まっていて片付けられないので、そのまま終わらせる
+		if (r == IDYES) TerminateProcess(GetCurrentProcess(), 1);
+	}
+}
+
+/// <summary>監視スレッドを始める</summary>
+static void StartWatchdog()
+{
+	g_watchdogThread = std::thread(WatchdogMain);
+}
+
+/// <summary>監視スレッドに終わりの合図を出し、終わるまで待つ</summary>
+static void StopWatchdog()
+{
+	g_watchdogQuit.store(true);
+	// 待たずに終わると、スレッドが動いたまま変数が消えて強制終了になる
+	if (g_watchdogThread.joinable()) g_watchdogThread.join();
+}
+
+/// <summary>メインループが回っていることを、監視スレッドに伝える。メインループの頭で毎回呼ぶ</summary>
+static void CountWatchdogLoop()
+{
+	g_loopCount.fetch_add(1);
+}
+
+/// <summary>
+/// trueの間は、ループカウントが変化しなくても、監視スレッドは固まったと判断しない。
+/// メインループがわざと止まる処理の前後で切り替える
+/// </summary>
+static void SetWatchdogIdle(bool idle)
+{
+	g_idleWaiting.store(idle);
+}
+
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)   // 注釈は Windows の宣言とそろえる
 {
 	// 多重起動を防止
@@ -1951,45 +2036,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	// デスクトップ層の見え方を見張る（Win+D・全体が隠れている）。OSの通知で調べる
 	DesktopWatch::Start(g_hDesktopWnd, g_hWnd, RECT{ 0, 0, screenW, screenH });
 
-	// メインループを監視。メインスレッドが固まっても、こちらは別スレッドなので動き続ける。
-	std::thread watchdog([]() {
-		unsigned last = g_heartbeat.load();
-		int stalled = 0;
-		bool asked = false;      // 一度断られたら二度と聞かない（毎秒出ると邪魔）
-
-		while (!g_watchdogQuit.load()) {
-			Sleep(1000);
-			if (g_watchdogQuit.load()) break;
-
-			const unsigned now = g_heartbeat.load();
-			if (now != last) { last = now; stalled = 0; continue; }
-
-			// ダイアログを出している間はメインループが止まるのが正常。
-			// ここを数えると必ず誤爆する。
-			if (g_modalOpen) { stalled = 0; continue; }
-			// 何も起きていなくて眠っているのも正常（心拍は進まない）
-			if (g_idleWaiting.load()) { stalled = 0; continue; }
-
-			if (++stalled < kWatchdogTimeoutSec || asked) continue;
-			asked = true;
-
-			// カーソルを消したまま固まっている場合があるので、先に戻す
-			// （見えないと「はい」を押せない）。
-			while (ShowCursor(TRUE) < 0) {}
-
-			// 所有者は指定しない。メインスレッドのウィンドウを持ち主にすると、
-			// 固まっている相手を待つことになる。最前面のオーバーレイに
-			// 隠れないよう TOPMOST を付ける。
-			const int r = MessageBoxW(nullptr,
-				L"MemeSticker が応答していません。\n"
-				L"プラグインが停止している可能性があります。終了しますか？",
-				L"MemeSticker",
-				MB_YESNO | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
-
-			if (r == IDYES) TerminateProcess(GetCurrentProcess(), 1);
-		}
-		});
-
+	StartWatchdog();
 	//--------------------------------------------------------
 	// メインループ：イベント駆動 + ダーティフラグ
 	//   何も起きていない間は MsgWaitForMultipleObjectsEx で完全に眠る。
@@ -2020,8 +2067,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	bool running = true;
 	while (running)
 	{
-		// 生きている印。番人はこれが進んでいるかだけを見る。
-		g_heartbeat.fetch_add(1);
+		CountWatchdogLoop();
 
 		//----------------------------------------------------
 		// どれだけ眠るか（設計メモ：ダーティ制御）
@@ -2118,7 +2164,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		}
 		if (g_assetEvent) handles[count++] = g_assetEvent;   // 画像を読み終えたら起きる
 		const DWORD timeout = timerSet ? INFINITE : (wait < 0 ? INFINITE : (DWORD)wait);
-		g_idleWaiting.store(wait != 0 && frameIndex == (DWORD)-1 && desktopIndex == (DWORD)-1 && fullIndex == (DWORD)-1);
+		SetWatchdogIdle(wait != 0 && frameIndex == (DWORD)-1 && desktopIndex == (DWORD)-1 && fullIndex == (DWORD)-1);
 		const DWORD r = MsgWaitForMultipleObjectsEx(count, count ? handles : nullptr, timeout,
 			QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 		if (timerSet) CancelWaitableTimer(g_waitTimer);
@@ -2127,7 +2173,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		if (fullIndex != (DWORD)-1 && r == WAIT_OBJECT_0 + fullIndex) g_fullFrameSlot = true;
 		// 待っていたのに、入力のメッセージで起きた周回か（予定の時刻・毎フレームで回った周回は含めない）
 		const bool wokeByMessage = (wait != 0) && (r == WAIT_OBJECT_0 + count);
-		g_idleWaiting.store(false);
+		SetWatchdogIdle(false);
 
 		// メッセージを捌く。フックもここで呼ばれ、起こす相手が決まる
 		MSG msg;
@@ -2342,9 +2388,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	//終了処理として分ける。
 	// 監視を止めてから片付ける
 	g_tray.Destroy();
-	g_watchdogQuit.store(true);
-	
-	if (watchdog.joinable()) watchdog.join();
+	StopWatchdog();
 	if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook);   // フックを確実に解除
 	if (g_keyHook)   UnhookWindowsHookEx(g_keyHook);
 	DesktopWatch::Stop();
