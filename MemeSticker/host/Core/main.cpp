@@ -172,7 +172,6 @@ namespace {
 	UpdatePanel    g_updatePanel;           // 更新と引き継ぎの画面
 	std::wstring   g_exeDir;                // exe のあるフォルダ（更新で入れ替える所）
 	TrayIcon       g_tray;                  // 通知領域のアイコン
-	bool           g_restartRequested = false;   // 終わった後に、同じ exe を起動し直す
 	long long      g_nowMs = 0;             // このフレームの時刻(ms)。NowMs() でループの頭に更新
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 	bool           g_cursorVisible = true;    // カーソルの表示状態
@@ -196,6 +195,8 @@ namespace {
 // プロトタイプ宣言
 // 多重起動
 static bool IsFirstInstance();
+// 再起動
+static void RestartSelf(const std::wstring& args);
 // スリープ
 static void RegisterSleepNotify(HWND hWnd);
 static void UnregisterSleepNotify(HWND hWnd);
@@ -1217,28 +1218,10 @@ void OnTrayCommand(TrayIcon::Command cmd)
 	case TrayIcon::kLauncher: g_launcher.SetVisible(true); break;
 	case TrayIcon::kSettings: g_settingsPanel.SetVisible(true); break;
 	case TrayIcon::kHotkeys:  g_hotkeyPanel.SetVisible(true); break;
-	case TrayIcon::kRestart:  g_restartRequested = true; DestroyWindow(g_hWnd); break;
+	case TrayIcon::kRestart:  RestartSelf(L"--after-restart"); break;
 	case TrayIcon::kQuit:     DestroyWindow(g_hWnd); break;
 	}
 	g_needsRedraw = true;
-}
-
-// 同じ exe を起動し直す。片付けがすべて終わった後に呼ぶ（設定の保存・フックの解除の後）
-void RestartSelf()
-{
-	wchar_t exePath[MAX_PATH] = {};
-	GetModuleFileNameW(nullptr, exePath, MAX_PATH);
-	std::wstring dir = exePath;
-	dir = dir.substr(0, dir.find_last_of(L"\\/"));
-	std::wstring cmd = L"\"" + std::wstring(exePath) + L"\"";   // 自動起動の印は付けない（ランチャーを出す）
-
-	STARTUPINFOW si = {};
-	si.cb = sizeof(si);
-	PROCESS_INFORMATION pi = {};
-	if (CreateProcessW(exePath, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi)) {
-		CloseHandle(pi.hThread);
-		CloseHandle(pi.hProcess);
-	}
 }
 
 //------------------------------------------------------------
@@ -1347,42 +1330,47 @@ static void StartUserAction(const std::string& key)
 	g_needsRedraw = true;
 }
 
+//------------------------------------------------------------
+// 多重起動
+//   多重起動を防止
+//   IsFirstInstance：最初の起動かを調べ、既に起動中なら起動中の方へ合図を送る
+//------------------------------------------------------------
+
 /// <summary>
-/// 1つ目の起動かを調べる。
-/// 1つ目なら起動中を示す名前付きMutexを持ち続け、既に起動中なら動いている方へ合図を送る
-/// 再起動（起動時の引数で判断）では、前の基盤が終わるのを最大10秒待つ
+/// 最初の起動かを調べる。最初なら起動中を示すMutexを持ち続け、既に起動中なら起動中の方へ合図を送る。
+/// 再起動（起動時の引数で判断）では、前の基盤が終わるのを待つ
 /// </summary>
-/// <returns>true：1つ目　false：既に起動中</returns>
+/// <returns>true：最初の起動　false：既に起動中</returns>
 static bool IsFirstInstance()
 {
-	// 2つ目の起動を知らせるメッセージの番号を、名前でWindowsに登録してもらう
-	// 同じ名前なら1つ目と2つ目で同じ番号になるので、2つ目が送り、1つ目のWndProcで受け取れる
+	// もう一度起動しようとしたことを、起動中の方に知らせる合図の番号。
+	// MemeSticker同士で同じ番号になるよう、名前を渡してWindowsからもらう
 	g_msgSecondLaunch = RegisterWindowMessageW(L"MemeSticker.SecondLaunch");
 
-	// 再起動の時は、前の基盤が終わりきっておらずMutexが残っていることがあるので、消えるのを待つ
-	const bool afterRestart = LaunchArg(L"--after-update")   // 更新で新しい版に入れ替えた後
-		|| LaunchArg(L"--after-import");                      // 引き継ぎを読み込んだ後
+	// 再起動の時は、前の基盤のMutexが消えるのを待つ
+	const bool afterRestart = LaunchArg(L"--after-update")   // 更新の後
+		|| LaunchArg(L"--after-import")                       // 引き継ぎの後
+		|| LaunchArg(L"--after-restart");                     // トレイなどからの再起動の後
 
 	HANDLE single = nullptr;
 	for (int tries = 0; ; ++tries) {
-		// 既にあれば開いてERROR_ALREADY_EXISTSになる。
-		// 「あるか調べる」と「作る」を1回でやるので、同時に起動しても両方が1つ目にならない
+		// 調べると作るを1回でやるので、同時に起動しても両方が最初にならない
 		single = CreateMutexW(nullptr, FALSE, kSingleInstanceName);
-		if (!(single && GetLastError() == ERROR_ALREADY_EXISTS)) break;   // 作れた＝1つ目
+		if (!(single && GetLastError() == ERROR_ALREADY_EXISTS)) break;   // まだ無かった＝最初の起動
 
-		// 再起動ではない、または待ちすぎた：既に起動中と判断し、動いている方のウィンドウへ合図を送る
+		// 既に起動中（再起動なら、待ちきれなかった時）。起動中の方へ合図を送る
 		if (!afterRestart || tries >= 100) {
 			if (HWND running = FindWindowW(kClassName, nullptr)) PostMessageW(running, g_msgSecondLaunch, 0, 0);
 			CloseHandle(single);
 			return false;
 		}
 
-		// 0.1秒ごとに見に行く（最大10秒）。ハンドルを開いたまま待つとMutexが消えないので、閉じてから待つ
+		// 開いたまま待つとMutexが消えないので、閉じてから待つ
 		CloseHandle(single);
 		Sleep(100);
 	}
 
-	// Mutexは閉じずに持ち続ける。持っている間は、後から起動した物が2つ目だと分かる
+	// Mutexは閉じずに持ち続け、後から起動した物に起動中だと知らせる
 	return true;
 }
 
@@ -2431,6 +2419,5 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 	UnregisterClassW(kClassName, hInstance);
 	UnregisterClassW(kDesktopClassName, hInstance);
 	UnregisterClassW(kFullClassName, hInstance);
-	if (g_restartRequested) RestartSelf();
 	return 0;
 }
