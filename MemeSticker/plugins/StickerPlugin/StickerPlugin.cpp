@@ -67,6 +67,14 @@
 
 #pragma comment(lib, "shell32.lib")
 
+// 自動起動か、ランチャーなどからの起動かを見分けるため。
+// 自動起動では、基盤がDLLを読んだ直後（MemeStickerCreatePlugin の直後）に最初の OnInit が来る
+static const ULONGLONG kAutoStartWindowMs = 3000;
+static ULONGLONG s_createdMs = 0;       // MemeStickerCreatePlugin が呼ばれた時刻
+static bool      s_initedOnce = false;  // 一度でも OnInit が来たか
+// 起動と同時に管理画面を開いた直後か。最初の OnUpdate までの間だけ true（ホットキーでの起動を見分ける）
+static bool      s_openedOnStart = false;
+
 static void Sticker_OnInit(void* self, const HostApi* host) {
 	StickerState* st = (StickerState*)self;
 	st->host = host;
@@ -145,6 +153,16 @@ static void Sticker_OnInit(void* self, const HostApi* host) {
 	}
 	SyncVisibility(st);
 	SaveState(st);       // 以前の形の state.json を新しい形にしておく
+
+	// ランチャーから起動した時は、管理画面も一緒に開く（ホットキーを知らなくても触れるように）。
+	// 基盤の起動時の自動起動では開かない（出しっぱなしは邪魔）
+	const bool autoStarted = !s_initedOnce && GetTickCount64() - s_createdMs < kAutoStartWindowMs;
+	s_initedOnce = true;
+	s_openedOnStart = !autoStarted;
+	if (s_openedOnStart) {
+		st->managerVisible = true;
+		BringPanel(st, kManager);
+	}
 }
 
 static void Sticker_OnShutdown(void* self) {
@@ -158,6 +176,12 @@ static void Sticker_OnShutdown(void* self) {
 static void Sticker_OnHotkey(void* self, const char* id) {
 	StickerState* st = (StickerState*)self;
 	if (!id) return;
+	// 止まっている時にホットキーで起動すると、OnInit の直後にここへ来る。
+	// OnInit で開いた分を戻してから、押されたキーの通りにする（開いてすぐ閉じないように）
+	if (s_openedOnStart) {
+		s_openedOnStart = false;
+		st->managerVisible = false;
+	}
 	if (std::strncmp(id, "preset.", 7) == 0) {
 		const int i = PresetIndexOfHotkey(st, id);
 		if (i >= 0) TogglePreset(st, i);
@@ -221,6 +245,7 @@ static void LeaveFields(UiTextField* const* fields, int count, bool down, bool p
 
 static void Sticker_OnUpdate(void* self, double deltaMs) {
 	StickerState* st = (StickerState*)self;
+	s_openedOnStart = false;   // ここまでホットキーが来なければ、ランチャーなどからの起動
 
 	// 基盤が読み終えた画像を受け取る（GIF のコマも分かるので、アニメの前に）
 	bool texReady = PollTextures(st);
@@ -387,6 +412,7 @@ static int Sticker_OnHitTest(void* self, int surfaceId, const HitTestContext*) {
 extern "C" __declspec(dllexport)
 int MemeStickerCreatePlugin(IPlugin* out) {
 	static StickerState state;
+	s_createdMs = GetTickCount64();
 	out->self = &state;
 	out->OnInit = Sticker_OnInit;
 	out->OnShutdown = Sticker_OnShutdown;
