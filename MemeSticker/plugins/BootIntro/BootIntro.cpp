@@ -200,7 +200,7 @@ namespace {
 		Json slots;
 		std::string text;
 		if (ReadText(g.dataDir + "\\boot.json", text) || ReadText(g.pluginDir + "\\boot\\boot.json", text)) slots.Parse(text);
-		return slots.GetString(SlotName(t), t == Trigger::Manual ? "stickers" : "badge");
+		return slots.GetString(SlotName(t), t == Trigger::Manual ? "sticker_dive" : "badge");
 	}
 
 	// 演出の中身を読む。ユーザーの置いたパッケージを優先する。読めなければ false
