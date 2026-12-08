@@ -652,6 +652,25 @@ extern "C" {
 } // extern "C"
 
 //------------------------------------------------------------
+// 開発版の印（任意）
+//   開発版でビルドしたDLLだけが書き出す関数。基盤は、この印があるDLLだけ、
+//   そのDLLの hotkey.json の "debug": true の項目を読み、ランチャーに DEV と出す。
+//   他のDLLには関係しない（誰かの開発版を入れても、自分のDLLは普通のまま）。
+//   印が無いDLL（前の版で作った物も）は、普通の版として扱う。
+//   印はビルドで決まるので、配った後にファイルを書き換えて開発版にはできない。
+// 使い方：入口（MemeStickerCreatePlugin）と同じファイルに MEMESTICKER_DEV_MARK を1行書く。
+//   Debug ビルドと、MEMESTICKER_DEV_BUILD を定義したビルド（構成 DevRelease）で印が付く。
+//   人に配るのは Release。開発版を配るかは作者が決める（お金を足すなどの壊れる操作も入る）。
+//------------------------------------------------------------
+typedef int (*IsDevBuildFn)();
+#define MEMESTICKER_DEV_NAME "MemeStickerIsDevBuild"
+#if defined(_DEBUG) || defined(MEMESTICKER_DEV_BUILD)
+#define MEMESTICKER_DEV_MARK extern "C" __declspec(dllexport) int MemeStickerIsDevBuild() { return 1; }
+#else
+#define MEMESTICKER_DEV_MARK
+#endif
+
+//------------------------------------------------------------
 // 表の並びの固定。並べ替えや途中への追加をすると、ここでビルドが止まる。
 // 後ろに足した時は、ここにも1行足す。
 //------------------------------------------------------------

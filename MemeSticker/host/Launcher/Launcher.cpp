@@ -499,8 +499,13 @@ void Launcher::Draw(const DrawContext* dc)
         // アイコン（未設定なら既定のもの）。縦横比を保って枠に収める。
         DrawIcon(dc, RECT{ r.icon.left, r.icon.top + 4, r.icon.right, r.icon.bottom - 4 }, it.iconAsset);
 
-        // 名前（固定幅。長ければ見切る＝正式な名前は詳細欄で見せる）
-        UiDrawTextClipped(dc, r.name, it.displayName.c_str(), 4);
+        // 名前（固定幅。長ければ見切る＝正式な名前は詳細欄で見せる）。開発版は右端に DEV
+        if (it.devBuild) {
+            const int dw = UiSmallWidth(dc, "DEV", m_style);
+            UiDrawTextClipped(dc, RECT{ r.name.left, r.name.top, r.name.right - dw - 6, r.name.bottom }, it.displayName.c_str(), 4);
+            UiDrawSmall(dc, r.name, (int)r.name.right - dw - 2, "DEV", m_style.warn, m_style);
+        }
+        else UiDrawTextClipped(dc, r.name, it.displayName.c_str(), 4);
 
         // 状態は文字で（押せる物ではないので背景を塗らない）。操作は今できる方だけ
         if (it.running) UiDrawTextColored(dc, "▶ 動作中", (int)r.status.left, UiTextTop(dc, r.status), m_style.ok);
@@ -592,7 +597,7 @@ void Launcher::Draw(const DrawContext* dc)
         }
         const int leftMax = (int)(line2.right - line2.left) - (permW > 0 ? permW + 16 : 0)
             - (sdk.empty() ? 0 : UiSmallWidth(dc, sdk.c_str(), m_style));
-        std::string head = "v" + (it.version.empty() ? std::string("-") : it.version);
+        std::string head = "v" + (it.version.empty() ? std::string("-") : it.version) + (it.devBuild ? " DEV" : "");
         if (!it.author.empty()) head += "  /  " + it.author;
         UiFont(dc, m_style.fontSmall);
         head = UiEllipsize(dc, head.c_str(), leftMax);

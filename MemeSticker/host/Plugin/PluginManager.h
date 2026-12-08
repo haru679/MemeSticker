@@ -182,6 +182,7 @@ public:
         std::wstring dir;          // DLL のあるフォルダ（更新で、どのプラグインの物かを見分ける）
         std::vector<std::string> contentTags;   // 中身の注意（plugin.json の contentTags）
         PluginMeta::Permissions permissions;    // 作者の許可（書かれていなければ declared=false）
+        bool devBuild = false;     // 開発版のDLLか（ランチャーに DEV と出す）
         std::wstring creditsPath;  // 素材のクレジット（credits.txt。無ければ空）
         bool blocked = false;      // 中身の注意で読み込まない設定に当たった（失敗ではない。valid=false）
     };
@@ -316,6 +317,7 @@ private:
         PluginMeta::Permissions permissions;    // 作者の許可
         std::wstring creditsPath;  // credits.txt（無ければ空）
         unsigned int sdkVersion = 0;   // DLLが作られた SDK の版（ランチャーで基盤の版と見比べる）
+        bool devBuild = false;     // 開発版の印があるDLLか（Plugin.h の MEMESTICKER_DEV_MARK）
         // defaults（plugin.json の defaults 配下。ランチャーから変更できる範囲）
         bool autoStart    = true;  // 起動時に自動で開始するか
         bool focusOnStart = false; // 起動したらフォーカスを取るか

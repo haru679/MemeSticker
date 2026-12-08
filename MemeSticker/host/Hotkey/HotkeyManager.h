@@ -36,7 +36,7 @@ struct HotkeyEntry {
 	// 「押したら立ち上がって、そのまま開く」を出したい項目だけ立てる。
 	bool        deliverOnStart = false;
 
-	// 開発用の項目か。開発者モード（デバッグビルドか --dev 起動）の時だけ読み込む。
+	// 開発用の項目か。持ち主（基盤・DLL）が開発版の時だけ読み込む（Plugin.h の開発版の印）。
 	// 普通の起動では登録もキー一覧への表示もしない（審査や配布で誤って押されないように）。
 	bool        debug = false;
 
@@ -67,15 +67,15 @@ public:
 	// hotkey.json を読んで一覧へ加える。ホストもプラグインも同じ形式。
 	// ファイルが無ければ何もしない（ホットキーを使わない＝走査の対象外）。
 	//   path  … hotkey.json の場所
-	//   owner … このファイルの持ち主（1=基盤、2〜=DLL）
+	//   owner    … このファイルの持ち主（1=基盤、2〜=DLL）
+	//   devBuild … 持ち主が開発版か。開発版の時だけ debug を立てた項目も読む
 	// 戻り値：読み込んだ件数
-	int LoadFromFile(const std::wstring& path, int owner);
+	int LoadFromFile(const std::wstring& path, int owner, bool devBuild = false);
 
 	// LoadFromFile の中身。ファイルを開いた後の処理で、テストからも呼べる。
-	int LoadFromText(const std::string& text, int owner);
+	int LoadFromText(const std::string& text, int owner, bool devBuild = false);
 
-	// 開発者モード。debug を立てた項目を読み込むか。読み込みより前に決める。
-	// 再読み込み（RemoveByOwner → LoadFromFile）でも同じ値が使われる。
+	// 持ち主に関係なく、debug を立てた項目を全部読む（テスト用）。
 	void SetDevMode(bool on) { m_devMode = on; }
 	bool IsDevMode() const { return m_devMode; }
 

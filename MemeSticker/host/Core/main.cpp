@@ -203,7 +203,6 @@ namespace {
 static bool IsFirstInstance();
 // 起動引数と再起動
 static bool LaunchArg(const wchar_t* name, std::wstring* value = nullptr);
-static bool IsDevModeLaunch();
 static void RestartSelf(const std::wstring& args);
 static void NotifyAfterRestart();
 // スリープ
@@ -1284,7 +1283,6 @@ static void StartUserAction(const std::string& key)
 // 起動引数と再起動
 // 起動時に付けられた引数を読み、それに合わせて、基盤を起動し直す
 // LaunchArg         ：起動時に付けられた引数を調べる
-// IsDevModeLaunch   ：開発用モードを有効にするか
 // RestartSelf       ：再起動
 // NotifyAfterRestart：再起動後に表示する通知
 //------------------------------------------------------------
@@ -1293,7 +1291,7 @@ static void StartUserAction(const std::string& key)
 /// 起動時に付けられた引数を調べる。
 /// valueを渡すと、見つけた引数のすぐ後ろの引数も入る
 /// </summary>
-/// <param name="name">探す引数（--devなど）</param>
+/// <param name="name">探す引数（--after-updateなど）</param>
 /// <param name="value">後ろの引数を入れる先</param>
 /// <returns>true：あった　false：無かった</returns>
 static bool LaunchArg(const wchar_t* name, std::wstring* value)
@@ -1313,31 +1311,8 @@ static bool LaunchArg(const wchar_t* name, std::wstring* value)
 }
 
 /// <summary>
-/// 開発用モードを有効にするか。
-/// Debugなら常にtrue。Releaseなら--devがあればtrue
-/// </summary>
-/// <returns>true：有効　false：無効</returns>
-static bool IsDevModeLaunch()
-{
-#ifdef _DEBUG
-	return true;
-#else
-	int argc = 0;
-	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-	if (!argv) return false;
-	bool dev = false;
-	for (int i = 1; i < argc; ++i) {
-		if (lstrcmpiW(argv[i], L"--dev") == 0) { dev = true; break; }
-	}
-	LocalFree(argv);
-	return dev;
-#endif
-}
-
-/// <summary>
 /// 基盤の再起動。
 /// 渡された引数を付けて新しく起動してから、終了。
-/// --devで動いていたら、新しい方にも--devを付ける
 /// </summary>
 /// <param name="args">新しい方に付ける起動引数</param>
 static void RestartSelf(const std::wstring& args)
@@ -1345,7 +1320,6 @@ static void RestartSelf(const std::wstring& args)
 	wchar_t exe[MAX_PATH] = {};
 	GetModuleFileNameW(nullptr, exe, MAX_PATH);   // 起動した時の場所。更新では、ここに新しい exe が置かれている
 	std::wstring cmd = L"\"" + std::wstring(exe) + L"\" " + args;
-	if (LaunchArg(L"--dev")) cmd += L" --dev";
 	STARTUPINFOW si{};
 	si.cb = sizeof(si);
 	PROCESS_INFORMATION pi{};
@@ -1850,8 +1824,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 
 	// 基盤のホットキーを先に読む。一覧の先頭＝発火も最優先になり、
 	// 後から入ったDLLが基盤のキーを止められない（逃げ道の担保）。
-	g_hotkeys.SetDevMode(IsDevModeLaunch());   // 開発用のキーを読むか（読み込みより前に決める）
-	g_hotkeys.LoadFromFile(dir + L"\\hotkey.json", MEMESTICKER_HOST_PLUGINID);
+	g_hotkeys.LoadFromFile(dir + L"\\hotkey.json", MEMESTICKER_HOST_PLUGINID, kAppDevBuild);   // 開発版の基盤だけ、開発用のキーも読む
 	// 差分の置き場所は config/_host/hotkey.json（以前の置き場所も読む）
 	g_hotkeys.ApplyOverrides(ConfigHotkeyReadPath(g_configDir, kHostConfigName), MEMESTICKER_HOST_PLUGINID);
 

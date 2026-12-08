@@ -18,7 +18,12 @@
 #   全部入りには release.json（基盤の版・入っているプラグインと版）を入れる。
 #   ランチャーの「更新」は、これを見て「何が何に変わるか」を見せる。
 #
-#   使い方：MakeRelease.bat（全部入り）・MakeKit.bat（キット）をダブルクリック
+#   -Config DevRelease で、開発版（基盤もプラグインも、開発用のキーが使える）を作る。zip の名前の末尾に _dev が付く。
+#   開発版はプラグインごとに印が付く（Plugin.h の MEMESTICKER_DEV_MARK）ので、配った先でも
+#   その DLL だけが開発版になる。お金を足すなどの壊れる操作も入るので、配る相手は作者が決める。
+#
+#   使い方：MakeRelease.bat（全部入り）・MakeDevRelease.bat（全部入りの開発版）・MakeKit.bat（キット）をダブルクリック
+#           powershell -ExecutionPolicy Bypass -File tools\MakeRelease.ps1 -Plugin DataDiver -Config DevRelease
 #           powershell -ExecutionPolicy Bypass -File tools\MakeRelease.ps1 -Plugin DataDiver
 #           powershell -ExecutionPolicy Bypass -File tools\MakeRelease.ps1 -Config Debug
 #============================================================
@@ -47,6 +52,7 @@ $version = "{0}.{1}.{2}" -f (ReadNumber "host\Core\AppVersion.h" "kAppVersionMaj
 $sdk = "{0}.{1}" -f (ReadNumber "sdk\Plugin.h" "MEMESTICKER_SDK_MAJOR"), (ReadNumber "sdk\Plugin.h" "MEMESTICKER_SDK_MINOR")
 
 $outRoot = Join-Path $root "release"
+$suffix = if ($Config -eq "DevRelease") { "_dev" } else { "" }   # 開発版の zip の名前の末尾
 New-Item -ItemType Directory -Path $outRoot -Force | Out-Null
 
 # 入れない物
@@ -98,7 +104,7 @@ if ($Plugin -ne "") {
 	$stage = Join-Path $outRoot "_plugin\$Plugin"
 	Fresh (Split-Path -Parent $stage)
 	CopyClean $pluginSrc $stage
-	MakeZip $stage (Join-Path $outRoot "$($Plugin)_$($j.version).zip")
+	MakeZip $stage (Join-Path $outRoot "$($Plugin)_$($j.version)$suffix.zip")
 	Remove-Item (Split-Path -Parent $stage) -Recurse -Force
 	Write-Host "  ランチャーの「更新…」で選ぶと、$Plugin だけ入れ替わります。"
 	exit 0
@@ -130,13 +136,13 @@ if ($Kit) {
 	$readme = Get-Content (Join-Path $kitSrc "README.md") -Raw -Encoding UTF8
 	$readme = $readme.Replace("{{SDK}}", $sdk).Replace("{{VERSION}}", $version)
 	[System.IO.File]::WriteAllText((Join-Path $kitRoot "README.md"), $readme, (New-Object System.Text.UTF8Encoding $true))
-	MakeZip $kitRoot (Join-Path $outRoot "MemeSticker_SDK_$sdk.zip")
+	MakeZip $kitRoot (Join-Path $outRoot "MemeSticker_SDK_$sdk$suffix.zip")
 	Write-Host "  基盤 $version・SDK $sdk。README.md の「1. 動かしてみる」から始められます。"
 	exit 0
 }
 
 #--- 全部入り --------------------------------------------------------------
-$stage = Join-Path $outRoot "MemeSticker"
+$stage = Join-Path $outRoot "MemeSticker$suffix"
 Fresh $stage
 CopyClean $src $stage
 
@@ -153,5 +159,5 @@ Get-ChildItem (Join-Path $stage "plugins") -Directory | ForEach-Object {
 $json = "{`r`n  ""app"": ""MemeSticker"",`r`n  ""version"": ""$version"",`r`n  ""sdk"": ""$sdk"",`r`n  ""plugins"": [`r`n" + ($plugins -join ",`r`n") + "`r`n  ]`r`n}`r`n"
 [System.IO.File]::WriteAllText((Join-Path $stage "release.json"), $json, (New-Object System.Text.UTF8Encoding $false))
 
-MakeZip $stage (Join-Path $outRoot "MemeSticker_$version.zip")
+MakeZip $stage (Join-Path $outRoot "MemeSticker_$version$suffix.zip")
 Write-Host "  プラグイン $($plugins.Count) 個。user\ と開発の物は入っていません。"

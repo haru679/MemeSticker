@@ -1,5 +1,8 @@
 <Solution>
   <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+    <BuildType Name="DevRelease" />
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
@@ -16,13 +19,32 @@
     <File Path="sdk/UiWidgets.h" />
     <File Path="sdk/Utf8.h" />
   </Folder>
-  <Project Path="host/host.vcxproj" Id="3e1635e8-206f-43f9-8bae-8b0c645c77ca" />
-  <Project Path="MemeSticker_Tests/MemeSticker_Tests.vcxproj" Id="b745d6fb-57bb-42d1-856f-9f1841e98eca" />
-  <Project Path="plugins/BootIntro/BootIntro.vcxproj" Id="2854e0ea-e1ae-43b3-8657-6b98c6d73520" />
-  <Project Path="plugins/DataDiver/DataDiver.vcxproj" Id="6f2b8c1e-3d47-4a9b-9e15-0c7a5d2e8b41" />
-  <Project Path="plugins/ShieldGuard/ShieldGuard.vcxproj" Id="f1c0f621-7f68-493f-9c2e-619df782b036" />
-  <Project Path="plugins/SniperPlugin/SniperPlugin.vcxproj" Id="771cbee9-8434-46d8-9cd6-5168fd17c837" />
-  <Project Path="plugins/StickerPlugin/StickerPlugin.vcxproj" Id="5d1c1e31-61e5-4679-815f-9a06a9140807" />
-  <Project Path="plugins/TutorialPlugin/TutorialPlugin.vcxproj" Id="b7a44efc-3f49-4fc8-8c44-ce7234970cd1" />
-  <Project Path="plugins/WordShot/WordShot.vcxproj" Id="1725bed8-b9be-424d-a36e-73f1a6443be7" />
+  <Project Path="host/host.vcxproj" Id="3e1635e8-206f-43f9-8bae-8b0c645c77ca">
+    <Build Solution="DevRelease|x86" Project="false" />
+  </Project>
+  <Project Path="MemeSticker_Tests/MemeSticker_Tests.vcxproj" Id="b745d6fb-57bb-42d1-856f-9f1841e98eca">
+    <BuildType Solution="DevRelease|*" Project="Release" />
+    <Build Solution="DevRelease|*" Project="false" />
+  </Project>
+  <Project Path="plugins/BootIntro/BootIntro.vcxproj" Id="2854e0ea-e1ae-43b3-8657-6b98c6d73520">
+    <Build Solution="DevRelease|x86" Project="false" />
+  </Project>
+  <Project Path="plugins/DataDiver/DataDiver.vcxproj" Id="6f2b8c1e-3d47-4a9b-9e15-0c7a5d2e8b41">
+    <Build Solution="DevRelease|x86" Project="false" />
+  </Project>
+  <Project Path="plugins/ShieldGuard/ShieldGuard.vcxproj" Id="f1c0f621-7f68-493f-9c2e-619df782b036">
+    <Build Solution="DevRelease|x86" Project="false" />
+  </Project>
+  <Project Path="plugins/SniperPlugin/SniperPlugin.vcxproj" Id="771cbee9-8434-46d8-9cd6-5168fd17c837">
+    <Build Solution="DevRelease|x86" Project="false" />
+  </Project>
+  <Project Path="plugins/StickerPlugin/StickerPlugin.vcxproj" Id="5d1c1e31-61e5-4679-815f-9a06a9140807">
+    <Build Solution="DevRelease|x86" Project="false" />
+  </Project>
+  <Project Path="plugins/TutorialPlugin/TutorialPlugin.vcxproj" Id="b7a44efc-3f49-4fc8-8c44-ce7234970cd1">
+    <Build Solution="DevRelease|x86" Project="false" />
+  </Project>
+  <Project Path="plugins/WordShot/WordShot.vcxproj" Id="1725bed8-b9be-424d-a36e-73f1a6443be7">
+    <Build Solution="DevRelease|x86" Project="false" />
+  </Project>
 </Solution>

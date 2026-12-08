@@ -26,18 +26,18 @@ void HotkeyManager::Add(const HotkeyEntry& e)
 // hotkey.json を読んで一覧へ加える。
 // 「このファイルがあるかどうか」でホットキーの有無を判定するので、
 // 無い場合は何もせず 0 を返す（走査の対象から外れる）。
-int HotkeyManager::LoadFromFile(const std::wstring& path, int owner)
+int HotkeyManager::LoadFromFile(const std::wstring& path, int owner, bool devBuild)
 {
     std::ifstream f(path, std::ios::binary);
     if (!f) return 0;
 
     std::stringstream ss;
     ss << f.rdbuf();
-    return LoadFromText(ss.str(), owner);
+    return LoadFromText(ss.str(), owner, devBuild);
 }
 
 // hotkey.json の中身を読んで一覧へ加える（ファイルを開く所と分けて、テストから呼べるようにした）。
-int HotkeyManager::LoadFromText(const std::string& text, int owner)
+int HotkeyManager::LoadFromText(const std::string& text, int owner, bool devBuild)
 {
     Json j;
     j.Parse(text);   // 壊れていても読めた分は使う
@@ -52,9 +52,9 @@ int HotkeyManager::LoadFromText(const std::string& text, int owner)
         e.id = j.GetString(p + "id");
         if (e.id.empty()) continue;            // id が無いものは扱えない
 
-        // 開発用の項目は、開発者モードでなければ一覧に入れない
+        // 開発用の項目は、持ち主が開発版でなければ一覧に入れない
         e.debug = j.GetBool(p + "debug", false);
-        if (e.debug && !m_devMode) continue;
+        if (e.debug && !(devBuild || m_devMode)) continue;
 
         e.name = j.GetString(p + "name");
         if (e.name.empty()) e.name = e.id;     // 表示名が無ければ id で代用

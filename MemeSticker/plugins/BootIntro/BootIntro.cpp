@@ -705,3 +705,6 @@ int MemeStickerCreatePlugin(IPlugin* out) {
 
 extern "C" __declspec(dllexport)
 unsigned int MemeStickerSdkVersion() { return MEMESTICKER_SDK_VERSION; }
+
+// 開発版でビルドした時だけ、開発版の印を付ける（Plugin.h の MEMESTICKER_DEV_MARK）
+MEMESTICKER_DEV_MARK

@@ -9,6 +9,10 @@
       <Configuration>Release</Configuration>
       <Platform>x64</Platform>
     </ProjectConfiguration>
+    <ProjectConfiguration Include="DevRelease|x64">
+      <Configuration>DevRelease</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="MyPlugin.cpp" />
@@ -38,6 +42,12 @@
     <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='DevRelease|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
@@ -49,9 +59,8 @@
     <!-- 出来た DLL は、そのまま基盤（runtime）の plugins に置く -->
     <OutDir>$(SolutionDir)..\runtime\plugins\$(ProjectName)\</OutDir>
     <IntDir>$(ProjectDir)obj\$(Configuration)\</IntDir>
-    <!-- F5 で基盤を起動する。開発用の引数を付けて、開発用のホットキーも使えるようにする -->
+    <!-- F5 で基盤を起動する。Debug・DevRelease のDLLは開発版になり、自分の開発用のキーが使える -->
     <LocalDebuggerCommand>$(SolutionDir)..\runtime\MemeSticker.exe</LocalDebuggerCommand>
-    <LocalDebuggerCommandArguments>--dev</LocalDebuggerCommandArguments>
     <LocalDebuggerWorkingDirectory>$(SolutionDir)..\runtime\</LocalDebuggerWorkingDirectory>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
   </PropertyGroup>
@@ -59,9 +68,17 @@
     <!-- 出来た DLL は、そのまま基盤（runtime）の plugins に置く -->
     <OutDir>$(SolutionDir)..\runtime\plugins\$(ProjectName)\</OutDir>
     <IntDir>$(ProjectDir)obj\$(Configuration)\</IntDir>
-    <!-- F5 で基盤を起動する。開発用の引数を付けて、開発用のホットキーも使えるようにする -->
+    <!-- F5 で基盤を起動する。Debug・DevRelease のDLLは開発版になり、自分の開発用のキーが使える -->
     <LocalDebuggerCommand>$(SolutionDir)..\runtime\MemeSticker.exe</LocalDebuggerCommand>
-    <LocalDebuggerCommandArguments>--dev</LocalDebuggerCommandArguments>
+    <LocalDebuggerWorkingDirectory>$(SolutionDir)..\runtime\</LocalDebuggerWorkingDirectory>
+    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='DevRelease|x64'">
+    <!-- 出来た DLL は、そのまま基盤（runtime）の plugins に置く -->
+    <OutDir>$(SolutionDir)..\runtime\plugins\$(ProjectName)\</OutDir>
+    <IntDir>$(ProjectDir)obj\$(Configuration)\</IntDir>
+    <!-- F5 で基盤を起動する。Debug・DevRelease のDLLは開発版になり、自分の開発用のキーが使える -->
+    <LocalDebuggerCommand>$(SolutionDir)..\runtime\MemeSticker.exe</LocalDebuggerCommand>
     <LocalDebuggerWorkingDirectory>$(SolutionDir)..\runtime\</LocalDebuggerWorkingDirectory>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
   </PropertyGroup>
@@ -95,6 +112,37 @@ exit /b 0</Command>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_WINDOWS;_USRDLL;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- 実行時ライブラリを DLL の中に入れる（/MT）。受け取った人の PC に Visual C++ の再頒布パッケージが
+           無くても読み込めるように。基盤とのやり取りは C の関数と単純なデータだけなので、
+           基盤と DLL でメモリの置き場が別々になっても困らない -->
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(SolutionDir)..\sdk;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+    <!-- data\ の中身（plugin.json・hotkey.json・assets）を DLL の隣へ写す -->
+    <PostBuildEvent>
+      <Command>if exist "$(ProjectDir)data\" (
+  robocopy "$(ProjectDir)data" "$(OutDir)." /E /NFL /NDL /NJH /NJS /NP
+  if errorlevel 8 exit /b 1
+)
+exit /b 0</Command>
+      <Message>data\ を出力先へ写す</Message>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='DevRelease|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;MEMESTICKER_DEV_BUILD;_WINDOWS;_USRDLL;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <!-- 実行時ライブラリを DLL の中に入れる（/MT）。受け取った人の PC に Visual C++ の再頒布パッケージが
            無くても読み込めるように。基盤とのやり取りは C の関数と単純なデータだけなので、
            基盤と DLL でメモリの置き場が別々になっても困らない -->

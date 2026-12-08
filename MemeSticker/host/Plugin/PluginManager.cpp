@@ -783,6 +783,8 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
 
     Loaded* ld = new Loaded();          // アドレス固定のため new（vector 再確保に影響されない）
     ld->dll = dll;
+    // 開発版の印。これがあるDLLだけ、そのDLLの開発用のキーを読む（無い古いDLLは普通の版）
+    ld->devBuild = GetProcAddress(dll, MEMESTICKER_DEV_NAME) != nullptr;
     ld->surfaces = &surfaces;
     ld->desktop = m_desktop;
     ld->fullscreen = m_full;
@@ -963,7 +965,7 @@ void PluginManager::LoadOne(const std::wstring& path, SurfaceManager& surfaces, 
     // 差分は hotkey.json が無くても読む（実行中に足すホットキーだけを持つDLLもあるため。
     // 読んだ差分は覚えておき、OnInit で足された時に当てる）。
     if (m_hotkeys) {
-        m_hotkeys->LoadFromFile(ld->dllDir + L"\\hotkey.json", ld->pluginId);
+        m_hotkeys->LoadFromFile(ld->dllDir + L"\\hotkey.json", ld->pluginId, ld->devBuild);
         LoadHotkeyOverrides(ld);
     }
 
@@ -1426,6 +1428,7 @@ std::vector<PluginManager::PluginInfo> PluginManager::ListPlugins(bool includeRe
         info.contentTags = ld->contentTags;
         info.permissions = ld->permissions;
         info.creditsPath = ld->creditsPath;
+        info.devBuild = ld->devBuild;
         out.push_back(std::move(info));
     }
 
@@ -1624,7 +1627,7 @@ void PluginManager::Reload(const std::wstring& pluginDir, SurfaceManager& surfac
     if (m_hotkeys) {
         for (Loaded* ld : m_plugins) {
             m_hotkeys->RemoveStaticByOwner(ld->pluginId);
-            m_hotkeys->LoadFromFile(ld->dllDir + L"\\hotkey.json", ld->pluginId);
+            m_hotkeys->LoadFromFile(ld->dllDir + L"\\hotkey.json", ld->pluginId, ld->devBuild);
             LoadHotkeyOverrides(ld);
         }
         NotifyChanged();
