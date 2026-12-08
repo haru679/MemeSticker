@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 #include <commdlg.h>
-#include <shellapi.h>   // CommandLineToArgvW（--dev の判定）
+#include <shellapi.h>
 #include <atomic>
 #include <thread>
 #include "Renderer.h"
@@ -201,8 +201,11 @@ namespace {
 // プロトタイプ宣言
 // 多重起動
 static bool IsFirstInstance();
-// 再起動
+// 起動引数と再起動
+static bool LaunchArg(const wchar_t* name, std::wstring* value = nullptr);
+static bool IsDevModeLaunch();
 static void RestartSelf(const std::wstring& args);
+static void NotifyAfterRestart();
 // スリープ
 static void RegisterSleepNotify(HWND hWnd);
 static void UnregisterSleepNotify(HWND hWnd);
@@ -1230,65 +1233,6 @@ void OnTrayCommand(TrayIcon::Command cmd)
 	g_needsRedraw = true;
 }
 
-//------------------------------------------------------------
-// エントリポイント
-//------------------------------------------------------------
-// 開発者モードで起動したか。デバッグビルドなら常に、Release でも --dev を付ければ入る。
-// 開発用のホットキー（hotkey.json の "debug": true）を使えるようにする。
-static bool IsDevModeLaunch()
-{
-#ifdef _DEBUG
-	return true;
-#else
-	int argc = 0;
-	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-	if (!argv) return false;
-	bool dev = false;
-	for (int i = 1; i < argc; ++i) {
-		if (lstrcmpiW(argv[i], L"--dev") == 0) { dev = true; break; }
-	}
-	LocalFree(argv);
-	return dev;
-#endif
-}
-
-// 起動の引数に name があるか。value を渡すと、その次の引数を入れる（無ければ空）
-static bool LaunchArg(const wchar_t* name, std::wstring* value = nullptr)
-{
-	int argc = 0;
-	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-	if (!argv) return false;
-	bool found = false;
-	for (int i = 1; i < argc; ++i) {
-		if (lstrcmpiW(argv[i], name) != 0) continue;
-		found = true;
-		if (value) *value = (i + 1 < argc) ? argv[i + 1] : L"";
-		break;
-	}
-	LocalFree(argv);
-	return found;
-}
-
-// 新しい exe を起動して、自分を閉じる（更新・引き継ぎの後）。
-// 新しい方は、こちらが閉じ終わるのを待ってから立ち上がる（多重起動の印を待つ）
-static void RestartSelf(const std::wstring& args)
-{
-	wchar_t exe[MAX_PATH] = {};
-	GetModuleFileNameW(nullptr, exe, MAX_PATH);   // 起動した時の場所。更新では、ここに新しい exe が置かれている
-	std::wstring cmd = L"\"" + std::wstring(exe) + L"\" " + args;
-	if (LaunchArg(L"--dev")) cmd += L" --dev";
-	STARTUPINFOW si{};
-	si.cb = sizeof(si);
-	PROCESS_INFORMATION pi{};
-	if (!CreateProcessW(exe, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, g_exeDir.c_str(), &si, &pi)) {
-		g_notify.Show("再起動できませんでした。もう一度起動してください");
-		return;
-	}
-	CloseHandle(pi.hThread);
-	CloseHandle(pi.hProcess);
-	DestroyWindow(g_hWnd);
-}
-
 // zip を選ばせる（開く・保存する）。基盤の窓を持ち主にして、オーバーレイより手前に出す
 static bool AskZipPath(bool save, const wchar_t* title, const std::wstring& defName, std::wstring& out)
 {
@@ -1321,10 +1265,10 @@ static void StartUserAction(const std::string& key)
 	if (g_updatePanel.IsBusy()) { g_notify.Show("ほかの作業の途中です"); return; }
 	std::wstring path;
 	if (key == "update") {
-		if (AskZipPath(false, L"追加・更新する zip を選ぶ", L"", path)) g_updatePanel.OpenUpdate(path);
+		if (AskZipPath(false, L"追加・更新するzipを選ぶ", L"", path)) g_updatePanel.OpenUpdate(path);
 	}
 	else if (key == "importUser") {
-		if (AskZipPath(false, L"読み込む引き継ぎの zip を選ぶ", L"", path)) g_updatePanel.OpenImport(path);
+		if (AskZipPath(false, L"読み込む引き継ぎのzipを選ぶ", L"", path)) g_updatePanel.OpenImport(path);
 	}
 	else if (key == "exportUser") {
 		SYSTEMTIME t{};
@@ -1334,6 +1278,97 @@ static void StartUserAction(const std::string& key)
 		if (AskZipPath(true, L"引き継ぎの書き出し先", name, path)) g_updatePanel.StartExport(path);
 	}
 	g_needsRedraw = true;
+}
+
+//------------------------------------------------------------
+// 起動引数と再起動
+// 起動時に付けられた引数を読み、それに合わせて、基盤を起動し直す
+// LaunchArg         ：起動時に付けられた引数を調べる
+// IsDevModeLaunch   ：開発用モードを有効にするか
+// RestartSelf       ：再起動
+// NotifyAfterRestart：再起動後に表示する通知
+//------------------------------------------------------------
+
+/// <summary>
+/// 起動時に付けられた引数を調べる。
+/// valueを渡すと、見つけた引数のすぐ後ろの引数も入る
+/// </summary>
+/// <param name="name">探す引数（--devなど）</param>
+/// <param name="value">後ろの引数を入れる先</param>
+/// <returns>true：あった　false：無かった</returns>
+static bool LaunchArg(const wchar_t* name, std::wstring* value)
+{
+	int argc = 0;
+	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	if (!argv) return false;
+	bool found = false;
+	for (int i = 1; i < argc; ++i) {
+		if (lstrcmpiW(argv[i], name) != 0) continue;
+		found = true;
+		if (value) *value = (i + 1 < argc) ? argv[i + 1] : L"";
+		break;
+	}
+	LocalFree(argv);
+	return found;
+}
+
+/// <summary>
+/// 開発用モードを有効にするか。
+/// Debugなら常にtrue。Releaseなら--devがあればtrue
+/// </summary>
+/// <returns>true：有効　false：無効</returns>
+static bool IsDevModeLaunch()
+{
+#ifdef _DEBUG
+	return true;
+#else
+	int argc = 0;
+	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	if (!argv) return false;
+	bool dev = false;
+	for (int i = 1; i < argc; ++i) {
+		if (lstrcmpiW(argv[i], L"--dev") == 0) { dev = true; break; }
+	}
+	LocalFree(argv);
+	return dev;
+#endif
+}
+
+/// <summary>
+/// 基盤の再起動。
+/// 渡された引数を付けて新しく起動してから、終了。
+/// --devで動いていたら、新しい方にも--devを付ける
+/// </summary>
+/// <param name="args">新しい方に付ける起動引数</param>
+static void RestartSelf(const std::wstring& args)
+{
+	wchar_t exe[MAX_PATH] = {};
+	GetModuleFileNameW(nullptr, exe, MAX_PATH);   // 起動した時の場所。更新では、ここに新しい exe が置かれている
+	std::wstring cmd = L"\"" + std::wstring(exe) + L"\" " + args;
+	if (LaunchArg(L"--dev")) cmd += L" --dev";
+	STARTUPINFOW si{};
+	si.cb = sizeof(si);
+	PROCESS_INFORMATION pi{};
+	if (!CreateProcessW(exe, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, g_exeDir.c_str(), &si, &pi)) {
+		g_notify.Show("再起動できませんでした。もう一度起動してください");
+		return;
+	}
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
+	DestroyWindow(g_hWnd);
+}
+
+/// <summary>
+///	再起動後に起動引数を見て、イベント通知を出す。
+/// </summary>
+static void NotifyAfterRestart()
+{
+	std::wstring from;
+	if (LaunchArg(L"--after-update", &from)) {
+		std::string f(from.begin(), from.end());
+		g_notify.Show(f.empty() ? "更新しました（" + AppVersionNumber() + "）" : "更新しました（" + f + " → " + AppVersionNumber() + "）");
+	}
+	else if (LaunchArg(L"--after-import")) g_notify.Show("引き継ぎを読み込みました");
 }
 
 //------------------------------------------------------------
@@ -1649,6 +1684,9 @@ static void ResumeWatchdog()
 	g_pauseCount.fetch_sub(1);
 }
 
+//------------------------------------------------------------
+// エントリポイント
+//------------------------------------------------------------
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)   // 注釈は Windows の宣言とそろえる
 {
 	// 多重起動を防止
@@ -1968,15 +2006,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		g_needsRedraw = true;
 		});
 	NotifyRejectedIfIncreased();       // 起動時に読めなかったもの
-	// 更新・引き継ぎの後の起動なら、何が起きたかを知らせる
-	{
-		std::wstring from;
-		if (LaunchArg(L"--after-update", &from)) {
-			std::string f(from.begin(), from.end());
-			g_notify.Show(f.empty() ? "更新しました（" + AppVersionNumber() + "）" : "更新しました（" + f + " → " + AppVersionNumber() + "）");
-		}
-		else if (LaunchArg(L"--after-import")) g_notify.Show("引き継ぎを読み込みました");
-	}
+	NotifyAfterRestart();              // 再起動後に通知を出す
 
 	// === 通知領域のアイコン ===
 	g_tray.Create(hInstance, L"APPICON", L"MemeSticker（メメステ）", OnTrayCommand);
