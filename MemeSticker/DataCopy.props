@@ -24,6 +24,16 @@
   出力先の末尾の \ が引用符を食うので、"$(OutDir)." と書く。
 -->
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    Release の実行時ライブラリは静的に入れる（/MT）。配った先に Visual C++ の再頒布パッケージが
+    無くても動くように。基盤とプラグインの境界は C の関数の表だけで、片方で確保したメモリを
+    もう片方で解放しないので、DLLごとに実行時ライブラリを持っていても問題にならない。
+  -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <PostBuildEvent>
       <Command>if exist "$(ProjectDir)data\" (

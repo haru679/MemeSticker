@@ -95,6 +95,10 @@ exit /b 0</Command>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_WINDOWS;_USRDLL;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- 実行時ライブラリを DLL の中に入れる（/MT）。受け取った人の PC に Visual C++ の再頒布パッケージが
+           無くても読み込めるように。基盤とのやり取りは C の関数と単純なデータだけなので、
+           基盤と DLL でメモリの置き場が別々になっても困らない -->
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
