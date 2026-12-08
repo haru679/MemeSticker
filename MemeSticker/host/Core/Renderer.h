@@ -74,6 +74,11 @@ public:
 	//              事前乗算アルファで「アルファ0・色だけ」を出すと、DWM の合成で下に足される。
 	void DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex,
 		const float* tint = nullptr, bool additive = false);
+	// 画像を、中心(cx,cy)・大きさ(w,h)・回転(rotation)をピクセル座標の小数で指定して描く。
+	// 4つの角を中心の周りに回してから描く。rotation は時計回りのラジアン。
+	// tint・additive は DrawTexturedQuad と同じ。
+	void DrawTexturedQuadRotated(float cx, float cy, float w, float h, float rotation,
+		int texIndex, int frameIndex, const float* tint = nullptr, bool additive = false);
 	// texIndexの総コマ数（範囲チェックや再生に使う）。無効なら0。
 	int  TextureFrameCount(int texIndex) const;
 
@@ -134,6 +139,11 @@ private:
 		int frameCount = 1;
 	};
 	std::vector<TexEntry> m_textures;
+
+	// 4つの角（ピクセル座標。左上・右上・左下・右下の順）に、テクスチャの1コマを貼って描く。
+	// DrawTexturedQuad と DrawTexturedQuadRotated の共通部分
+	void DrawTexturedCorners(const float cornerPx[4][2], int texIndex, int frameIndex,
+		const float* tint, bool additive);
 
 	// rgba から配列テクスチャを作って、見る口(SRV)を返す（失敗=空）
 	ComPtr<ID3D11ShaderResourceView> BuildTextureArray(const uint8_t* rgba, int width, int height,

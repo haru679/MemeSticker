@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include <cmath>
 #include <d3dcompiler.h>
 
 //============================================================
@@ -322,6 +323,35 @@ int Renderer::TextureFrameCount(int texIndex) const
 void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex,
 	const float* tint, bool additive)
 {
+	const float corners[4][2] = {
+		{ (float)dst.left,  (float)dst.top },    { (float)dst.right, (float)dst.top },
+		{ (float)dst.left,  (float)dst.bottom }, { (float)dst.right, (float)dst.bottom },
+	};
+	DrawTexturedCorners(corners, texIndex, frameIndex, tint, additive);
+}
+
+//------------------------------------------------------------
+// 中心の周りに4つの角を回してから描く。回すのは角の位置だけで、貼る絵（uv）はそのまま
+void Renderer::DrawTexturedQuadRotated(float cx, float cy, float w, float h, float rotation,
+	int texIndex, int frameIndex, const float* tint, bool additive)
+{
+	const float c = cosf(rotation), s = sinf(rotation);
+	const float hw = w * 0.5f, hh = h * 0.5f;
+	// 中心から見た角の位置（左上・右上・左下・右下）
+	const float local[4][2] = { { -hw, -hh }, { hw, -hh }, { -hw, hh }, { hw, hh } };
+	float corners[4][2];
+	for (int k = 0; k < 4; ++k) {
+		// 画面は下が +y なので、この式で時計回りに回る
+		corners[k][0] = cx + local[k][0] * c - local[k][1] * s;
+		corners[k][1] = cy + local[k][0] * s + local[k][1] * c;
+	}
+	DrawTexturedCorners(corners, texIndex, frameIndex, tint, additive);
+}
+
+//------------------------------------------------------------
+void Renderer::DrawTexturedCorners(const float cornerPx[4][2], int texIndex, int frameIndex,
+	const float* tint, bool additive)
+{
 	if (!m_cur) return;   // BeginFrame の外では描かない
 	const float w = (float)m_cur->Width(), h = (float)m_cur->Height();
 
@@ -336,14 +366,16 @@ void Renderer::DrawTexturedQuad(const RECT& dst, int texIndex, int frameIndex,
 	if (frameIndex >= fc) frameIndex = fc - 1;
 
 	// ピクセル座標 → NDC（いま描いている出力の大きさで割る）
-	const float x0 = (float)dst.left / w * 2.0f - 1.0f;
-	const float x1 = (float)dst.right / w * 2.0f - 1.0f;
-	const float y0 = 1.0f - (float)dst.top / h * 2.0f;
-	const float y1 = 1.0f - (float)dst.bottom / h * 2.0f;
+	float nx[4], ny[4];
+	for (int k = 0; k < 4; ++k) {
+		nx[k] = cornerPx[k][0] / w * 2.0f - 1.0f;
+		ny[k] = 1.0f - cornerPx[k][1] / h * 2.0f;
+	}
 
+	// 0=左上 1=右上 2=左下 3=右下 を、三角形2枚に分けて並べる
 	const TexVertex verts[6] = {
-		{ x0, y0, 0.0f, 0.0f }, { x1, y0, 1.0f, 0.0f }, { x0, y1, 0.0f, 1.0f },
-		{ x0, y1, 0.0f, 1.0f }, { x1, y0, 1.0f, 0.0f }, { x1, y1, 1.0f, 1.0f },
+		{ nx[0], ny[0], 0.0f, 0.0f }, { nx[1], ny[1], 1.0f, 0.0f }, { nx[2], ny[2], 0.0f, 1.0f },
+		{ nx[2], ny[2], 0.0f, 1.0f }, { nx[1], ny[1], 1.0f, 0.0f }, { nx[3], ny[3], 1.0f, 1.0f },
 	};
 
 	D3D11_MAPPED_SUBRESOURCE mapped;

@@ -51,6 +51,16 @@ static void HostDrawImageEx(void* impl, Placement local, int texIndex, int frame
 	br->renderer->DrawTexturedQuad(abs, texIndex, frame, tint, blend == MS_BLEND_ADD);
 }
 
+// DrawContext.DrawImageRotated の実体。中心・大きさ・回転を小数で受け、サーフェスの原点を足して描く
+static void HostDrawImageRotated(void* impl, float cx, float cy, float w, float h, float rotation,
+	int texIndex, int frame, float r, float g, float b, float a, int blend)
+{
+	DrawBridge* br = (DrawBridge*)impl;
+	const float tint[4] = { r, g, b, a };
+	br->renderer->DrawTexturedQuadRotated((float)br->absRect.left + cx, (float)br->absRect.top + cy,
+		w, h, rotation, texIndex, frame, tint, blend == MS_BLEND_ADD);
+}
+
 // DrawContext.TextHeight の実体。UIが文字を縦中央に置く時に使う。
 static int HostTextHeight(void* impl)
 {
@@ -174,6 +184,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.DrawTextColor = HostDrawTextColor;
 			dc.SetFont = HostSetFont;
 			dc.SetClip = HostSetClip;
+			dc.DrawImageRotated = HostDrawImageRotated;
 			s.onDrawHost(&dc);
 			renderer.SetDrawClip(nullptr);   // 絞ったまま返されても、次のサーフェスに残さない
 		}
@@ -194,6 +205,7 @@ void RenderManager::Draw(const SurfaceManager& surfaces, Renderer& renderer, Fon
 			dc.DrawTextColor = HostDrawTextColor;
 			dc.SetFont = HostSetFont;
 			dc.SetClip = HostSetClip;
+			dc.DrawImageRotated = HostDrawImageRotated;
 			s.plugin->OnDraw(s.plugin->self, s.pluginSurfaceId, &dc);
 			renderer.SetDrawClip(nullptr);
 		}

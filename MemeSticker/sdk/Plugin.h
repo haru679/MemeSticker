@@ -14,7 +14,7 @@
 // 基盤は「大きい版が同じで、DLLの小さい版が基盤以下」のDLLだけを読む（MsSdkIsCompatible）。
 // なのでDLLは、自分がビルドした SDK にある関数を、確かめずにそのまま使ってよい。
 #define MEMESTICKER_SDK_MAJOR 1
-#define MEMESTICKER_SDK_MINOR 6
+#define MEMESTICKER_SDK_MINOR 7
 #define MEMESTICKER_SDK_VERSION ((unsigned int)((MEMESTICKER_SDK_MAJOR << 16) | MEMESTICKER_SDK_MINOR))
 
 // DLLが自分の SDK の版を答える関数。実体は各DLLの.cppが dllexport で定義する
@@ -698,6 +698,7 @@ MS_SLOT(DrawContext, FillRect, DrawImageEx, 5);
 MS_SLOT(DrawContext, FillRect, DrawTextColor, 6);
 MS_SLOT(DrawContext, FillRect, SetFont, 7);
 MS_SLOT(DrawContext, FillRect, SetClip, 8);
+MS_SLOT(DrawContext, FillRect, DrawImageRotated, 9);
 // IPlugin
 MS_SLOT(IPlugin, OnInit, OnInit, 0);
 MS_SLOT(IPlugin, OnInit, OnShutdown, 1);
