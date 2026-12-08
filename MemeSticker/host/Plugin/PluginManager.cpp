@@ -672,7 +672,7 @@ void PluginManager::ApiStopBGM(void* host)
 void PluginManager::ApiPlaySE(void* host, int soundHandle)
 {
     Loaded* ld = (Loaded*)host;
-    if (ld->audio) ld->audio->PlaySE(soundHandle);
+    if (ld->audio) ld->audio->PlaySE(soundHandle, ld->pluginId);   // 持ち主ごとの上限に使う
 }
 
 // ワイド文字列を UTF-8 に変換する（ファイル名を name の代替にする時などに使う）。

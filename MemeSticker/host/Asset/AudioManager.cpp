@@ -29,10 +29,9 @@ bool AudioManager::Init()
 		CoUninitialize();
 		return false;
 	}
-	// SEプールのボイスは、最初の再生時にフォーマットが決まってから作る
-	// （音ごとにフォーマットが違いうるため、ここでは空で用意）。
-	for (int i = 0; i < kSePoolSize; ++i) m_sePool[i] = nullptr;
-	m_seNext = 0;
+	// SE のボイスは、最初に鳴らす時に形式が決まってから作る（音ごとに形式が違いうるため、ここでは空）
+	for (SeVoice& v : m_se) v = SeVoice();
+	m_seOrder = 0;
 
 	return true;
 }
@@ -45,13 +44,13 @@ void AudioManager::Uninit()
 	StopBGM();
 	if (m_bgmVoice) { m_bgmVoice->DestroyVoice(); m_bgmVoice = nullptr; }
 
-	for (int i = 0; i < kSePoolSize; ++i) {
-		if (m_sePool[i]) {
-			m_sePool[i]->Stop(0);
-			m_sePool[i]->FlushSourceBuffers();
-			m_sePool[i]->DestroyVoice();
-			m_sePool[i] = nullptr;
+	for (SeVoice& v : m_se) {
+		if (v.voice) {
+			v.voice->Stop(0);
+			v.voice->FlushSourceBuffers();
+			v.voice->DestroyVoice();
 		}
+		v = SeVoice();
 	}
 	if (m_master) { m_master->DestroyVoice(); m_master = nullptr; }
 	if (m_xaudio) { m_xaudio->Release(); m_xaudio = nullptr; }
@@ -123,32 +122,116 @@ void AudioManager::StopBGM()
 }
 
 //=============================================================================
-// SE：多重再生（プールの空きボイスで鳴らす）
+// SE：多重再生（ボイスを使い回し、数の上限を超えたら重なっている音から譲ってもらう）
 //=============================================================================
-void AudioManager::PlaySE(int handle)
+static bool SameFormat(const WAVEFORMATEX& a, const WAVEFORMATEX& b)
+{
+	return a.wFormatTag == b.wFormatTag && a.nChannels == b.nChannels &&
+		a.nSamplesPerSec == b.nSamplesPerSec && a.wBitsPerSample == b.wBitsPerSample;
+}
+
+bool AudioManager::IsPlaying(const SeVoice& v)
+{
+	if (!v.voice) return false;
+	XAUDIO2_VOICE_STATE st{};
+	v.voice->GetState(&st, XAUDIO2_VOICE_NOSAMPLESPLAYED);   // 積んだ数だけ聞く（再生位置は数えない分、軽い）
+	return st.BuffersQueued > 0;
+}
+
+void AudioManager::StartSE(SeVoice& v, const Entry& e, int owner)
+{
+	if (v.voice && SameFormat(v.wfx, e.wfx)) {
+		// 同じ形式：消さずに使い回す。止めて、残っている分を捨ててから積み直す（どれも待たない）
+		v.voice->Stop(0);
+		v.voice->FlushSourceBuffers();
+	}
+	else {
+		// 初めて、または形式が違う：作り直す。音の処理のスレッドを待つのはここだけ
+		if (v.voice) { v.voice->DestroyVoice(); v.voice = nullptr; }
+		if (FAILED(m_xaudio->CreateSourceVoice(&v.voice, &e.wfx))) {
+			v = SeVoice();
+			return;
+		}
+		v.wfx = e.wfx;
+	}
+	v.handle = e.handle;
+	v.owner = owner;
+	v.order = ++m_seOrder;
+	Submit(v.voice, e, false);   // ループしない（撃ちっぱなし）
+	v.voice->Start(0);
+}
+
+AudioManager::SeVoice* AudioManager::OldestOf(int handle, const bool* playing)
+{
+	SeVoice* best = nullptr;
+	for (int i = 0; i < kSeMaxVoices; ++i) {
+		SeVoice& v = m_se[i];
+		if (!playing[i] || v.handle != handle) continue;
+		if (!best || v.order < best->order) best = &v;
+	}
+	return best;
+}
+
+AudioManager::SeVoice* AudioManager::StealFrom(int owner, const bool* playing)
+{
+	// 一番重なっている音を探す（同じ数なら、より古い物を持つ音）
+	int bestHandle = 0, bestCount = 0;
+	unsigned long long bestOldest = 0;
+	for (int i = 0; i < kSeMaxVoices; ++i) {
+		const SeVoice& v = m_se[i];
+		if (!playing[i] || (owner >= 0 && v.owner != owner)) continue;
+		int count = 0;
+		unsigned long long oldest = v.order;
+		for (int j = 0; j < kSeMaxVoices; ++j) {
+			const SeVoice& w = m_se[j];
+			if (!playing[j] || w.handle != v.handle || (owner >= 0 && w.owner != owner)) continue;
+			++count;
+			if (w.order < oldest) oldest = w.order;
+		}
+		if (count > bestCount || (count == bestCount && oldest < bestOldest)) {
+			bestHandle = v.handle; bestCount = count; bestOldest = oldest;
+		}
+	}
+	if (!bestCount) return nullptr;
+	for (int i = 0; i < kSeMaxVoices; ++i)
+		if (playing[i] && m_se[i].handle == bestHandle && m_se[i].order == bestOldest) return &m_se[i];
+	return nullptr;
+}
+
+void AudioManager::PlaySE(int handle, int owner)
 {
 	const Entry* e = Find(handle);
 	if (!e || !m_xaudio) return;
 
-	// プールを一周使い回す。今の位置のボイスを再利用する。
-	IXAudio2SourceVoice*& slot = m_sePool[m_seNext];
-	m_seNext = (m_seNext + 1) % kSePoolSize;
+	// 今鳴っているか・同じ音と同じ持ち主の数・空いているボイスを、1回の見回りで調べる
+	bool playing[kSeMaxVoices];
+	int sameSound = 0, sameOwner = 0;
+	SeVoice* freeSame = nullptr;    // 空いていて形式も同じ（使い回しで待たない）
+	SeVoice* freeEmpty = nullptr;   // まだ作っていない
+	SeVoice* freeOther = nullptr;   // 空いているが形式が違う（作り直しになる）
+	for (int i = 0; i < kSeMaxVoices; ++i) {
+		SeVoice& v = m_se[i];
+		playing[i] = IsPlaying(v);
+		if (playing[i]) {
+			if (v.handle == handle) ++sameSound;
+			if (v.owner == owner) ++sameOwner;
+		}
+		else if (!v.voice) { if (!freeEmpty) freeEmpty = &v; }
+		else if (SameFormat(v.wfx, e->wfx)) { if (!freeSame) freeSame = &v; }
+		else if (!freeOther) freeOther = &v;
+	}
 
-	// このスロットのボイスを、今の音のフォーマットで作り直す
-	// （SEごとにフォーマットが違いうるため。同フォーマットが多ければ
-	//   将来フォーマット別プールにして作り直しを減らせる＝微調整の余地）。
-	if (slot) {
-		slot->Stop(0);
-		slot->FlushSourceBuffers();
-		slot->DestroyVoice();
-		slot = nullptr;
+	SeVoice* use = nullptr;
+	if (sameSound >= kSeMaxPerSound)      use = OldestOf(handle, playing);           // 1. 同じ音がいっぱい
+	else if (sameOwner >= kSeMaxPerOwner) use = StealFrom(owner, playing);           // 2. この持ち主がいっぱい
+	else if (freeSame)                    use = freeSame;                            // 3. 空き（使い回し）
+	else if (freeEmpty)                   use = freeEmpty;                           //    空き（初めて作る）
+	else if (freeOther)                   use = freeOther;                           //    空き（作り直し）
+	else {                                                                            // 4. 全部鳴っている
+		use = StealFrom(owner, playing);
+		if (!use) use = StealFrom(-1, playing);
 	}
-	if (FAILED(m_xaudio->CreateSourceVoice(&slot, &e->wfx))) {
-		slot = nullptr;
-		return;
-	}
-	Submit(slot, *e, false);   // ループしない（撃ちっぱなし）
-	slot->Start(0);
+	if (use) StartSE(*use, *e, owner);
 }
 
 //=============================================================================
