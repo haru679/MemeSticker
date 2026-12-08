@@ -1273,6 +1273,23 @@ bool PluginManager::IsRunning(int pluginId) const
     return false;
 }
 
+int PluginManager::FindRunningWithFeature(const char* featureName) const
+{
+    if (!featureName) return 0;
+    for (const Loaded* ld : m_plugins) {
+        if (!ld->running || !ld->plugin.QueryInterface) continue;   // 古いDLL・口を空にしたDLLは受け持たない
+        if (ld->plugin.QueryInterface(ld->plugin.self, featureName)) return ld->pluginId;
+    }
+    return 0;
+}
+
+void PluginManager::BringPluginToFront(int pluginId)
+{
+    Loaded* ld = Find(pluginId);
+    if (!ld) return;
+    ForEachLedger(ld, [pluginId](SurfaceManager& m) { m.BringPluginToFront(pluginId); });
+}
+
 // 表示／非表示。停止と違って OnShutdown は呼ばず、サーフェスも残す。
 // 見えない間は描かない。更新は keepUpdating のDLLだけ続く（3DSを閉じた時と同じ。
 // 止まるものは、戻した時に止めた所から続く）。

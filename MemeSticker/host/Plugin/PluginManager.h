@@ -128,6 +128,14 @@ public:
     bool StopPlugin(int pluginId);
     bool IsRunning(int pluginId) const;
 
+    // 機能を受け持つプラグインを探す（QueryInterface で名前を尋ねる）。
+    // 動いているものから、読み込んだ順で最初に答えた1つの ID を返す（無ければ0）。
+    // 返ってきた表は持たない（DLLが外れると無くなるため。必要な時に尋ね直す）
+    int FindRunningWithFeature(const char* featureName) const;
+
+    // そのプラグインのサーフェスを、いる台帳ごとに一番手前へ（基盤の決まりで並べ直す時に使う）
+    void BringPluginToFront(int pluginId);
+
     // 表示／非表示（動作はそのまま、画面から消すだけ）。
     // 停止とは別の軸：止めずに隠せるので、常駐したまま視界から外せる。
     // 非表示にするとフォーカスも外す（見えないものへ入力を送らない）。

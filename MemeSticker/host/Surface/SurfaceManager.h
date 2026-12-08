@@ -213,6 +213,11 @@ public:
 	//（キーが効いても画面が奥にあって触れなければ逃げ道にならない）。
 	bool BringToFront(int id, int requiredPluginId);
 
+	// あるプラグインのサーフェスを全部、一番手前へ（その中の前後は保つ）。
+	// 基盤が決まりに沿って並べ直す時に使う（起動演出を、後から起動した物より手前に置く等）。
+	// 動いたら true
+	bool BringPluginToFront(int pluginId);
+
 	// 現在のサーフェス枚数（プラグイン0枚時のフォールバック判定などに使う）
 	int Count() const { return (int)m_surfaces.size(); }
 

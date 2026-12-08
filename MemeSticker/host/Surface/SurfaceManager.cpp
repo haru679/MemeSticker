@@ -188,6 +188,25 @@ bool SurfaceManager::BringToFront(int id, int requiredPluginId)
 }
 
 //------------------------------------------------------------
+bool SurfaceManager::BringPluginToFront(int pluginId)
+{
+	// 掴んでいる物は、並べ直した後も同じ物を掴んでいるようにする（添字は並びで動くため、IDで覚える）
+	const int dragId = (m_dragIndex >= 0) ? m_surfaces[m_dragIndex].id : 0;
+
+	// 他の物を前に、このプラグインの物を後ろ（＝手前）へ。それぞれの中の順番は変えない
+	auto mid = std::stable_partition(m_surfaces.begin(), m_surfaces.end(),
+		[pluginId](const Surface& s) { return s.pluginId != pluginId; });
+	if (mid == m_surfaces.end()) return false;   // このプラグインの物が無い
+	++m_revision;
+
+	if (dragId) {
+		for (size_t k = 0; k < m_surfaces.size(); ++k)
+			if (m_surfaces[k].id == dragId) { m_dragIndex = (int)k; break; }
+	}
+	return true;
+}
+
+//------------------------------------------------------------
 int SurfaceManager::FindTopmostAt(int x, int y) const
 {
 	// 上の台帳が拾う場所は、この台帳では「何も無い」

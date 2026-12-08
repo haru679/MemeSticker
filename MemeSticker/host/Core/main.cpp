@@ -173,6 +173,12 @@ namespace {
 	std::wstring   g_exeDir;                // exe のあるフォルダ（更新で入れ替える所）
 	TrayIcon       g_tray;                  // 通知領域のアイコン
 	long long      g_nowMs = 0;             // このフレームの時刻(ms)。NowMs() でループの頭に更新
+	// 起動演出の間、ランチャーを出すのを待つ（SDK の MS_FEATURE_STARTUP_INTRO）
+	int            g_introHoldId = 0;       // 流している起動演出のプラグイン（0=流していない）
+	long long      g_introHoldUntilMs = 0;  // ここまで来たら、演出が終わっていなくても元に戻す
+	bool           g_introHoldLauncher = false;   // ランチャーを出すのを待っているか
+	int            g_introPrevFocus = 0;    // 演出の前にキー入力を受けていたプラグイン（終わったら返す）
+	const long long kIntroHoldMaxMs = 15000;
 	bool           g_overlayVisible = true;    // オーバーレイの表示状態
 	bool           g_cursorVisible = true;    // カーソルの表示状態
 	// モーダルなダイアログを出している間は true。
@@ -1853,6 +1859,18 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		g_hostInput, g_cursorX, g_cursorY, g_wheelNotches, g_pluginDir);
 	// PC起動時の自動起動では出さない（通知領域のアイコンかホットキーで出す）
 	if (AutoStart::LaunchedAtStartup()) g_launcher.SetVisible(false);
+	// 起動演出を受け持つプラグインがいれば、演出が終わるまで、それを一番前に置く。
+	// 後から起動した物（チュートリアル等）より手前に並べ、キー入力も渡し、ランチャーは出すのを待つ。
+	// 並べるのは基盤で、プラグインには他の物を触らせない（SDK の MS_FEATURE_STARTUP_INTRO）
+	g_introHoldId = g_pluginManager.FindRunningWithFeature(MS_FEATURE_STARTUP_INTRO);
+	if (g_introHoldId) {
+		g_introHoldUntilMs = NowMs() + kIntroHoldMaxMs;
+		g_introPrevFocus = g_surfaces.FocusedPluginId();   // 起動したら操作できる状態にする物（focusOnStart）
+		g_pluginManager.BringPluginToFront(g_introHoldId);
+		g_surfaces.SetFocus(g_introHoldId);
+		g_introHoldLauncher = g_launcher.IsVisible();
+		if (g_introHoldLauncher) g_launcher.SetVisible(false);
+	}
 
 	// === キーコンフィグ画面（既定では出さない。ホットキーで開く）===
 	g_hotkeyPanel.Create(g_surfaces, g_hotkeys, g_hostInput,
@@ -2249,6 +2267,22 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		
 		// 自分から停止を申し出たプラグインをここで片付ける
 		g_pluginManager.ProcessPendingStops();
+		// 起動演出が終わったら、元に戻す（待っていたランチャーを出し、キー入力を前の物へ返す）。
+		// 先にホットキー・トレイでランチャーが出されていたら、もう待たない（使う人の操作が優先）
+		if (g_introHoldId) {
+			if (g_introHoldLauncher && g_launcher.IsVisible()) g_introHoldLauncher = false;
+			if (!g_pluginManager.IsRunning(g_introHoldId) || g_nowMs >= g_introHoldUntilMs) {
+				if (g_introHoldLauncher) g_launcher.SetVisible(true);
+				// 演出の間に別の物を触っていたら、その物のままにする
+				const int f = g_surfaces.FocusedPluginId();
+				if ((f == g_introHoldId || f == MEMESTICKER_NO_FOCUS) &&
+					g_introPrevFocus >= MEMESTICKER_FIRST_DLL_ID && g_pluginManager.IsRunning(g_introPrevFocus))
+					g_surfaces.SetFocus(g_introPrevFocus);
+				g_needsRedraw = true;
+				g_introHoldId = 0;
+				g_introHoldLauncher = false;
+			}
+		}
 		ValidateTextInput();
 
 		// 基盤の画面は、変わった時だけ描き直しを頼む
