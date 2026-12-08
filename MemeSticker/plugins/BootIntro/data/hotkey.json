@@ -1,0 +1,10 @@
+{
+  "hotkeys": [
+    { "id": "replay_manual", "name": "起動演出 手動起動の演出を流す", "key": "", "whileStopped": true, "deliverOnStart": true,
+      "desc": "MemeStickerを自分で開いた時の演出を、もう一度流します。" },
+    { "id": "replay_auto", "name": "起動演出 自動起動の演出を流す", "key": "", "whileStopped": true, "deliverOnStart": true,
+      "desc": "PCの起動と一緒にMemeStickerが開いた時の演出を流します。" },
+    { "id": "replay_restart", "name": "起動演出 再起動の演出を流す", "key": "", "whileStopped": true, "deliverOnStart": true,
+      "desc": "トレイからの再起動や、更新・引き継ぎの後に開いた時の演出を流します。" }
+  ]
+}

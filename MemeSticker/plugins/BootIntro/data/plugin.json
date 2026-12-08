@@ -1,0 +1,18 @@
+{
+  "name": "BootIntro",
+  "displayName": "起動演出",
+  "author": "前田陽輝",
+  "version": "0.1.0",
+  "description": "MemeStickerが起動した時に1回だけ流れる演出。自分で開いた時（手動起動）と、PCの起動と一緒に開いた時（自動起動）で、別々の演出を流せる。今は、手動起動ではデスクトップがステッカーで埋まってから潜って抜け、自動起動では右下で起動を知らせる。流し終えたら自分で止まる。",
+  "icon": "assets/icon.png",
+  "permissions": {
+    "showcase": true,
+    "bundle": true,
+    "modify": false,
+    "video": true
+  },
+  "contentTags": [],
+  "defaults": {
+    "autoStart": true
+  }
+}

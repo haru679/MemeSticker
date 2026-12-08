@@ -1,0 +1,25 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="ソース">
+      <UniqueIdentifier>{6a1d2c3e-8b4f-4f0a-9c1d-3e2b5a7c9d10}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="データ">
+      <UniqueIdentifier>{7b2e3d4f-9c5a-4a1b-8d2e-4f3c6b8d0e21}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="BootIntro.cpp"><Filter>ソース</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="BootLayout.h"><Filter>ソース</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="data\plugin.json"><Filter>データ</Filter></None>
+    <None Include="data\hotkey.json"><Filter>データ</Filter></None>
+    <None Include="data\credits.txt"><Filter>データ</Filter></None>
+    <None Include="data\boot\boot.json"><Filter>データ</Filter></None>
+    <None Include="data\boot\packages\stickers\package.json"><Filter>データ</Filter></None>
+    <None Include="data\boot\packages\badge\package.json"><Filter>データ</Filter></None>
+  </ItemGroup>
+</Project>

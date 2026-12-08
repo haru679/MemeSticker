@@ -18,6 +18,7 @@
   </Folder>
   <Project Path="host/host.vcxproj" Id="3e1635e8-206f-43f9-8bae-8b0c645c77ca" />
   <Project Path="MemeSticker_Tests/MemeSticker_Tests.vcxproj" Id="b745d6fb-57bb-42d1-856f-9f1841e98eca" />
+  <Project Path="plugins/BootIntro/BootIntro.vcxproj" Id="2854e0ea-e1ae-43b3-8657-6b98c6d73520" />
   <Project Path="plugins/DataDiver/DataDiver.vcxproj" Id="6f2b8c1e-3d47-4a9b-9e15-0c7a5d2e8b41" />
   <Project Path="plugins/ShieldGuard/ShieldGuard.vcxproj" Id="f1c0f621-7f68-493f-9c2e-619df782b036" />
   <Project Path="plugins/SniperPlugin/SniperPlugin.vcxproj" Id="771cbee9-8434-46d8-9cd6-5168fd17c837" />
