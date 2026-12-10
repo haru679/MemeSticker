@@ -210,6 +210,11 @@ static void RegisterSleepNotify(HWND hWnd);
 static void UnregisterSleepNotify(HWND hWnd);
 void UpdateSleep();
 static LRESULT OnSleepNotify(UINT uMsg, WPARAM wParam, LPARAM lParam);
+// 画面と機器の変化
+static int QueryRefreshHz();
+static void UpdateRefreshHz();
+static void OnDisplayChange();
+static void OnDeviceChange(WPARAM wParam);
 // 文字入力
 static void InitTextInput(HWND hWnd);
 static bool OnTextInputMessage(UINT uMsg, WPARAM wParam, LPARAM);
@@ -233,17 +238,6 @@ long long NowMs()
 	LARGE_INTEGER c;
 	QueryPerformanceCounter(&c);
 	return (long long)(c.QuadPart / (freq.QuadPart / 1000));
-}
-
-// モニターのリフレッシュレート(Hz)。取れなければ60とみなす。
-// 59.94Hz のような値は59と返ることがあるので、近い整数に丸めて扱う。
-int QueryRefreshHz()
-{
-	DEVMODEW dm = {};
-	dm.dmSize = sizeof(dm);
-	if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
-		return (int)dm.dmDisplayFrequency;
-	return 60;
 }
 
 // 持ち主を起こす。基盤なら基盤のUIを更新するためにフレームを回し、
@@ -1081,30 +1075,16 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	case WM_WTSSESSION_CHANGE:
 	case WM_POWERBROADCAST:
 		return OnSleepNotify(uMsg, wParam, lParam);
-	case WM_DEVICECHANGE:
-		// 機器の抜き差し。DirectInput のパッドは探し直さないと見つからない（XInput は自分で見つける）
-		if (wParam == 0x0007 /* DBT_DEVNODES_CHANGED */) g_pads.DevicesChanged();
-		break;
+
+	//--------------------------------------------------------
+	// 画面と機器の変化
+	//--------------------------------------------------------
 	case WM_DISPLAYCHANGE:
-	{
-		// 解像度変更 → 基準モニタ矩形を更新。台帳の真実は placement なので、
-		// 基準を新しくするだけで次の描画で全サーフェスが正しい絶対位置へ収まる。
-		const int w = GetSystemMetrics(SM_CXSCREEN);
-		const int h = GetSystemMetrics(SM_CYSCREEN);
-		g_surfaces.SetMonitorRect(RECT{ 0, 0, w, h });
-		g_systemSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
-		g_desktopSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
-		g_fullSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
-		g_fullNeedsRedraw = true;
-		DesktopWatch::SetScreen(RECT{ 0, 0, w, h });
-		g_desktopNeedsRedraw = true;
-		// リフレッシュレートも変わり得る（描画の上限の割り切れる値が変わる）
-		g_refreshHz = QueryRefreshHz();
-		g_settingsPanel.SetRefreshHz(g_refreshHz);
-		ApplyPanelPositions();   // タスクバーの高さが変わると通知の既定の位置も変わる
-		g_needsRedraw = true;
+		OnDisplayChange();
 		return 0;
-	}
+	case WM_DEVICECHANGE:
+		OnDeviceChange(wParam);
+		break;
 
 	case WM_DESTROY:
 		PostQuitMessage(0);
@@ -1480,6 +1460,68 @@ static void UnregisterSleepNotify(HWND hWnd)
 {
 	WTSUnRegisterSessionNotification(hWnd);
 	if (g_displayNotify) UnregisterPowerSettingNotification(g_displayNotify);
+}
+
+//------------------------------------------------------------
+// 画面と機器の変化
+//   画面や機器が変わっても、基盤がそのまま使えるようにする
+//   QueryRefreshHz  ：モニターのリフレッシュレート(Hz)を取得
+//   UpdateRefreshHz ：描画計算をリフレッシュレートに合わせる
+//   OnDisplayChange ：モニターの状態変化に合わせて、画面を更新
+//   OnDeviceChange  ：ゲームパッドが抜き差しされた時に、再検索
+//------------------------------------------------------------
+
+/// <summary>
+/// モニターのリフレッシュレート(Hz)を取得。取れなければ60とみなす。
+/// Windowsが整数で返すので、小数のリフレッシュレートも整数で扱う。
+/// </summary>
+static int QueryRefreshHz()
+{
+	DEVMODEW dm = {};
+	dm.dmSize = sizeof(dm);
+	if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
+		return (int)dm.dmDisplayFrequency;
+	return 60;
+}
+
+/// <summary>
+/// 描画計算をリフレッシュレートに合わせる。
+/// </summary>
+static void UpdateRefreshHz()
+{
+	g_refreshHz = QueryRefreshHz();
+	g_settingsPanel.SetRefreshHz(g_refreshHz);
+}
+
+/// <summary>
+/// 解像度などが変わった時に、画面の大きさに関わる物を合わせ直す。
+/// 画面に出す物は画面からの相対位置で持っているので、画面の大きさを渡し直せば正しい位置に収まる
+/// </summary>
+static void OnDisplayChange()
+{
+	const int w = GetSystemMetrics(SM_CXSCREEN);
+	const int h = GetSystemMetrics(SM_CYSCREEN);
+	g_surfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+	g_systemSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+	g_desktopSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+	g_fullSurfaces.SetMonitorRect(RECT{ 0, 0, w, h });
+	g_fullNeedsRedraw = true;
+	DesktopWatch::SetScreen(RECT{ 0, 0, w, h });
+	g_desktopNeedsRedraw = true;
+	// 解像度と一緒に、リフレッシュレートも変わることがある
+	UpdateRefreshHz();
+	// 基盤の画面の既定の位置は、画面の大きさとタスクバーで決まるので、置き直す
+	ApplyPanelPositions();
+	g_needsRedraw = true;
+}
+
+/// <summary>
+/// ゲームパッドが抜き差しされた時に、再検索。
+/// (DirectInputは再検索が必要なため、XInputは不要)
+/// </summary>
+static void OnDeviceChange(WPARAM wParam)
+{
+	if (wParam == 0x0007 /* DBT_DEVNODES_CHANGED */) g_pads.DevicesChanged();
 }
 
 //------------------------------------------------------------
@@ -1900,8 +1942,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ PWSTR, _I
 		});
 
 	// === 設定画面（既定では出さない。ランチャーの Settings から開く）===
-	g_refreshHz = QueryRefreshHz();
-	g_settingsPanel.SetRefreshHz(g_refreshHz);
+	UpdateRefreshHz();
 	g_settingsPanel.Create(g_surfaces, g_pluginManager, g_hostSettings, g_hostInput,
 		g_cursorX, g_cursorY, g_wheelNotches, g_configDir);
 	g_settingsPanel.SetTextInput(&g_textInput);   // 検索の欄に打てるように（基盤の持ち主として使う）
