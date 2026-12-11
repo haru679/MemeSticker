@@ -229,7 +229,7 @@ static void ResumeWatchdog();
 
 
 //------------------------------------------------------------
-// 時刻(ms)。時刻の取得はここ1か所に集約する（64bit・差分で扱う）。
+// 時刻(ms)。時刻の取得はここ1か所に集約する(64bit・差分で扱う)。
 //------------------------------------------------------------
 long long NowMs()
 {
@@ -1053,7 +1053,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		return 0;
 	}
 	//--------------------------------------------------------
-	// 文字入力（テキスト欄に打っている間だけ受ける）
+	// 文字入力(テキスト欄に打っている間だけ受ける)
 	//--------------------------------------------------------
 	case WM_CHAR:
 	case WM_KEYDOWN:
@@ -1062,7 +1062,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		break;
 
 	//--------------------------------------------------------
-	// カーソルの表示（プラグインが隠すよう頼んでいる間は出さない）
+	// カーソルの表示(プラグインが隠すよう頼んでいる間は出さない)
 	//--------------------------------------------------------
 	case WM_SETCURSOR:
 		if (!g_cursorVisible) { SetCursor(nullptr); return TRUE; }
@@ -1261,17 +1261,17 @@ static void StartUserAction(const std::string& key)
 
 //------------------------------------------------------------
 // 起動引数と再起動
-// 起動時に付けられた引数を読み、それに合わせて、基盤を起動し直す
-// LaunchArg         ：起動時に付けられた引数を調べる
-// RestartSelf       ：再起動
-// NotifyAfterRestart：再起動後に表示する通知
+//	起動時に付けられた引数を読み、それに合わせて、基盤を起動し直す
+//	LaunchArg         ：起動時に付けられた引数を調べる
+//	RestartSelf       ：再起動
+//	NotifyAfterRestart：再起動後に表示する通知
 //------------------------------------------------------------
 
 /// <summary>
 /// 起動時に付けられた引数を調べる。
 /// valueを渡すと、見つけた引数のすぐ後ろの引数も入る
 /// </summary>
-/// <param name="name">探す引数（--after-updateなど）</param>
+/// <param name="name">探す引数(--after-updateなど)</param>
 /// <param name="value">後ろの引数を入れる先</param>
 /// <returns>true：あった　false：無かった</returns>
 static bool LaunchArg(const wchar_t* name, std::wstring* value)
@@ -1292,13 +1292,13 @@ static bool LaunchArg(const wchar_t* name, std::wstring* value)
 
 /// <summary>
 /// 基盤の再起動。
-/// 渡された引数を付けて新しく起動してから、終了。
+/// 渡された引数を付けて新しく起動してから、終了
 /// </summary>
 /// <param name="args">新しい方に付ける起動引数</param>
 static void RestartSelf(const std::wstring& args)
 {
 	wchar_t exe[MAX_PATH] = {};
-	GetModuleFileNameW(nullptr, exe, MAX_PATH);   // 起動した時の場所。更新では、ここに新しい exe が置かれている
+	GetModuleFileNameW(nullptr, exe, MAX_PATH);   // 起動した時の場所。更新では、ここに新しいexeが置かれている
 	std::wstring cmd = L"\"" + std::wstring(exe) + L"\" " + args;
 	STARTUPINFOW si{};
 	si.cb = sizeof(si);
@@ -1313,7 +1313,7 @@ static void RestartSelf(const std::wstring& args)
 }
 
 /// <summary>
-///	再起動後に起動引数を見て、イベント通知を出す。
+/// 再起動後に起動引数を見て、更新・引き継ぎの通知
 /// </summary>
 static void NotifyAfterRestart()
 {
@@ -1332,8 +1332,9 @@ static void NotifyAfterRestart()
 //------------------------------------------------------------
 
 /// <summary>
-/// 最初の起動かを調べる。最初なら起動中を示すMutexを持ち続け、既に起動中なら起動中の方へ合図を送る。
-/// 再起動（起動時の引数で判断）では、前の基盤が終わるのを待つ
+/// 最初の起動かを調べる。
+/// 最初なら起動中を示すMutexを持ち続け、既に起動中なら起動中の方へ合図を送る。
+/// 再起動(起動時の引数で判断)では、前の基盤が終わるのを待つ
 /// </summary>
 /// <returns>true：最初の起動　false：既に起動中</returns>
 static bool IsFirstInstance()
@@ -1353,7 +1354,7 @@ static bool IsFirstInstance()
 		single = CreateMutexW(nullptr, FALSE, kSingleInstanceName);
 		if (!(single && GetLastError() == ERROR_ALREADY_EXISTS)) break;   // まだ無かった＝最初の起動
 
-		// 既に起動中（再起動なら、待ちきれなかった時）。起動中の方へ合図を送る
+		// 既に起動中(再起動なら、待ちきれなかった時)。起動中の方へ合図を送る
 		if (!afterRestart || tries >= 100) {
 			if (HWND running = FindWindowW(kClassName, nullptr)) PostMessageW(running, g_msgSecondLaunch, 0, 0);
 			CloseHandle(single);
@@ -1376,10 +1377,7 @@ static bool IsFirstInstance()
 //   OnSleepNotify        ：通知を受け取り、ロック中・消灯中のフラグを書き換える
 //   UpdateSleep          ：フラグと放置の時間を見て、眠るか起きるかを決める
 //   UnregisterSleepNotify：通知を頼むのをやめる
-//   眠るかの判定はUpdateSleepの1か所で行う。OnSleepNotifyはフラグを書くだけにして、
-//   3つの条件をまとめて、ループの決まった所で1回だけ判断する
-//   眠っている間は、基盤もプラグインも描かない。更新も止まり、
-//   keepUpdatingのプラグインだけを頼まれた時刻に起こす
+//   眠るかの判定はUpdateSleepの1か所で行う。OnSleepNotifyはフラグを書くだけ、
 //------------------------------------------------------------
 
 /// <summary>
@@ -1394,8 +1392,7 @@ static void RegisterSleepNotify(HWND hWnd)
 
 /// <summary>
 /// ロック・解除と、画面の消灯・点灯の通知を受け取り、ロック中・消灯中のフラグを書き換える。
-/// 解除・点灯の時は、最後の入力時刻を今にする。
-/// WndProcから、WM_WTSSESSION_CHANGEとWM_POWERBROADCASTの時に呼ぶ。
+/// 解除・点灯の時は、最後の入力時刻を今にする
 /// </summary>
 /// <returns>WndProcがWindowsへ返す値</returns>
 static LRESULT OnSleepNotify(UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -1420,9 +1417,9 @@ static LRESULT OnSleepNotify(UINT uMsg, WPARAM wParam, LPARAM lParam)
 }
 
 /// <summary>
-/// 眠るか起きるかを決める。メインループの中で、時刻を取った直後に呼ぶ。
-/// ロック中か画面が消えていれば、設定に関係なく眠る。放置は、設定の時間を超えたら眠る（0なら無効）。
-/// 眠る・起きるが変わった時だけ、プラグインと状態表示に伝え、描き直しを頼む。
+/// 眠るか起きるかを決める。
+/// ロック中か画面が消えていれば、設定に関係なく眠る。放置は、設定の時間を超えたら眠る(0なら無効)。
+/// 眠る・起きるが変わった時だけ、プラグインと状態表示に伝え、描き直しを頼む
 /// </summary>
 void UpdateSleep()
 {
@@ -1430,8 +1427,8 @@ void UpdateSleep()
 	if (idle) {
 		// フックは、管理者権限で動くアプリへの入力などを受け取れない。
 		// 使われているのに放置と判断しないよう、OS全体の最後の入力時刻でも確かめる。
-		// GetLastInputInfoの時刻は32bitで、約49.7日で一周して0に戻る。
-		// ただ、32bit同士の差（今 − 最後の入力）は、一周を跨いでも正しく出るので、差だけを使って64bitの時刻に直す。
+		// GetLastInputInfoの時刻は32bitなので、長く動かすと一周して0に戻る。
+		// ただ、32bit同士の差(今 − 最後の入力)は、一周を跨いでも正しく出るので、差だけを使って64bitの時刻に直す。
 		LASTINPUTINFO li{ sizeof(li) };
 		if (GetLastInputInfo(&li)) {
 			const DWORD since = GetTickCount() - li.dwTime;
@@ -1467,13 +1464,13 @@ static void UnregisterSleepNotify(HWND hWnd)
 //   画面や機器が変わっても、基盤がそのまま使えるようにする
 //   QueryRefreshHz  ：モニターのリフレッシュレート(Hz)を取得
 //   UpdateRefreshHz ：描画計算をリフレッシュレートに合わせる
-//   OnDisplayChange ：モニターの状態変化に合わせて、画面を更新
+//   OnDisplayChange ：解像度などが変わった時に、画面の大きさに関わる物を合わせ直す
 //   OnDeviceChange  ：ゲームパッドが抜き差しされた時に、再検索
 //------------------------------------------------------------
 
 /// <summary>
 /// モニターのリフレッシュレート(Hz)を取得。取れなければ60とみなす。
-/// Windowsが整数で返すので、小数のリフレッシュレートも整数で扱う。
+/// Windowsが整数で返すので、小数のリフレッシュレートも整数で扱う
 /// </summary>
 static int QueryRefreshHz()
 {
@@ -1485,7 +1482,7 @@ static int QueryRefreshHz()
 }
 
 /// <summary>
-/// 描画計算をリフレッシュレートに合わせる。
+/// 描画計算をリフレッシュレートに合わせる
 /// </summary>
 static void UpdateRefreshHz()
 {
@@ -1517,7 +1514,7 @@ static void OnDisplayChange()
 
 /// <summary>
 /// ゲームパッドが抜き差しされた時に、再検索。
-/// (DirectInputは再検索が必要なため、XInputは不要)
+/// DirectInputのパットは再検索しないと認識されない、(XInputは自動でするので不要)
 /// </summary>
 static void OnDeviceChange(WPARAM wParam)
 {
@@ -1526,15 +1523,16 @@ static void OnDeviceChange(WPARAM wParam)
 
 //------------------------------------------------------------
 // 文字入力
-//   入力欄（ランチャーの検索欄や、プラグインの文字を打つ欄）に打っている間だけ、キーと文字を受け取る。
-//   InitTextInput     ：使うウィンドウ（IMEとクリップボード用）と、入力欄の場所を調べるSurfaceManagerを渡し、IMEを無効にして始める
-//   OnTextInputMessage：WndProcから、文字・キー・前面の切り替わりを受け取る
-//   ValidateTextInput ：今の状態が、文字入力を続けられる条件を満たしているかを調べ、満たしていなければ終わらせる
-//   他の機能（フック、ホットキー、設定画面）は、文字入力を使うだけで、ここには置かない
+//   入力欄(ランチャーの検索欄や、プラグインの文字を打つ欄)に打っている間だけ、キーと文字を受け取る。
+//   InitTextInput     ：文字入力を始める準備をする
+//   OnTextInputMessage：文字・キー・前面の切り替わりを受け取る
+//   ValidateTextInput ：文字入力を続けられるかを調べ、続けられなければ終わらせる
+//   他の機能(フック、ホットキー、設定画面)は、文字入力を使うだけで、ここには置かない
 //------------------------------------------------------------
 
 /// <summary>
-/// オーバーレイのウィンドウ（IMEとクリップボード用）と、入力欄の場所を調べるSurfaceManagerを渡し、IMEを無効にして始める
+/// 文字入力を使える状態にする。
+/// オーバーレイのウィンドウ(IMEとクリップボード用)と、入力欄の場所を調べるSurfaceManagerを渡し、IMEを無効にして始める
 /// </summary>
 static void InitTextInput(HWND hWnd)
 {
@@ -1547,15 +1545,15 @@ static void InitTextInput(HWND hWnd)
 /// <summary>
 /// 文字・キー・前面の切り替わりを受け取る
 /// </summary>
-/// <returns>true：処理した（WndProcは0を返す）　false：処理していない（Windowsの普通の処理に任せる）</returns>
+/// <returns>true：処理した(WndProcは0を返す)　false：処理していない(Windowsの普通の処理に任せる)</returns>
 static bool OnTextInputMessage(UINT uMsg, WPARAM wParam, LPARAM)
 {
 	switch (uMsg) {
 	case WM_CHAR: // 打たれた文字。IMEで確定した文字列も、WindowsがWM_CHARにして送ってくる
-		// 入力欄の持ち主に起きるフラグを立てる。次の更新で持ち主が文字を受け取り、入力欄を描き直す（変化がない時は更新しない作りのため）
+		// 入力欄の持ち主に起きるフラグを立てる。次の更新で持ち主が文字を受け取り、入力欄を描き直す(変化がない時は更新しない作りのため)
 		if (g_textInput.OnChar(wParam)) { WakeOwner(g_textInput.Owner()); return true; }
 		return false;
-	case WM_KEYDOWN: // 文字にならないキー（Backspace、矢印など）
+	case WM_KEYDOWN: // 文字にならないキー(Backspace、矢印など)
 		if (g_textInput.OnKeyDown(wParam)) { WakeOwner(g_textInput.Owner()); return true; }
 		return false;
 	case WM_ACTIVATE: // 別のアプリへ移ったら、打っている途中でも取り消す。Windowsの普通の処理も要るのでfalse
@@ -1569,8 +1567,8 @@ static bool OnTextInputMessage(UINT uMsg, WPARAM wParam, LPARAM)
 }
 
 /// <summary>
-/// 今の状態が、文字入力を続けられる条件を満たしているかを調べ、満たしていなければ終わらせる（変換途中の文字を捨て、IMEを無効に戻す）。
-/// 終わらせる判断はここに一任するので、止める・しまう等の処理の側で終わらせる必要はない。メインループで毎回呼ぶ。
+/// 文字入力を続けられるかを調べ、続けられなければ終わらせる(変換途中の文字を捨て、IMEを無効に戻す)。
+/// 終わらせる判断はここに一任するので、止める・しまう等の処理の側で終わらせる必要はない
 /// </summary>
 static void ValidateTextInput()
 {
@@ -1581,13 +1579,13 @@ static void ValidateTextInput()
 	const bool alive = (owner == MEMESTICKER_HOST_PLUGINID)
 		|| (g_pluginManager.IsRunning(owner) && g_pluginManager.IsPluginVisible(owner));
 
-	// 入力欄の持ち主を、オーバーレイとデスクトップ層の両方から探す（層を移っても入力を続けるため）
+	// 入力欄の持ち主を、オーバーレイとデスクトップ層の両方から探す(層を移っても入力を続けるため)
 	const int sid = g_textInput.SurfaceId();
 	const int surfaceOwner = g_surfaces.Contains(sid) ? g_surfaces.PluginIdOf(sid)
 		: g_desktopSurfaces.PluginIdOf(sid);
 	const bool ok = alive
 		&& g_overlayVisible                          // オーバーレイが表示されている
-		&& GetForegroundWindow() == g_hWnd           // オーバーレイが前面にいる（前面でないと文字が届かない）
+		&& GetForegroundWindow() == g_hWnd           // オーバーレイが前面にいる(前面でないと文字が届かない)
 		&& g_surfaces.FocusedPluginId() == owner     // フォーカスが入力欄の持ち主にある
 		&& surfaceOwner == owner;                    // 入力欄がまだあり、持ち主の物のまま
 
@@ -1599,18 +1597,18 @@ static void ValidateTextInput()
 
 //------------------------------------------------------------
 // 監視スレッド
-//   メインループの固まりを検知し、終了するか聞く（プラグインの無限ループなどで操作できなくなるのを防ぐ）
+//   メインループの固まりを検知し、終了するか聞く(プラグインの無限ループなどで操作できなくなるのを防ぐ)
 //   WatchdogMain     ：スレッドの本体
 //   StartWatchdog    ：スレッドを始める
 //   StopWatchdog     ：終わりの合図を出し、終わるまで待機
 //   CountWatchdogLoop：メインループが回っていることを伝える
-//   PauseWatchdog    ：固まったと判断するのを止める（止まる処理の前）
-//   ResumeWatchdog   ：止めた判断を戻す（止まる処理の後）
+//   PauseWatchdog    ：固まったと判断するのを止める(止まる処理の前)
+//   ResumeWatchdog   ：止めた判断を戻す(止まる処理の後)
 //------------------------------------------------------------
 
 // メインループが回っているかを、監視スレッドが知るためのカウント。前回読んだ値から変化していれば回っている
 static std::atomic<unsigned> g_loopCount{ 0 };
-// 0より大きい間は、ループカウントが変化しなくても固まったと判断しない（PauseWatchdog・ResumeWatchdogで増減する）
+// 0より大きい間は、ループカウントが変化しなくても固まったと判断しない(PauseWatchdog・ResumeWatchdogで増減する)
 static std::atomic<int>      g_pauseCount{ 0 };
 // 監視スレッドを終わらせる合図
 static std::atomic<bool>     g_watchdogQuit{ false };
@@ -1622,7 +1620,7 @@ static std::thread g_watchdogThread;
 
 /// <summary>
 /// メインループが固まっていないかを見張る、監視スレッドの本体。
-/// ループカウントが一定時間変化しなければ、固まったと判断して終了するか聞く（PauseWatchdogで止められている間は除く）
+/// ループカウントが一定時間変化しなければ、固まったと判断して終了するか聞く(PauseWatchdogで止められている間は除く)
 /// </summary>
 static void WatchdogMain()
 {
@@ -1643,7 +1641,7 @@ static void WatchdogMain()
 		if (++stalled < kWatchdogTimeoutSec || asked) continue;
 		asked = true;
 
-		// ダイアログを出す前に消したカーソルを戻す。(プラグインなどで消されている場合があるため)
+		// プラグインなどがカーソルを消していることがあるので、ダイアログの前に戻す
 		while (ShowCursor(TRUE) < 0) {}
 
 		// 持ち主のウィンドウは指定しない。固まったメインスレッドのウィンドウを持ち主にすると、こちらも止まる。
@@ -1659,13 +1657,17 @@ static void WatchdogMain()
 	}
 }
 
-/// <summary>監視スレッドを始める</summary>
+/// <summary>
+/// 監視スレッドを始める
+/// </summary>
 static void StartWatchdog()
 {
 	g_watchdogThread = std::thread(WatchdogMain);
 }
 
-/// <summary>監視スレッドに終わりの合図を出し、終わるまで待つ</summary>
+/// <summary>
+/// 監視スレッドに終わりの合図を出し、終わるまで待つ
+/// </summary>
 static void StopWatchdog()
 {
 	g_watchdogQuit.store(true);
@@ -1673,7 +1675,9 @@ static void StopWatchdog()
 	if (g_watchdogThread.joinable()) g_watchdogThread.join();
 }
 
-/// <summary>メインループが回っていることを、監視スレッドに伝える。メインループの頭で毎回呼ぶ</summary>
+/// <summary>
+/// メインループが回っていることを、監視スレッドに伝える。
+/// </summary>
 static void CountWatchdogLoop()
 {
 	g_loopCount.fetch_add(1);
@@ -1695,7 +1699,7 @@ static void ResumeWatchdog()
 {
 	if (g_pauseCount.load() <= 0) {
 		OutputDebugStringW(L"[MemeSticker] PauseWatchdogより多くResumeWatchdogが呼ばれた\n");
-		return;   // 0より下げない（下げると、次のPauseで止まらなくなる）
+		return;   // 0より下げない(下げると、次のPauseで止まらなくなる)
 	}
 	g_pauseCount.fetch_sub(1);
 }
