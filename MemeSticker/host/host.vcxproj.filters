@@ -126,6 +126,9 @@
     <ClCompile Include="Core\ZipFile.cpp">
       <Filter>Core</Filter>
     </ClCompile>
+    <ClCompile Include="Core\App.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Asset\AssetManager.h">
@@ -264,6 +267,9 @@
       <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="Core\ZipFile.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\App.h">
       <Filter>Core</Filter>
     </ClInclude>
   </ItemGroup>

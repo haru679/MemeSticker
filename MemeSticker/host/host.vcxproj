@@ -28,6 +28,7 @@
     <ClCompile Include="Asset\FontManager.cpp" />
     <ClCompile Include="Asset\FontLibrary.cpp" />
     <ClCompile Include="Asset\ImageDecoder.cpp" />
+    <ClCompile Include="Core\App.cpp" />
     <ClCompile Include="Core\AutoStart.cpp" />
     <ClCompile Include="Core\DesktopProbe.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</ExcludedFromBuild>
@@ -68,6 +69,7 @@
     <ClInclude Include="Asset\ImageDecoder.h" />
     <ClInclude Include="Asset\SpriteSheet.h" />
     <ClInclude Include="Core\AnchorSnap.h" />
+    <ClInclude Include="Core\App.h" />
     <ClInclude Include="Core\AutoStart.h" />
     <ClInclude Include="Core\AutoStartRules.h" />
     <ClInclude Include="Core\ConfigPaths.h" />
