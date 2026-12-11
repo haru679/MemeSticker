@@ -79,6 +79,7 @@ namespace boot {
 		std::vector<int>   pool;          // ランダムで使う画像
 		std::vector<int>   gapPool;       // 隙間埋めに使う画像（丸や四角など、よく覆える物）
 		std::vector<float> cover;         // 画像ごとの「覆える半径 ÷ 大きさ」
+		std::vector<int>   look;          // 画像ごとの見た目の仲間(同じ値の物は似て見える)
 		int   maxCount = 560;             // 置く枚数の上限（重さの上限）
 	};
 
@@ -152,15 +153,24 @@ namespace boot {
 		}
 		const int firstCount = (int)out.size();
 
-		// 隣に同じ画像が続かないように選ぶ
-		int prev = -1;
-		auto pick = [&](const std::vector<int>& p) {
+		// 近くに似た物が無い画像を選ぶ。同じ物や同じ色が固まると、ランダムでも偏って見えるため。
+		// 候補をいくつか引き、一番近くにある同じ画像・同じ仲間が一番遠い物にする
+		auto lookOf = [&](int img) { return (img >= 0 && img < (int)in.look.size()) ? in.look[img] : img; };
+		auto pick = [&](const std::vector<int>& p, float x, float y) {
 			if (p.empty()) return 0;
-			int img = p[(size_t)(R.Next() * p.size()) % p.size()];
-			if (p.size() > 1) for (int tries = 0; img == prev && tries < 4; ++tries)
-				img = p[(size_t)(R.Next() * p.size()) % p.size()];
-			prev = img;
-			return img;
+			int best = p[0];
+			float bestD = -1;
+			for (int c = 0; c < 8; ++c) {
+				const int img = p[(size_t)(R.Next() * p.size()) % p.size()];
+				float d = 1e9f;
+				for (const Sticker& s : out) {
+					// 同じ仲間(色が同じで形が違う物など)は、同じ画像より少し近くまで許す
+					const float w = s.image == img ? 1.0f : (lookOf(s.image) == lookOf(img) ? 1.5f : 0.0f);
+					if (w > 0) d = std::min(d, std::hypot(s.x - x, s.y - y) * w);
+				}
+				if (d > bestD) { bestD = d; best = img; }
+			}
+			return best;
 		};
 
 		// 2. ランダム：候補を16か所試して、一番覆われていない所へ。後ほど少し小さく
@@ -173,7 +183,7 @@ namespace boot {
 					const float s = score(cx, cy, size * 0.45f);
 					if (s < best) { best = s; bx = cx; by = cy; }
 				}
-				add(pick(in.pool), bx, by, size);
+				add(pick(in.pool, bx, by), bx, by, size);
 			}
 		}
 
@@ -191,7 +201,7 @@ namespace boot {
 				if (cov[q] || (int)out.size() >= in.maxCount) continue;
 				const float x = (q % cols) * cell + cell / 2 + (R.Next() - 0.5f) * 20 * k;
 				const float y = (q / cols) * cell + cell / 2 + (R.Next() - 0.5f) * 20 * k;
-				add(pick(gp), x, y, (95.0f + R.Next() * 50.0f) * k);
+				add(pick(gp, x, y), x, y, (95.0f + R.Next() * 50.0f) * k);
 				++fill;
 			}
 		}

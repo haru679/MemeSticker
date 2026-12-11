@@ -29,6 +29,7 @@
 #include "Json.h"
 #include "PluginData.h"
 #include "BootLayout.h"
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -52,6 +53,7 @@ namespace {
 		int tex = 0;
 		int w = 1, h = 1;
 		float cover = 0.42f;   // 覆える半径 ÷ 大きさ
+		std::string stem;      // ファイル名(拡張子なし)。似た見た目の物を見分けるのに使う
 	};
 
 	// 鳴らす音（data\boot\se の wav）
@@ -149,7 +151,7 @@ namespace {
 	// 画像は基盤の別の作業で読む（LoadImage で何枚も読むと、その間は基盤のループが止まり、
 	// 基盤が見張っているPC全体のマウスとキーまで固まるため）。大きさはヘッダだけ先に読む
 	int AddImage(const std::string& absPath, float cover = 0.42f) {
-		Img im; im.cover = cover;
+		Img im; im.cover = cover; im.stem = FileStem(absPath);
 		if (!g.host->asset->GetImageFileInfo(g.host->host, absPath.c_str(), &im.w, &im.h)) return -1;
 		im.tex = g.host->asset->LoadImageAsync(g.host->host, absPath.c_str());
 		if (im.tex <= 0) return -1;
@@ -291,6 +293,13 @@ namespace {
 			in.first.push_back(f);
 		}
 		for (const Img& im : g.imgs) in.cover.push_back(im.cover);
+		// 見た目の仲間：敷き詰める画像のうち、名前の最後の数字が同じ物(色違いの図形)は同じ色なので
+		// 近くに並ばないようにまとめる。それ以外は1枚ずつ別
+		for (int i = 0; i < (int)g.imgs.size(); ++i) in.look.push_back(1000 + i);
+		for (int id : in.pool) {
+			const std::string& stem = g.imgs[id].stem;
+			if (!stem.empty() && std::isdigit((unsigned char)stem.back())) in.look[id] = stem.back() - '0';
+		}
 
 		g.tl = MakeTimeline();
 		g.st = BuildLayout(in, g.tl);
