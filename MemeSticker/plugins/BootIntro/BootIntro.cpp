@@ -276,7 +276,9 @@ namespace {
 			const std::string p = "first." + std::to_string(i) + ".";
 			FirstSpec f;
 			const std::string img = g.pkg.GetString(p + "image");
-			f.image = AddImage(base + img, narrow(FileStem(img)) ? kCoverNarrow : kCover);
+			// 細長い物は、名前で決まる値でも覆いすぎて周りに隙間が出るので、1枚ごとに指定できる
+			const float cover = g.pkg.GetFloat(p + "cover", narrow(FileStem(img)) ? kCoverNarrow : kCover);
+			f.image = AddImage(base + img, cover);
 			if (f.image < 0) continue;
 			f.at = g.pkg.GetFloat(p + "at", 1.0f);
 			f.x = g.pkg.GetFloat(p + "x", 0.5f);

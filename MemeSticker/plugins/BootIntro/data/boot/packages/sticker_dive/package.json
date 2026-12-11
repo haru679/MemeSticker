@@ -7,11 +7,11 @@
   "first": [
     { "image": "first\\cat.png",             "at": 0.8,  "x": 0.30, "y": 0.38, "size": 280, "enter": "hover" },
     { "image": "first\\wordshot_player.png", "at": 2.3,  "x": 0.70, "y": 0.30, "size": 205, "enter": "normal" },
-    { "image": "first\\negiuo.png", "at": 2.85, "x": 0.60, "y": 0.71, "size": 230, "enter": "slide", "from": "right" },
+    { "image": "first\\negiuo.png", "at": 2.85, "x": 0.60, "y": 0.71, "size": 230, "enter": "slide", "from": "right", "cover": 0.14 },
     { "image": "first\\broccoli.png",            "at": 3.35, "x": 0.23, "y": 0.72, "size": 280, "enter": "normal" }
   ],
   "fill": "fill",
-  "narrow": [ "icon_sticker", "cat", "negiuo" ],
+  "narrow": [ "tri", "icon_sticker", "cat" ],
   "logo": {
     "word": "logo\\word.png",
     "mascot": "logo\\cat_full.png",

@@ -121,7 +121,7 @@ def reverb(buf, wet=0.1, length=0.5):
 GAIN = 2.0   # 全部の音にかける大きさ（音どうしの大きさの比は保つ）
 
 
-def save(name, m, rev=0.1, pkg='stickers'):
+def save(name, m, rev=0.1, pkg='sticker_dive'):
     x = reverb(m.buf, rev) * GAIN
     x = np.tanh(x * 1.2) / 1.2                       # 大きすぎる所だけを丸める
     end = np.max(np.nonzero(np.max(np.abs(x), axis=0) > 1e-4)[0], initial=0) + int(SR * 0.02)

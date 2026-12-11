@@ -2,7 +2,8 @@
 #  gen_images.py — 起動演出の仮の画像を作る（stickers と badge の2つの演出の分）
 #  全部ここで描いた自作。作り直す時は：
 #    python gen_images.py   （Pillow と numpy が要る）
-#  ロゴの文字・部品だけを作る（図形のステッカーの関数は、仮の画像が要る時のために残してある）。作品の画像から作る物は make_from_works.py。
+#  色の図形のステッカー・ロゴの文字・部品を作る。作品の画像から作る物は make_from_works.py。
+#  図形は、敷き詰める画像の種類を増やすために、プラグインのアイコンと混ぜている。
 # ============================================================
 import os, sys
 import numpy as np
@@ -108,9 +109,12 @@ def streak(w=256, h=16):
 def save(img, rel):
     p = os.path.join(OUT, rel); os.makedirs(os.path.dirname(p), exist_ok=True); img.save(p)
 
-# stickers（手動起動の演出）
-save(word('MemeSticker'), 'stickers/logo/word.png')
-save(streak(), 'stickers/parts/streak.png')
+# sticker_dive（手動起動の演出）
+for kind in ('rect', 'circ', 'tri'):
+    for i, c in enumerate(COLORS):
+        save(sticker(kind, c), 'sticker_dive/fill/%s%d.png' % (kind, i))
+save(word('MemeSticker'), 'sticker_dive/logo/word.png')
+save(streak(), 'sticker_dive/parts/streak.png')
 # badge（自動起動の演出）
 save(disc(), 'badge/parts/disc.png')
 print('done')

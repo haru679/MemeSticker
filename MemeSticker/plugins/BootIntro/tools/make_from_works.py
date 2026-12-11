@@ -57,7 +57,7 @@ def blob(path, dst, longside, pad, blur, pixel=False):
     mask = mask.filter(ImageFilter.MaxFilter(15)).filter(ImageFilter.GaussianBlur(blur)).point(lambda v: 255 if v > 10 else 0)
     finish(im, mask, pad, dst)
 
-S = os.path.join(PKG, 'stickers')
+S = os.path.join(PKG, 'sticker_dive')
 # ロゴの横の全身の猫
 cut(src('plugins/WordShot/data/assets/syamojineko.png'), os.path.join(S, 'logo', 'cat_full.png'), 900, 22)
 # 最初に貼る4枚（package.json の first）。作品の顔なので、全部自作の物
@@ -66,7 +66,7 @@ blob(src('plugins/WordShot/data/assets/魔法使い32ドット.png'), os.path.jo
 cut(os.path.join(HERE, 'src', 'negiuo.png'), os.path.join(S, 'first', 'negiuo.png'), 640, 18)
 cut(os.path.join(HERE, 'src', 'broccoli_upright.png'), os.path.join(S, 'first', 'broccoli.png'), 512, 16)
 # 敷き詰める方：最初の数枚以外のプラグインのアイコンと、基盤の既定のアイコン（ランダムに選ばれる）。
-# 自分で足したい画像は fill に置けば、同じように混ざる
+# 色の図形（gen_images.py）も混ざる。自分で足したい画像は fill に置けば、同じように混ざる
 cut(src('host/data/assets/default_icon.png'), os.path.join(S, 'fill', 'icon_base.png'), 384, 12)
 blob(src('plugins/DataDiver/data/assets/icon.png'), os.path.join(S, 'fill', 'icon_datadiver.png'), 384, 44, 26)
 blob(src('plugins/WordShot/data/assets/icon.png'), os.path.join(S, 'fill', 'icon_wordshot.png'), 384, 44, 18, pixel=True)
