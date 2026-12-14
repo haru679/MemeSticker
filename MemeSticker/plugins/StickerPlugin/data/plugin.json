@@ -1,7 +1,7 @@
 {
   "name": "StickerPlugin",
   "displayName": "ステッカー",
-  "author": "",
+  "author": "MemeSticker",
   "version": "1.0.1",
   "description": "好きな画像からステッカーを作って、デスクトップに貼る",
   "icon": "assets/icon.png",

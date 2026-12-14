@@ -1,7 +1,7 @@
 {
   "name": "WordShot",
   "displayName": "ワードショット",
-  "author": "",
+  "author": "MemeSticker",
   "version": "1.0.0",
   "description": "タイピング×ボスラッシュ。単語を打ち切るとボスにダメージ",
   "icon": "assets/icon.png",
